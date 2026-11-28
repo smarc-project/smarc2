@@ -35,7 +35,7 @@ class Agent:
 
 @dataclass(frozen=True)
 class Reading:
-    """One float from a vehicle topic and when it arrived (ROS seconds)."""
+    """One number from a vehicle topic and when it arrived (ROS seconds)."""
     value: float
     stamp_s: float
 
