@@ -11,6 +11,7 @@ from waraps_officer.level1 import (
     agent_levels,
     all_finite,
     fresh,
+    HEALTH_WORDS,
     health_json,
     heartbeat_json,
     position_json,
@@ -93,3 +94,15 @@ def test_health_is_a_json_word(health, word):
 @pytest.mark.parametrize('health', [3, -1, 127])
 def test_unknown_health_has_no_payload(health):
     assert health_json(health) is None
+
+
+def test_every_vehicle_health_level_has_a_sensor_word():
+    """A health level added to smarc_msgs needs a word in HEALTH_WORDS, or that vehicle's health goes silent."""
+    levels = {
+        name: value
+        for name, value in vars(Topics).items()
+        if name.startswith('VEHICLE_HEALTH_') and isinstance(value, int)
+    }
+    assert levels, 'no VEHICLE_HEALTH_* levels found in smarc_msgs Topics'
+    missing = sorted(name for name, value in levels.items() if value not in HEALTH_WORDS)
+    assert not missing, f'add these to level1.HEALTH_WORDS: {missing}'
