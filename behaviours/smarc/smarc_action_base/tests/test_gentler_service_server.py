@@ -15,12 +15,12 @@ SERVICE = 'fence'
 class ScriptedService:
     """A GentlerServiceServer whose on_set_received follows a script.
 
-    ``accept`` is what on_set_received returns; ``throw`` makes it raise.
+    ``refusal`` is what on_set_received returns (None accepts); ``throw`` makes it raise.
     The state is the last params it took, so a test can see what arrived.
     """
 
-    def __init__(self, node, accept=True, throw=False):
-        self.accept = accept
+    def __init__(self, node, refusal=None, throw=False):
+        self.refusal = refusal
         self.throw = throw
         self.sets = []
         self.state = 'idle'
@@ -34,9 +34,9 @@ class ScriptedService:
         if self.throw:
             raise RuntimeError('boom')
         self.sets.append(params)
-        if self.accept:
+        if self.refusal is None:
             self.state = f'enabled={params.get("enabled")}'
-        return self.accept
+        return self.refusal
 
 
 def wait_for(predicate, timeout_s=5.0, period_s=0.02):
@@ -80,11 +80,11 @@ def test_accepted_set_reaches_the_callback_and_replies_the_state(ros_graph):
     assert service.sets == [{'enabled': True, 'ceiling': 5}]
 
 
-def test_refused_set_replies_the_state(ros_graph):
-    service = ScriptedService(ros_graph('server'), accept=False)
+def test_refused_set_replies_the_callbacks_reason(ros_graph):
+    service = ScriptedService(ros_graph('server'), refusal='ceiling below floor')
     reply = call(ros_graph('client'), envelope('u1', enabled=True))
     assert reply.accepted is False
-    assert reply.message == 'idle'
+    assert reply.message == 'ceiling below floor'
     assert service.sets == [{'enabled': True}]
 
 
@@ -131,7 +131,7 @@ def test_a_refused_set_keeps_the_last_accepted_uuid(ros_graph):
     client = ros_graph('client')
     heard = listen_to_heartbeats(client)
     assert call(client, envelope('u1')).accepted
-    service.accept = False
+    service.refusal = 'no'
     assert call(client, envelope('u2')).accepted is False
     time.sleep(GentlerServiceServer.HEARTBEAT_PERIOD_S * 1.5)
     assert heard[-1][1]['last-set-uuid'] == 'u1'

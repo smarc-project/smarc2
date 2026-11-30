@@ -17,7 +17,9 @@ class GentlerServiceServer:
     Any node can call `<service_name>/set` with a task envelope as JSON
     (task-uuid, name, agents, params), and the service keeps running whatever
     happens to the node that called it. What the params mean is the service's
-    business: `on_set_received` gets them and says whether it took them.
+    business: `on_set_received` gets them and returns None when it took them,
+    or the reason it refused them, which goes back to the caller as the reply's
+    message (the officer forwards it as the WARA-PS fail-reason).
     """
 
     # The officer calls `<name>/set` for a name it read from the heartbeat, so the
@@ -28,11 +30,11 @@ class GentlerServiceServer:
     def __init__(self,
                  node: Node,
                  service_name: str,
-                 on_set_received: Callable[[dict], bool],
+                 on_set_received: Callable[[dict], str | None],
                  give_state: Callable[[], str]):
         self._node: Node = node
         self._namespaced_name: str = combine_ns_and_action(node.get_namespace(), service_name)
-        self._on_set_received: Callable[[dict], bool] = on_set_received
+        self._on_set_received: Callable[[dict], str | None] = on_set_received
         self._give_state: Callable[[], str] = give_state
 
         self._user_failure: bool = False  # set when a user-given callback threw; stays until restart
@@ -82,8 +84,10 @@ class GentlerServiceServer:
             return response
 
         try:
-            accepted = bool(self._on_set_received(params))
-            state = self._give_state()
+            refusal = self._on_set_received(params)
+            # The state is only the answer when the set went through; a refusal
+            # answers with the service's own reason.
+            message = self._give_state() if refusal is None else refusal
         except Exception as e:
             # Same as GentlerActionServer: a service whose own code threw is in
             # an unknown state, so it refuses everything until someone restarts it.
@@ -92,10 +96,10 @@ class GentlerServiceServer:
             response.message = f'Refused: the service failed on this request: {e}'
             return response
 
-        if accepted:
+        if refusal is None:
             self._last_set_uuid = envelope['task-uuid']
-        response.accepted = accepted
-        response.message = state
+        response.accepted = refusal is None
+        response.message = message
         return response
 
     def _publish_heartbeat(self) -> None:
