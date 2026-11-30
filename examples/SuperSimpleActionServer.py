@@ -30,12 +30,12 @@ class SuperSimple():
         self._looped_for = 0
         self._loop_max = 100
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         self._node.get_logger().info(f"Received goal request: {goal_request}")
         # Here you would typically validate the goal request
-        # Return True to accept the goal, False to reject it,
-        # or a string to reject it and tell the client why
-        return True
+        # Return (True, '') to accept the goal, or (False, why) to reject it.
+        # The reason reaches the client, so say why when you can.
+        return True, ''
     
     def _on_cancel_received(self) -> bool:
         self._node.get_logger().info("Received cancel request")
@@ -49,16 +49,16 @@ class SuperSimple():
         # Here you would typically set up any necessary state or resources
         # This is run once before the loop starts, after you accept the goal
 
-    def _loop_inner(self) -> bool | None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         self._looped_for += 1
         if self._looped_for >= self._loop_max:
             self._node.get_logger().info("Reached maximum loop iterations, completing action")
-            return True
+            return True, ''
         # Here you would typically perform the main logic of the action
-        # Return True to indicate success, False for failure, a string to fail
-        # and tell the client why, or None to continue
+        # Return (True, '') for success, (False, why) for failure,
+        # or (None, '') to continue
         # This is run after _prepare_loop call at "loop_frequency" Hz
-        return None
+        return None, ''
     
     def _give_feedback(self) -> str:
         feedback = f"Action is in progress: {self._looped_for}/{self._loop_max}"

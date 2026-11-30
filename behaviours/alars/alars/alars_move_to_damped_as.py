@@ -320,7 +320,7 @@ class MoveToDampedAction():
 
         return flag 
 
-    def _on_goal_received(self, goal_request:dict) -> bool:
+    def _on_goal_received(self, goal_request:dict) -> tuple[bool, str]:
         try:
             gp : GeoPoint = GeoPoint()
             gp.latitude = goal_request['waypoint']['latitude']
@@ -330,11 +330,11 @@ class MoveToDampedAction():
             self._goal_in_map = self._drone_state.geopoint_to_pose_stamped_map(gp)
             if self._goal_in_map is None:
                 self._node.get_logger().error('Failed to transform goal from latlon to map frame')
-                return False
+                return False, 'Failed to transform goal from latlon to map frame.'
             self._goal_in_base_flat = self._drone_state.pose_stamped_in_base_flat(self._goal_in_map)
             if self._goal_in_base_flat is None:
                 self._node.get_logger().error('Failed to transform goal from map frame to base_flat frame')
-                return False
+                return False, 'Failed to transform goal from map frame to base_flat frame.'
             
             self._goal_tolerance = float(goal_request['waypoint']['tolerance']) if 'tolerance' in goal_request['waypoint'] else self._default_goal_tolerance
 
@@ -351,7 +351,7 @@ class MoveToDampedAction():
 
             if not self._have_position():  
                 self._node.get_logger().error('Error: no trone in map position')
-                return False 
+                return False, 'No drone position in map.' 
             
             self._refresh_tuning_parameters()
 
@@ -385,7 +385,7 @@ class MoveToDampedAction():
 
             identified = self._load_identified_pendulum_params()
             if identified is None:
-                return False
+                return False, ''
             L, xi = identified
             self._mission_L, self._mission_xi = L, xi
 
@@ -435,12 +435,12 @@ class MoveToDampedAction():
             self._t_end = self._start_mission_time + self._path_parametrizer._missionTime + shaper_duration + self._settle_extra
             
 
-            return True
+            return True, ''
 
         except:
             self._node.get_logger().error('Failed to parse goal request')
             traceback.print_exc()
-            return False
+            return False, 'Failed to parse goal request.'
     
     def _on_cancel_received(self) -> bool:
         self.log('Cancel requested, stopping...')
@@ -546,11 +546,11 @@ class MoveToDampedAction():
         )
         return u_fb
 
-    def _stabilize_tick(self) -> bool|None:
+    def _stabilize_tick(self) -> tuple[bool | None, str]:
         if self._hold_position_map is None:
             here = self._drone_state.drone_in_map_numpy
             if here is None:
-                return None
+                return None, ''
             self._hold_position_map = here.copy()
             self.log(f'Stabilising payload before departure (tol {self._stabilize_theta_tol:.3f} rad '
                      f'for {self._stabilize_settle_time:.1f}s, timeout {self._stabilize_timeout:.1f}s)')
@@ -575,7 +575,7 @@ class MoveToDampedAction():
                 )
                 self._begin_mission()
             self._publish_velocity(np.zeros(2))
-            return None
+            return None, ''
 
         theta = np.array([self._swing_state.position[0], self._swing_state.position[1]])
         omega = np.array([self._swing_state.velocity[0], self._swing_state.velocity[1]])
@@ -589,7 +589,7 @@ class MoveToDampedAction():
                 self.log(f'Payload stable after {elapsed:.1f}s '
                          f'(|theta| {np.max(np.abs(theta)):.4f} rad) - starting the mission')
                 self._begin_mission()
-                return None
+                return None, ''
         else:
             self._within_tol_since = None
 
@@ -600,7 +600,7 @@ class MoveToDampedAction():
                 f'- starting the mission anyway'
             )
             self._begin_mission()
-            return None
+            return None, ''
 
         self._node.get_logger().info(
             f'[stabilize] t={elapsed:.1f}s/{self._stabilize_timeout:.0f}s '
@@ -610,19 +610,19 @@ class MoveToDampedAction():
             throttle_duration_sec=1.0
         )
         self._publish_velocity(u[:2])
-        return None
+        return None, ''
 
     def _phase_after_altitude(self) -> str:
         return ('STABILIZING'
                 if (self._stabilize_before_mission and self._lqr_stabilize is not None)
                 else 'MOVING')
 
-    def _altitude_tick(self) -> bool|None:
+    def _altitude_tick(self) -> tuple[bool | None, str]:
         here = self._drone_state.drone_in_map_numpy
         if here is None:
             self.log('No drone position yet, holding during the altitude leg.')
             self._publish_velocity(np.zeros(2))
-            return None
+            return None, ''
 
         altitude_error = self._target_altitude_map - float(here[2])
 
@@ -644,7 +644,7 @@ class MoveToDampedAction():
                 self._begin_mission()
             else:
                 self._phase = next_phase
-            return None
+            return None, ''
 
         vz = float(np.clip(altitude_error, -self._max_speed, self._max_speed))
         self._node.get_logger().info(
@@ -653,7 +653,7 @@ class MoveToDampedAction():
             throttle_duration_sec=1.0
         )
         self._publish_velocity(np.zeros(2), vz=vz)
-        return None
+        return None, ''
 
     def _begin_mission(self):
         self._phase = 'MOVING'
@@ -681,7 +681,7 @@ class MoveToDampedAction():
         self.drone_frame_ref_publisher.publish(drone_frame_cmd)
         return u_xy
 
-    def _loop_inner(self) -> bool|None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         if self._phase == 'ALTITUDE':
             return self._altitude_tick()
 
@@ -691,7 +691,7 @@ class MoveToDampedAction():
         goal_in_base_flat_now = self._drone_state.pose_stamped_in_base_flat(self._goal_in_map)
         if goal_in_base_flat_now is None:
             self.log("Failed to transform goal into current base_flat frame, skipping this tick.")
-            return None
+            return None, ''
 
         goal_error = np.array([
             goal_in_base_flat_now.pose.position.x,
@@ -701,7 +701,7 @@ class MoveToDampedAction():
 
         if self._distance_from_goal < self._goal_tolerance:
             self.log(f'Goal reaced withing tolerance {self._goal_tolerance}, return SUCCESS')
-            return True
+            return True, ''
         #self.log(f'Distance remaining: {self._distance_from_goal:.2f}')
 
         now = self.now_time
@@ -709,7 +709,7 @@ class MoveToDampedAction():
 
         if now > self._t_end:
             self._node.get_logger().error('Goal not reached within mission time, return FAILURE')
-            return False
+            return False, 'Goal not reached within mission time.'
 
         position_references, velocity_references = self.zvd.shapeReferences(
             self.Ai, self.Ti, self._path_parametrizer, elapsed_time
@@ -732,7 +732,7 @@ class MoveToDampedAction():
         vel_in_base_flat = self._drone_state.vector_stamped_in_base_flat(vel_in_map)
         if vel_in_base_flat is None:
             self.log("Failed to transform velocity reference into base_flat frame, skipping this tick.")
-            return None
+            return None, ''
 
         u = np.array([vel_in_base_flat.vector.x, vel_in_base_flat.vector.y], float)
 
@@ -747,7 +747,7 @@ class MoveToDampedAction():
             throttle_duration_sec=2.0
         )
 
-        return None
+        return None, ''
 
 def main(args=None):
     rclpy.init(args=args)

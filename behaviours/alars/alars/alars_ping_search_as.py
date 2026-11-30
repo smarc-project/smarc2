@@ -125,10 +125,10 @@ class AlarsPingSearch():
         self.log("States reset")
 
     
-    def _loop_inner(self) -> bool|None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         if self._bt is None:
             self.log("Behaviour tree not set up, failing?!")
-            return False
+            return False, 'Behaviour tree not set up.'
                     
         self._bt.tick()
 
@@ -143,14 +143,14 @@ class AlarsPingSearch():
         status = self._bt.root.status 
         if self.done:
             self.log("We have succeeded at ping search!")
-            return True
+            return True, ''
         
         if status == Status.FAILURE:
             self.log("We have failed ping search")
             self._reset_states()
-            return False
+            return False, 'We have failed ping search.'
 
-        return None
+        return None, ''
 
 
     def setup(self) -> bool:
@@ -223,7 +223,7 @@ class AlarsPingSearch():
         self._node.get_logger().info(msg)
 
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         self.log(f"Received new goal request: {goal_request}")
         self._reset_states()
 
@@ -232,15 +232,15 @@ class AlarsPingSearch():
             if not (goal_request.keys() >= self._goal.keys()):
                 self.log("Goal request missing required fields, rejecting.")
                 self.log(f"Missing fields: {self._goal.keys() - goal_request.keys()}")
-                return False
+                return False, f'Goal request missing required fields: {self._goal.keys() - goal_request.keys()}'
         except Exception as e:
             self.log(f"Exception while checking goal request fields: {e}")
-            return False
+            return False, f'Exception while checking goal request fields: {e}'
 
         self.log("Goal request has all required fields, values will be checked by actions themselves.")
         self._goal = goal_request
 
-        return True
+        return True, ''
 
 
     def _on_cancel_received(self) -> bool:

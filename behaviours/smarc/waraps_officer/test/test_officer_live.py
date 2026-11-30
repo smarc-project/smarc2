@@ -62,12 +62,19 @@ def test_health_error_rejects_the_start(ros_graph):
 def test_a_task_runs_and_the_executing_list_empties(ros_graph):
     ticks = {'n': 0}
 
-    def loop():
+    def loop() -> tuple[bool | None, str]:
         ticks['n'] += 1
-        return True if ticks['n'] >= 3 else None
+        return (True, '') if ticks['n'] >= 3 else (None, '')
 
     server = ros_graph('wait_server', ROOT)
-    GentlerActionServer(server, 'wait', lambda goal: True, lambda: True, lambda: None, loop, lambda: 'working', 20.0)
+    GentlerActionServer(server,
+                        'wait',
+                        lambda goal: (True, ''),
+                        lambda: True,
+                        lambda: None,
+                        loop,
+                        lambda: 'working',
+                        20.0)
     _officer(ros_graph)
 
     captain = ros_graph('captain', ROOT)

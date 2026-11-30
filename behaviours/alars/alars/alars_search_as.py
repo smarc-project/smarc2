@@ -82,7 +82,7 @@ class SearchAction():
 
 
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         """
         Here you would typically validate the goal request
         Return True to accept the goal, False to reject it
@@ -99,14 +99,14 @@ class SearchAction():
             self._search_radius = float(p['tolerance'])
             if self._search_radius <= 0:
                 self._loginfo('Action goal had invalid radius(tolerance) value!')
-                return False
+                return False, 'Action goal had invalid radius (tolerance) value!'
             if search_center_gp.altitude <= 0:
                 self._loginfo('Action goal had negative altitude value!')
-                return False
+                return False, 'Action goal had negative altitude value!'
 
         except:
             self._loginfo('Action goal could not be parsed?') 
-            return False
+            return False, 'Action goal could not be parsed.'
         
         try:
             in_map = self._drone_state.geopoint_to_pose_stamped_map(search_center_gp)
@@ -114,15 +114,15 @@ class SearchAction():
                 self._search_center_map = in_map
             if self._search_center_map is None:
                 self._loginfo('Failed to transform search center into MAP frame!')
-                return False
+                return False, 'Failed to transform search center into MAP frame!'
                 
         except:
             self._loginfo('Could not transform search center into MAP frame!')
             traceback.print_exc()
-            return False
+            return False, 'Could not transform search center into MAP frame!'
 
         self._loginfo(f"Accepted goal request with search position: {self._search_center_map} and radius: {self._search_radius} m")
-        return True
+        return True, ''
     
 
     def _on_cancel_received(self) -> bool:
@@ -135,7 +135,7 @@ class SearchAction():
         return
     
 
-    def _loop_inner(self) -> bool|None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         """
         Return True to indicate success, False for failure, or None to continue
         """
@@ -148,18 +148,18 @@ class SearchAction():
         
         if self._drone_state.drone_in_map is None:
             self._loginfo("No drone position received yet, cannot perform search...")
-            return False
+            return False, 'No drone position received yet, cannot perform search.'
         
         # if the auv is detected, we are done
         if not self._drone_state.msg_is_older_than(self._auv_detection, self.DETECTION_FRESHNESS_THRESHOLD, "auv detection"):
             self._loginfo("AUV detected, waiting for projection")
             if not self._drone_state.msg_is_older_than(self._auv_projection, self.DETECTION_FRESHNESS_THRESHOLD, "auv projection"):
                 self._loginfo("AUV projection is fresh, finishing action successfully.")
-                return True
+                return True, ''
             else:
                 self._loginfo("AUV projection is stale, waiting for fresh projection...")
                 # just wait
-                return None
+                return None, ''
         else:
             self._loginfo("No fresh AUV detection, continuing search...")
         
@@ -174,11 +174,11 @@ class SearchAction():
                 self._current_setpoint = None
             else:
                 self._loginfo(f"Distance to active setpoint: {distance_to_setpoint:.2f}m.")
-                if self._current_setpoint is None: return None
-                if self._current_setpoint.header is None: return None
+                if self._current_setpoint is None: return None, ''
+                if self._current_setpoint.header is None: return None, ''
                 self._current_setpoint.header.stamp = self._node.get_clock().now().to_msg()
                 self._setpoint_pub.publish(self._current_setpoint)
-                return None
+                return None, ''
 
         # either reached, or the first point
         # compute next spiral point
@@ -196,7 +196,7 @@ class SearchAction():
             self._loginfo(f"Spiral progress: {self._radius_progress:.2f}m / {self._search_radius:.2f}m, distance to drone: {distance_to_drone:.2f}m")
             if self._radius_progress > self._search_radius:
                 self._loginfo("Completed search spiral, but didn't find AUV :(")
-                return False
+                return False, "Completed search spiral, but didn't find AUV :("
             spiral_point = search_center + dP
             distance_to_drone = np.linalg.norm(spiral_point - drone_pos)
             self._spiral_progress += 0.5
@@ -212,7 +212,7 @@ class SearchAction():
         self._setpoint_pub.publish(setpoint_msg)
         self._current_setpoint = setpoint_msg
         self._loginfo(f"New setpoint: {setpoint_msg.pose.position}")
-        return None 
+        return None, '' 
 
 
 

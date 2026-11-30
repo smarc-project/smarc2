@@ -56,7 +56,7 @@ class SearchPlannerAction():
         self.map_seen = 0
         self.spcontroller.init_done = False
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         """
         Here you would typically validate the goal request
         Return True to accept the goal, False to reject it
@@ -73,17 +73,17 @@ class SearchPlannerAction():
             self._radius = float(p['tolerance'])
             if self._radius <= 0:
                 self._node.get_logger().error('Action goal had invalid radius(tolerance) value!')
-                return False
+                return False, 'Action goal had invalid radius (tolerance) value!'
             if self._gps.altitude <= 0:
                 self._node.get_logger().error('Action goal had negative altitude value!')
-                return False
+                return False, 'Action goal had negative altitude value!'
 
         except:
             self._node.get_logger().error('Action goal could not be parsed?') 
-            return False
+            return False, 'Action goal could not be parsed.'
 
         self._node.get_logger().info(f"Accepted goal request with search position: {self._gps} and radius: {self._radius} m")
-        return True
+        return True, ''
 
     
     
@@ -123,7 +123,7 @@ class SearchPlannerAction():
         self.spcontroller.grid_map.GPS_ping = self.spcontroller.GPS_ping
         self.spcontroller.reinitialize_search()
 
-    def _loop_inner(self) -> bool | None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         """ 
         Here you would typically perform the main logic of the action
         Return True to indicate success, False for failure, or None to continue
@@ -133,11 +133,11 @@ class SearchPlannerAction():
         if round(self.map_seen*100,2) >= self.MAP_SEEN_MAX :
             self._node.get_logger().warn(f"{self.MAP_SEEN_MAX} % of the map was seen without finding auv, failing search!")
             self._reset_search()
-            return False
+            return False, f'{self.MAP_SEEN_MAX} % of the map was seen without finding auv, failing search!'
         elif self.sam_position is not None:
             self._node.get_logger().warn("SAM was detected, search success!")
             self._reset_search()
-            return True
+            return True, ''
         
         # Update planner and grid map ()
         try:
@@ -147,7 +147,7 @@ class SearchPlannerAction():
             self._node.get_logger().warn(str(e))
             self._node.get_logger().warn(traceback.format_exc())
             self._reset_search()
-            return False
+            return False, str(e)
         
         try:
             pose2pub = self.spcontroller.update_path()
@@ -156,7 +156,7 @@ class SearchPlannerAction():
             self._node.get_logger().warn(str(e))
             self._node.get_logger().warn(traceback.format_exc())
             self._reset_search()
-            return False
+            return False, str(e)
         
         try:
             if pose2pub is not None: 
@@ -168,10 +168,10 @@ class SearchPlannerAction():
             self._node.get_logger().warn(str(e))
             self._node.get_logger().warn(traceback.format_exc())
             self._reset_search()
-            return False
+            return False, str(e)
 
         # everything went well, continue search
-        return None
+        return None, ''
         
     
     def _give_feedback(self) -> str:

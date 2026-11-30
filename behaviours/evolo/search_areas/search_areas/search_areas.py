@@ -102,15 +102,15 @@ class SearchAreas(Node):
         )
 
     # ─────────────────────────────────────────────────────────────────────────
-    def _on_goal_received(self, payload: dict) -> bool:
+    def _on_goal_received(self, payload: dict) -> tuple[bool, str]:
         areas = _valid_polygons(payload.get('areas', []))
 
         if not areas:
             self.get_logger().error('[Goal] No valid area polygon (>=3 points) found under "area"')
-            return False
+            return False, 'No valid area polygon (>=3 points) found under "area".'
 
         self._pending_payload = payload
-        return True
+        return True, ''
 
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -152,14 +152,14 @@ class SearchAreas(Node):
 
 
     # ─────────────────────────────────────────────────────────────────────────
-    def _loop_inner(self) -> bool | None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
 
         if getattr(self, '_server_unavailable', False):
-            return False
+            return False, 'search_area action server unavailable.'
 
         if self._current_area_index >= len(self._areas):
             self.get_logger().info('[SearchAreas] All areas completed')
-            return True
+            return True, ''
 
         area_pts  = self._areas[self._current_area_index]
         zone_name = f'Area {self._current_area_index + 1}'
@@ -185,12 +185,12 @@ class SearchAreas(Node):
                 goal_msg,
                 feedback_callback=self._search_area_feedback_cb,
             )
-            return None 
+            return None, '' 
 
         # ── Phase 2: goal sent — wait for acceptance ──────────────────────────
         if self._area_future is not None and self._result_future is None:
             if not self._area_future.done():
-                return None 
+                return None, '' 
 
             self._current_goal_handle = self._area_future.result()
             self._area_future = None
@@ -199,18 +199,18 @@ class SearchAreas(Node):
                 self.get_logger().error(
                     f'[SearchAreas] search_area rejected {zone_name}'
                 )
-                return False
+                return False, f'search_area rejected {zone_name}.'
 
             self.get_logger().info(
                 f'[SearchAreas] search_area accepted {zone_name} — waiting for result…'
             )
             self._result_future = self._current_goal_handle.get_result_async()
-            return None
+            return None, ''
 
         # ── Phase 3: goal accepted — wait for result ──────────────────────────
         if self._result_future is not None:
             if not self._result_future.done():
-                return None  
+                return None, ''  
 
             result = self._result_future.result()
             self._result_future = None
@@ -222,14 +222,14 @@ class SearchAreas(Node):
                     f'({self._current_area_index + 1}/{len(self._areas)})'
                 )
                 self._current_area_index += 1
-                return None 
+                return None, '' 
             else:
                 self.get_logger().error(
                     f'[SearchAreas] {zone_name} failed with status={result.status}'
                 )
-                return False
+                return False, f'{zone_name} failed with status={result.status}.'
 
-        return None 
+        return None, '' 
 
 
     # ─────────────────────────────────────────────────────────────────────────

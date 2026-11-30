@@ -684,7 +684,7 @@ class EvoloMovePath:
     # ─────────────────────────────────────────────────────────────────────────
     # Action callbacks
     # ─────────────────────────────────────────────────────────────────────────
-    def _on_goal_received(self, goal_request):
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         try:
             raw_speed = goal_request.get('speed', 'standard')
             if isinstance(raw_speed, (int, float)):
@@ -698,7 +698,7 @@ class EvoloMovePath:
 
             waypoints = goal_request.get('waypoints', [])
             if not waypoints:
-                return False
+                return False, 'No waypoints in the goal.'
 
             self.target_list    = []
             self.target_list_latlon = []
@@ -724,15 +724,15 @@ class EvoloMovePath:
             if not self.target_list:
                 self._node.get_logger().error(
                     '[GoalReceived] No valid waypoints — goal rejected')
-                return False
+                return False, 'No valid waypoints.'
 
             self._node.get_logger().info(
                 f'[GoalReceived] {len(self.target_list)} waypoint(s) queued — '
                 'filtering deferred to prepare_loop')
-            return True
+            return True, ''
         except Exception as e:
             self._node.get_logger().info(f"Failed to parse goal request: {str(e)}")
-            return False
+            return False, f'Failed to parse goal request: {str(e)}'
 
     def _on_cancel_received(self):
         self._send_stop()
@@ -802,14 +802,14 @@ class EvoloMovePath:
         ]
 
 
-    def _loop_inner(self):
+    def _loop_inner(self) -> tuple[bool | None, str]:
         time_now = int(self._node.get_clock().now().nanoseconds * 1e-9)
         if time_now - self.action_started_time > self.timeout:
             self._send_stop()
-            return False
+            return False, 'Action timed out.'
 
         if self.robot_position_time is None or self.current_yaw is None:
-            return None
+            return None, ''
 
         if self.dubins_path is None:
             try:
@@ -829,12 +829,12 @@ class EvoloMovePath:
                                 'No point after filter')
 
                 if not self._plan_global_dubins():
-                    return None
+                    return None, ''
 
             except MissionAbortError as e:
                 self._node.get_logger().error(f'[MissionAbort] {e}')
                 self._send_stop()
-                return False
+                return False, f'Mission aborted: {e}'
 
         robot_pos = self.robot_position.pose.position
 
@@ -875,7 +875,7 @@ class EvoloMovePath:
         if self.path_cursor >= len(path) - 1 and dist_to_goal < tolerance:
             self._node.get_logger().info('End of Dubins path reached')
             self._send_stop()
-            return True
+            return True, ''
 
         cx, cy, cyaw = path[self.path_cursor]
         dist_to_curve = abs(
@@ -917,7 +917,7 @@ class EvoloMovePath:
         cmd.twist.twist.angular.z   = yaw_diff  
         self.speed_pub.publish(cmd)
 
-        return None
+        return None, ''
 
     # ─────────────────────────────────────────────────────────────────────────
     def _find_closest(self, robot_pos, start, end):

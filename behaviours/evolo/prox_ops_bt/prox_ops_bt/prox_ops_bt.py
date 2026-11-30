@@ -203,7 +203,7 @@ class ProxOpsBT:
         # mode field once evolo_target_intercept needs one.
         return goal
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         self.log(f"Received new prox-ops goal request: {goal_request}")
         self._reset_states()
 
@@ -211,10 +211,10 @@ class ProxOpsBT:
             self._goal = self._parse_goal_request(goal_request)
         except Exception as exc:
             self.log(f"Rejecting prox-ops goal: {exc}")
-            return False
+            return False, f'Rejecting prox-ops goal: {exc}'
 
         self.log(f"Accepted prox-ops goal: {self._goal}")
-        return True
+        return True, ''
 
     def _on_cancel_received(self) -> bool:
         self.log("Received prox-ops goal cancel request.")
@@ -234,10 +234,10 @@ class ProxOpsBT:
         tip_str = "-" if tip is None else f"{tip.name}({tip.status}):{tip.feedback_message}"
         return f"Tip: {tip_str}"
 
-    def _loop_inner(self) -> bool | None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         if self._bt is None:
             self.log("Behaviour tree not set up, failing.")
-            return False
+            return False, 'Behaviour tree not set up.'
 
         self._bt.tick()
 
@@ -251,7 +251,7 @@ class ProxOpsBT:
         if self._inspection_timeout_reached():
             self.log("We have prox-ops'd.")
             self._reset_states()
-            return True
+            return True, ''
 
         root_status = self._bt.root.status
         patrol_timed_out = (self._patrol_started_time_s is not None
@@ -259,9 +259,9 @@ class ProxOpsBT:
         if root_status == Status.FAILURE or patrol_timed_out:
             self.log("We have failed to prox-ops.")
             self._reset_states()
-            return False
+            return False, 'We have failed to prox-ops.'
 
-        return None
+        return None, ''
 
     def _action_ready(self, action_client: A_ActionClient) -> bool:
         if action_client.state in SMARCActionClient.RUNNING_STATES | {ActionClientState.READY}:

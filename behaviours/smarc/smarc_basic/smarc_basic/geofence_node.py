@@ -46,7 +46,7 @@ class GeofenceNode():
             self._on_goal_received_start,
             self._on_cancel_received_start,
             lambda: None,
-            lambda: True,
+            lambda: (True, ''),
             lambda: "Geofence node running",
             loop_frequency = 5
         )
@@ -57,7 +57,7 @@ class GeofenceNode():
             self._on_goal_received_stop,
             lambda: True,
             lambda: None,
-            lambda: True,
+            lambda: (True, ''),
             lambda: "Geofence node stopped",
             loop_frequency = 5
         )
@@ -232,12 +232,12 @@ class GeofenceNode():
 
         
 
-    def _on_goal_received_start(self, goal_request: dict) -> bool:
+    def _on_goal_received_start(self, goal_request: dict) -> tuple[bool, str]:
         try:
             wps = goal_request['waypoints']
             if len(wps) < 3:
                 self._node.get_logger().error("Geofence action server requires at least 3 waypoints to define a geofence")
-                return False
+                return False, 'Geofence action server requires at least 3 waypoints to define a geofence.'
             
             try:
                 inside = bool(goal_request['stay-inside'])
@@ -263,13 +263,13 @@ class GeofenceNode():
             self._fence_start_time = self._node.get_clock().now().to_msg()
             self._node.get_logger().info(f"Geofence defined with {len(self._fences)} fences and {len(self._islands)} islands, ceiling altitude {self._ceiling_altitude}, floor altitude {self._floor_altitude}")
             self._publish_geofence_polygons()
-            return True
+            return True, ''
 
         except Exception as e:
             self._node.get_logger().error(f"Error parsing geofence waypoints: {e}")
-            return False
+            return False, f'Error parsing geofence waypoints: {e}'
         
-    def _on_goal_received_stop(self, goal_request: dict) -> bool:
+    def _on_goal_received_stop(self, goal_request: dict) -> tuple[bool, str]:
         fence_reset = bool(goal_request['reset-geofence'])
         if fence_reset:
             self._fences = []
@@ -283,7 +283,7 @@ class GeofenceNode():
         self._fence_start_time = None
         self._node.get_logger().info(f"Geofence stopped. Fences reset: {fence_reset}, Islands reset: {island_reset}")
         self._publish_geofence_polygons()
-        return True
+        return True, ''
         
     def _on_cancel_received_start(self):
         self._fences = []

@@ -130,13 +130,13 @@ class SearchArea(Node):
 
 
     # ─────────────────────────────────────────────────────────────────────────
-    def _on_goal_received(self, payload: dict) -> bool:
+    def _on_goal_received(self, payload: dict) -> tuple[bool, str]:
         area_pts = payload.get('area', [])
         if not area_pts or len(area_pts) < 3:
             self.get_logger().error('[Goal] Need >= 3 area points')
-            return False
+            return False, 'Need >= 3 area points.'
         self._pending_payload = payload
-        return True
+        return True, ''
 
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -185,12 +185,12 @@ class SearchArea(Node):
 
 
     # ─────────────────────────────────────────────────────────────────────────
-    def _loop_inner(self) -> bool | None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         if getattr(self, '_server_unavailable', False):
-            return False
+            return False, f'move_path action server unavailable: {self.move_path_action}.'
 
         if not self._waypoints_latlon:
-            return False
+            return False, 'No waypoints generated.'
 
         # ── Phase 1: send goal ────────────────────────────────────────────────
         if self._mp_goal_future is None and self._mp_result_future is None:
@@ -207,28 +207,28 @@ class SearchArea(Node):
                 goal_msg,
                 feedback_callback=self._feedback_cb,
             )
-            return None
+            return None, ''
 
         # ── Phase 2: wait for acceptance ──────────────────────────────────────
         if self._mp_goal_future is not None and self._mp_result_future is None:
             if not self._mp_goal_future.done():
-                return None
+                return None, ''
 
             self._mp_goal_handle = self._mp_goal_future.result()
             self._mp_goal_future = None
 
             if not self._mp_goal_handle.accepted:
                 self.get_logger().error('[SearchArea] move_path rejected goal')
-                return False
+                return False, 'move_path rejected goal.'
 
             self.get_logger().info('[SearchArea] move_path accepted goal — waiting for result…')
             self._mp_result_future = self._mp_goal_handle.get_result_async()
-            return None
+            return None, ''
 
         # ── Phase 3: wait for result ──────────────────────────────────────────
         if self._mp_result_future is not None:
             if not self._mp_result_future.done():
-                return None
+                return None, ''
 
             result = self._mp_result_future.result()
             self._mp_result_future = None
@@ -236,12 +236,12 @@ class SearchArea(Node):
 
             if result.status == 4:   
                 self.get_logger().info('[SearchArea] move_path completed successfully')
-                return True
+                return True, ''
 
             self.get_logger().error(f'[SearchArea] move_path ended with status={result.status}')
-            return False
+            return False, f'move_path ended with status={result.status}.'
 
-        return None
+        return None, ''
 
 
     # ─────────────────────────────────────────────────────────────────────────

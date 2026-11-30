@@ -87,7 +87,7 @@ class RecoverAction():
         self._node.get_logger().info(msg)
 
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         # goal: {
         #   "no_buoy": bool 
         #   "no-buoy-radius": float,
@@ -115,41 +115,41 @@ class RecoverAction():
             self._raising_altitude = float(goal_request['raising-altitude'])
         except KeyError:
             self._loginfo(f"Goal request is missing a required field, received:\n {goal_request}")
-            return False
+            return False, 'Goal request is missing a required field.'
         
         if self._auv_in_map is None:
             self._loginfo("Rejecting. No AUV position received yet.")
-            return False
+            return False, 'No AUV position received yet.'
         
         if self._drone_state.msg_is_older_than(self._auv_in_map, self.MAX_AUV_AGE, "auv in map goal check"):
             self._loginfo(f"Rejecting. AUV position is too old.")
-            return False
+            return False, 'AUV position is too old.'
         
         if self._recover_without_buoy:
             self._loginfo(f"Accepted recover action goal without buoy.")
-            return True
+            return True, ''
         else:
             self._loginfo(f"Received recover action goal with buoy. Checking criteria...")
             if self._buoy_in_map is None:
                 self._loginfo("Rejecting. No buoy position received yet.")
-                return False
+                return False, 'No buoy position received yet.'
 
             if self._drone_state.msg_is_older_than(self._buoy_in_map, self.MAX_BUOY_AGE, "buoy in map goal check"):
                 self._loginfo(f"Rejecting. Buoy position is too old.")
-                return False
+                return False, 'Buoy position is too old.'
 
             try:
                 obj_buoy_dist = self.compute_distance(self._auv_in_map, self._buoy_in_map)
             except Exception as e:
                 self._loginfo(f"Rejecting. Error occurred while computing distance between auv and buoy: {e}")
-                return False
+                return False, f'Error occurred while computing distance between auv and buoy: {e}'
     
             if obj_buoy_dist > self.MAX_ROPE_LENGTH:
                 self._loginfo(f"Rejecting. Criteria: obj-buoy dist=={obj_buoy_dist:.1f} <= {self.MAX_ROPE_LENGTH:.1f}")
-                return False
+                return False, f'Criteria: obj-buoy dist=={obj_buoy_dist:.1f} <= {self.MAX_ROPE_LENGTH:.1f}'
         
             self._loginfo(f"Accepted recover action goal. Obj-Buoy dist={obj_buoy_dist:.2f}m")
-            return True
+            return True, ''
     
 
     def _on_cancel_received(self) -> bool:
@@ -246,32 +246,32 @@ class RecoverAction():
             self._points_with_buoy()
 
 
-    def _loop_inner(self) -> bool|None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         """
         Return True to indicate success, False for failure, or None to continue
         """
         if self._drone_state.drone_in_map is None:
             self._loginfo("No odom received yet, cannot perform recovery...")
-            return False
+            return False, 'No odom received yet, cannot perform recovery.'
         
         if self._wp_index == 0:
             self._loginfo(f"Starting recovery, moving to first waypoint of {len(self._points)}. Will use buoy: {not self._recover_without_buoy}")
         
         if self._wp_index >= len(self._points):
             self._loginfo("Recovery complete!")
-            return True
+            return True, ''
         
         target_point = self._points[self._wp_index]
         distance_to_target = self.compute_distance(self._drone_state.drone_in_map, target_point)
         if distance_to_target <= self.SETPOINT_TOLERANCE:
             self._loginfo(f"Reached waypoint {self._wp_index} at {str_posestamp(target_point)}, distance to target was {distance_to_target:.2f}m")
             self._wp_index += 1
-            return None
+            return None, ''
         
         target_point.header.stamp = self._node.get_clock().now().to_msg()
         self._setpoint_pub.publish(target_point)
         self._loginfo(f"Moving to waypoint {self._wp_index} at {str_posestamp(target_point)}, distance to target is {distance_to_target:.2f}m")
-        return None
+        return None, ''
 
         
     def _give_feedback(self) -> str:
