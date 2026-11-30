@@ -49,6 +49,11 @@
                 'tst_execution_info',
                 "tst/response",
                 "tst/feedback",
+
+                #services, a SMaRC extension (sensor/executing_services is found like any sensor)
+                "srv_execution_info",
+                "srv/response",
+                "srv/feedback",
               ]
             to_ros:
               [
@@ -56,6 +61,8 @@
                 "exec/command",
                 #lv3
                 "tst/command",
+                #services
+                "srv/command",
                 # ABORT
                 "abort",
               ]
