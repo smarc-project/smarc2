@@ -35,10 +35,10 @@ from waraps_officer.replies import (
     ExecutionInfo,
     ExecutionInfoKind,
     Feedback,
-    StartReply,
+    TaskReply,
+    TaskResponse,
     execution_info,
     executing_tasks,
-    start_response,
 )
 from waraps_officer.level1 import fresh
 from waraps_officer.tasks import (
@@ -66,8 +66,8 @@ class WarapsOfficer:
         health_timeout_s: float,
         publish_abort: Callable[[], None],
         publish_health: Callable[[int], None],
-        publish_exec_response: Callable[[ExecReply | StartReply], None],
-        publish_tst_response: Callable[[ExecReply], None],
+        publish_exec_response: Callable[[ExecReply | TaskReply], None],
+        publish_tst_response: Callable[[ExecReply | TaskReply], None],
         publish_exec_feedback: Callable[[Feedback], None],
         publish_tst_feedback: Callable[[Feedback], None],
         publish_direct_execution_info: Callable[[ExecutionInfo], None],
@@ -175,7 +175,7 @@ class WarapsOfficer:
     ) -> None:
         respond = self._publish_tst_response if tst else self._publish_exec_response
         if isinstance(command, Rejection):
-            respond(ExecReply(self.agent_uuid, command.com_uuid, command.reason))
+            respond(self._failed(command.com_uuid, command.task_uuid, command.reason))
         elif isinstance(command, Ping):
             respond(ExecReply(self.agent_uuid, command.com_uuid, 'pong'))
         elif isinstance(command, QueryTask):
@@ -185,15 +185,14 @@ class WarapsOfficer:
         elif isinstance(command, SignalUnit):
             self._signal_unit(command, respond)
         elif isinstance(command, StartTask):
-            self._start_one(command, now_s, tst_uuid=None)
+            self._start_one(command, now_s)
         elif isinstance(command, Mission):
             self._start_mission(command, now_s)
 
-    def _start_one(self, task: StartTask, now_s: float, tst_uuid: str | None) -> None:
-        respond = self._publish_tst_response if tst_uuid is not None else self._publish_exec_response
+    def _start_one(self, task: StartTask, now_s: float) -> None:
         refusal = self._refusal_for(task.name, now_s)
         if refusal is not None:
-            respond(ExecReply(self.agent_uuid, task.com_uuid, refusal))
+            self._publish_exec_response(self._failed(task.com_uuid, task.task_uuid, refusal))
             return
         server = self._server_for(task.name)
         self.executing.append(ExecutingTask(
@@ -205,16 +204,13 @@ class WarapsOfficer:
             status=WaraPSTaskStates.STARTED,
             client=self.clients[server.ros_name],
             com_uuid=task.com_uuid,
-            tst_uuid=tst_uuid,
+            tst_uuid=None,
         ))
-        if tst_uuid is not None:
-            respond(ExecReply(self.agent_uuid, task.com_uuid, 'accepted'))
-            return
-        self._publish_exec_response(start_response(self.agent_uuid, task.com_uuid, task))
+        self._publish_exec_response(TaskReply(self.agent_uuid, task.com_uuid, task.task_uuid, TaskResponse.RUNNING))
 
     def _start_mission(self, mission: Mission, now_s: float) -> None:
         def reject(reason: str) -> None:
-            self._publish_tst_response(ExecReply(self.agent_uuid, mission.com_uuid, reason))
+            self._publish_tst_response(self._failed(mission.com_uuid, mission.tst_uuid, reason))
 
         if self._mission is not None:
             reject('task already executing on a mission')
@@ -229,20 +225,20 @@ class WarapsOfficer:
                 reject(f'task already executing on {busy.name}')
                 return
         if not self._health_ready(now_s):
-            reject('rejected: vehicle health status is not ok')
+            reject('vehicle health status is not ok')
             return
         run, first_steps = start_run(mission.root)
         seen = set()
         for leaf in first_steps.start:
             ros_name = self._server_for(leaf.name).ros_name
             if ros_name in seen:
-                reject(f'rejected: {leaf.name} would run twice at once')
+                reject(f'{leaf.name} would run twice at once')
                 return
             seen.add(ros_name)
         self._mission = mission
         self._mission_started_s = now_s
         self._run = run
-        self._publish_tst_response(ExecReply(self.agent_uuid, mission.com_uuid, 'accepted'))
+        self._publish_tst_response(TaskReply(self.agent_uuid, mission.com_uuid, mission.tst_uuid, TaskResponse.RUNNING))
         if first_steps.done:
             self._mission = None
             self._run = None
@@ -252,7 +248,7 @@ class WarapsOfficer:
 
     def _refusal_for(self, name: str, now_s: float) -> str | None:
         if not self._health_ready(now_s):
-            return 'rejected: vehicle health status is not ok'
+            return 'vehicle health status is not ok'
         server = self._server_for(name)
         if server is None:
             return 'task not available'
@@ -270,7 +266,7 @@ class WarapsOfficer:
     def _signal_task(self, signal: SignalTask) -> None:
         task = next((item for item in self.executing if item.uuid == signal.task_uuid), None)
         if task is None:
-            self._publish_exec_response(ExecReply(self.agent_uuid, signal.com_uuid, 'task not in current tasks'))
+            self._publish_exec_response(self._failed(signal.com_uuid, signal.task_uuid, 'task not in current tasks'))
             return
         if signal.signal == WaraPSCommandSignals.PAUSE:
             task.status = WaraPSTaskStates.PAUSED
@@ -367,14 +363,12 @@ class WarapsOfficer:
             return
         # The goal runs until its server ends it. How long that takes is the server's call:
         # params.timeout, if any, went to it inside the goal and the officer does not read it.
-        if state in SMARCActionClient.FAILURE_STATES or state is SMARCActionClient.States.DONE:
-            task.status = WaraPSTaskStates.FINISHED if state is SMARCActionClient.States.DONE else WaraPSTaskStates.ERROR
-            text = report.feedback or f'Action client in failure state: {state}.'
-            if state is SMARCActionClient.States.DONE:
-                text = report.feedback
-            self._send_feedback(task, text)
-            self._remove_from_executing(task)
-            self._continue_mission_after(task, now_s)
+        if state is SMARCActionClient.States.DONE:
+            task.status = WaraPSTaskStates.FINISHED
+            self._end_task(task, report.feedback, now_s)
+        elif state in SMARCActionClient.FAILURE_STATES:
+            task.status = WaraPSTaskStates.ERROR
+            self._end_task(task, _failure_reason(report), now_s)
 
     def _see_cancel_through(self, task: ExecutingTask, report: ClientReport, now_s: float) -> None:
         """A cancel is a request. The task leaves when the server answers it."""
@@ -393,8 +387,20 @@ class WarapsOfficer:
             text = report.feedback
         else:
             task.status = WaraPSTaskStates.ERROR
-            text = report.feedback or f'Action client in failure state: {state}.'
+            text = _failure_reason(report)
+        self._end_task(task, text, now_s)
+
+    def _end_task(self, task: ExecutingTask, text: str, now_s: float) -> None:
+        """The last feedback and the final response; then the task leaves and its mission moves on.
+
+        WARA-PS answers $enough with finished and $abort with failed, like a task that
+        finished or failed on its own. On failed, text is the fail-reason.
+        """
         self._send_feedback(task, text)
+        if task.status in (WaraPSTaskStates.FINISHED, WaraPSTaskStates.ENOUGH):
+            self._send_response(task, TaskResponse.FINISHED, '')
+        else:
+            self._send_response(task, TaskResponse.FAILED, text)
         self._remove_from_executing(task)
         self._continue_mission_after(task, now_s)
 
@@ -435,6 +441,7 @@ class WarapsOfficer:
         if server is None or busy is not None:
             reason = 'task not available' if busy is None else f'task already executing on {busy.name}'
             tst = None if mission is None else mission.tst_uuid
+            com_uuid = '' if mission is None else mission.com_uuid
             self._publish_tst_feedback(Feedback(
                 agent_uuid=self.agent_uuid,
                 task_uuid=leaf.task_uuid,
@@ -442,6 +449,7 @@ class WarapsOfficer:
                 status=WaraPSTaskStates.ERROR,
                 tst_uuid=tst,
             ))
+            self._publish_tst_response(self._failed(com_uuid, leaf.task_uuid, reason))
             if self._run is not None and leaf.task_uuid in self._run.by_uuid:
                 self._apply_mission_step(next_after_leaf(self._run, leaf.task_uuid, WaraPSTaskStates.ERROR), now_s)
             return
@@ -475,6 +483,17 @@ class WarapsOfficer:
             self._publish_tst_feedback(message)
         else:
             self._publish_exec_feedback(message)
+
+    def _send_response(self, task: ExecutingTask, response: TaskResponse, fail_reason: str) -> None:
+        """Like feedback: a task from a mission answers on the TST response topic, a direct one on exec."""
+        message = TaskReply(self.agent_uuid, task.com_uuid, task.uuid, response, fail_reason)
+        if task.tst_uuid:
+            self._publish_tst_response(message)
+        else:
+            self._publish_exec_response(message)
+
+    def _failed(self, com_uuid: str, task_uuid: str, reason: str) -> TaskReply:
+        return TaskReply(self.agent_uuid, com_uuid, task_uuid, TaskResponse.FAILED, reason)
 
     # ---- lookups ------------------------------------------------------------
 
@@ -520,6 +539,11 @@ def _status_after_continue(task: ExecutingTask) -> WaraPSTaskStates:
     if task.client.state is SMARCActionClient.States.RUNNING:
         return WaraPSTaskStates.RUNNING
     return WaraPSTaskStates.RESUMED
+
+
+def _failure_reason(report: ClientReport) -> str:
+    """The server's own reason; without one, the spec's "Execution error" and how the goal ended."""
+    return report.failure_reason or f'Execution error: action {report.state.value}'
 
 
 def _cancel(task: ExecutingTask) -> None:

@@ -9,8 +9,7 @@ import json
 from dataclasses import dataclass
 from enum import Enum
 
-from waraps_officer.commands import StartTask
-from waraps_officer.tasks import AvailableTask, ExecutingTask, TASK_SIGNALS, WaraPSTaskStates
+from waraps_officer.tasks import AvailableTask, ExecutingTask, TASK_SIGNALS
 
 
 class ExecutionInfoKind(Enum):
@@ -19,14 +18,8 @@ class ExecutionInfoKind(Enum):
 
 
 @dataclass(frozen=True)
-class TaskBody:
-    name: str
-    params: dict
-    description: str
-
-
-@dataclass(frozen=True)
 class ExecReply:
+    """The reply to a ping, a query or an accepted signal: those are not task responses."""
     agent_uuid: str
     com_uuid: str
     response: str
@@ -40,22 +33,34 @@ class ExecReply:
         }
 
 
+class TaskResponse(Enum):
+    """WARA-PS 1.1.2 TaskResponse."""
+    RUNNING = 'running'
+    FAILED = 'failed'
+    FINISHED = 'finished'
+
+
 @dataclass(frozen=True)
-class StartReply:
+class TaskReply:
+    """WARA-PS 1.1.2 TaskResponsePayload: a task started, was refused, failed or finished."""
     agent_uuid: str
     com_uuid: str
     task_uuid: str
-    task: TaskBody
-    status: str
+    response: TaskResponse
+    fail_reason: str = ''
 
     def document(self) -> dict:
-        return {
+        body = {
             'agent-uuid': self.agent_uuid,
             'com-uuid': self.com_uuid,
             'task-uuid': self.task_uuid,
-            'task': {'name': self.task.name, 'params': self.task.params, 'description': self.task.description},
-            'status': self.status,
+            'response': self.response.value,
         }
+        # The spec sends fail-reason and response-to together, and only on failed.
+        if self.response is TaskResponse.FAILED:
+            body['fail-reason'] = self.fail_reason
+            body['response-to'] = self.com_uuid
+        return body
 
 
 @dataclass(frozen=True)
@@ -131,16 +136,6 @@ class ExecutionInfo:
         }
 
 
-def start_response(agent_uuid: str, com_uuid: str, task: StartTask) -> StartReply:
-    return StartReply(
-        agent_uuid=agent_uuid,
-        com_uuid=com_uuid,
-        task_uuid=task.task_uuid,
-        task=TaskBody(task.name, task.params, task.description),
-        status=WaraPSTaskStates.STARTED,
-    )
-
-
 def execution_info(
     kind: ExecutionInfoKind,
     name: str,
@@ -167,7 +162,7 @@ def _executing_row(task: ExecutingTask) -> ExecutingRow:
     return ExecutingRow(task.uuid, task.name, task.status, task.description)
 
 
-def dumps(payload: ExecReply | StartReply | Feedback | ExecutionInfo | list[ExecutingRow]) -> str:
+def dumps(payload: ExecReply | TaskReply | Feedback | ExecutionInfo | list[ExecutingRow]) -> str:
     """The JSON document for one published record. The executing-tasks topic carries a bare list of rows."""
     if isinstance(payload, list):
         return json.dumps([row.document() for row in payload])

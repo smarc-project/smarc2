@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from smarc_action_base.smarc_action_base import ActionClientState
 from smarc_msgs.msg import Topics
 
-from waraps_officer.replies import ExecReply, StartReply
+from waraps_officer.replies import TaskReply, dumps
 from waraps_officer.officer import WarapsOfficer
 from waraps_officer.tasks import WaraPSTaskStates
 
@@ -24,9 +24,15 @@ class FakeClient:
         self.cancel_refused = False
         self.refuse_cancel = False
         self.error_on_cancel = False
+        self.failure_reason = None
 
     def poll(self) -> SimpleNamespace:
-        return SimpleNamespace(state=self.state, feedback=self.feedback, cancel_refused=self.cancel_refused)
+        return SimpleNamespace(
+            state=self.state,
+            feedback=self.feedback,
+            cancel_refused=self.cancel_refused,
+            failure_reason=self.failure_reason,
+        )
 
     def send(self, goal_json: str) -> bool:
         self.sent.append(goal_json)
@@ -121,7 +127,7 @@ def start(
     now: float = 1.0,
     task_uuid: str = 't1',
     name: str = NAME,
-) -> StartReply | ExecReply:
+) -> TaskReply:
     """Send a start-task; return the exec response it got."""
     text = json.dumps({'command': 'start-task', 'com-uuid': 'c', 'task-uuid': task_uuid,
                         'task': {'name': name, 'params': {'rpm': 300, 'timeout': 8}}})
@@ -133,7 +139,7 @@ def start(
 def test_started_and_ready_sends_the_goal_then_a_busy_client_rejects_the_next() -> None:
     officer, client, published = officer_with()
     started = start(officer, published)
-    assert started.status == 'started'
+    assert started.response.value == 'running'
     assert officer.executing[0].status == WaraPSTaskStates.STARTED
 
     officer.advance_tasks(1.1)
@@ -141,7 +147,7 @@ def test_started_and_ready_sends_the_goal_then_a_busy_client_rejects_the_next() 
     assert officer.executing[0].status == WaraPSTaskStates.RUNNING
 
     refused = start(officer, published, task_uuid='t2')
-    assert refused.response == 'task already executing on move-to'
+    assert refused.fail_reason == 'task already executing on move-to'
 
 
 def test_paused_cancels_and_stays_resumed_sends_again() -> None:
@@ -171,7 +177,7 @@ def test_abort_waits_until_the_server_accepts_and_blocks_a_new_start() -> None:
     assert client.state is ActionClientState.CANCELLING
     assert [task.uuid for task in officer.executing] == ['t1']
     refused = start(officer, published, now=1.2, task_uuid='t2')
-    assert refused.response == 'task already executing on move-to'
+    assert refused.fail_reason == 'task already executing on move-to'
 
     client.state = ActionClientState.CANCELLED
     published.clear()
@@ -229,7 +235,7 @@ def test_a_refused_cancel_stays_running_and_is_reported() -> None:
     assert published.exec_feedback[0].feedback == 'cancel refused: action still running'
     assert published.aborts == 0
     refused = start(officer, published, now=1.2, task_uuid='t2')
-    assert refused.response == 'task already executing on move-to'
+    assert refused.fail_reason == 'task already executing on move-to'
     officer.advance_tasks(1.3)
     assert client.cancels == 1
 
@@ -351,7 +357,7 @@ def test_a_second_server_runs_beside_the_first_and_both_can_finish() -> None:
     officer, clients, published = officer_with_clients([ROS, '/sam0/wait'])
     start(officer, published)
     other = start(officer, published, now=1.1, task_uuid='t2', name='wait')
-    assert other.status == 'started'
+    assert other.response.value == 'running'
     assert [task.uuid for task in officer.executing] == ['t1', 't2']
     officer.advance_tasks(1.2)
     assert len(clients[ROS].sent) == 1
@@ -368,9 +374,9 @@ def test_a_third_start_on_a_busy_server_is_rejected() -> None:
     officer, _clients, published = officer_with_clients([ROS, '/sam0/wait'])
     start(officer, published)
     refused = start(officer, published, now=1.1, task_uuid='t2')
-    assert refused.response == 'task already executing on move-to'
+    assert refused.fail_reason == 'task already executing on move-to'
     other = start(officer, published, now=1.2, task_uuid='t3', name='wait')
-    assert other.status == 'started'
+    assert other.response.value == 'running'
     assert [task.uuid for task in officer.executing] == ['t1', 't3']
 
 
@@ -383,7 +389,7 @@ def test_stop_on_first_cancels_the_slower_task_and_waits() -> None:
         ]}})
     published.clear()
     officer.handle_tst_command(text, 1.0)
-    assert published.tst_response[0].response == 'accepted'
+    assert published.tst_response[0].response.value == 'running'
     assert [task.uuid for task in officer.executing] == ['a', 'b']
     officer.advance_tasks(1.1)
     clients[ROS].state = ActionClientState.DONE
@@ -433,7 +439,7 @@ def test_seq_starts_the_next_leaf_when_the_current_one_finishes() -> None:
         ]}})
     published.clear()
     officer.handle_tst_command(text, 1.0)
-    assert published.tst_response[0].response == 'accepted'
+    assert published.tst_response[0].response.value == 'running'
     assert officer.executing[0].uuid == 'a'
 
     officer.advance_tasks(1.1)                              # send the first goal
@@ -449,7 +455,7 @@ def test_seq_starts_the_next_leaf_when_the_current_one_finishes() -> None:
 def test_health_not_ready_rejects_a_start_and_cancels_what_is_running() -> None:
     officer, client, published = officer_with(ActionClientState.RUNNING)
     refused = start(officer, published, now=100.0)            # the ready sample at 0.0 is stale
-    assert refused.response == 'rejected: vehicle health status is not ok'
+    assert refused.fail_reason == 'vehicle health status is not ok'
 
     officer.update_vehicle_health(Topics.VEHICLE_HEALTH_READY, 0.0)
     start(officer, published, now=1.0)
@@ -502,7 +508,7 @@ def test_unknown_task_is_rejected() -> None:
     text = json.dumps({'command': 'start-task', 'com-uuid': 'c', 'task-uuid': 't', 'task': {'name': 'nope', 'params': {}}})
     published.clear()
     officer.handle_exec_command(text, 1.0)
-    assert published.exec_response[0].response == 'task not available'
+    assert published.exec_response[0].fail_reason == 'task not available'
 
 
 def test_a_mission_times_out_on_the_officers_clock() -> None:
@@ -546,4 +552,157 @@ def test_a_server_running_our_task_is_not_forgotten_when_it_skips_heartbeats() -
     assert ROS in officer.available
     officer.update_vehicle_health(Topics.VEHICLE_HEALTH_READY, 20.0)
     refused = start(officer, published, now=20.0, task_uuid='t2')
-    assert refused.response == 'task already executing on move-to'
+    assert refused.fail_reason == 'task already executing on move-to'
+
+
+# ---- WARA-PS 1.1.2 task responses ----------------------------------------------
+
+
+def document(record: object) -> dict:
+    """The JSON the bridge would put on the broker for one published record."""
+    return json.loads(dumps(record))
+
+
+def assert_failed(record: object, com_uuid: str, task_uuid: str) -> str:
+    """A spec failed response; returns its fail-reason."""
+    body = document(record)
+    assert body['response'] == 'failed'
+    assert body['response-to'] == com_uuid
+    assert body['com-uuid'] == com_uuid
+    assert body['task-uuid'] == task_uuid
+    assert body['fail-reason']
+    assert not body['fail-reason'].lower().startswith('rejected')
+    return body['fail-reason']
+
+
+def test_an_accepted_start_task_responds_running_with_its_task_uuid() -> None:
+    officer, _, published = officer_with()
+    body = document(start(officer, published, task_uuid='t1'))
+    assert body == {'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 't1', 'response': 'running'}
+
+
+def test_each_start_task_refusal_is_failed_with_a_reason() -> None:
+    officer, _, published = officer_with()
+    stale = start(officer, published, now=100.0)                 # the ready sample at 0.0 is stale
+    assert 'health' in assert_failed(stale, 'c', 't1')
+
+    officer.update_vehicle_health(Topics.VEHICLE_HEALTH_READY, 1.0)
+    unknown = start(officer, published, task_uuid='t2', name='nope')
+    assert assert_failed(unknown, 'c', 't2') == 'task not available'
+
+    start(officer, published, task_uuid='t3')
+    busy = start(officer, published, task_uuid='t4')
+    assert assert_failed(busy, 'c', 't4') == 'task already executing on move-to'
+
+
+def test_a_malformed_exec_command_is_failed_with_a_reason() -> None:
+    officer, _, published = officer_with()
+    for command, task_uuid in (
+        ({'com-uuid': 'c'}, ''),
+        ({'command': 'nope', 'com-uuid': 'c'}, ''),
+        ({'command': 'start-task', 'com-uuid': 'c', 'task-uuid': 't'}, 't'),
+        ({'command': 'start-task', 'com-uuid': 'c', 'task-uuid': 't', 'task': {'name': 'custom-task', 'params': {}}}, 't'),
+        ({'command': 'signal-task', 'com-uuid': 'c', 'task-uuid': 't', 'signal': '$nope'}, 't'),
+        ({'command': 'signal-task', 'com-uuid': 'c', 'task-uuid': 'gone', 'signal': '$abort'}, 'gone'),
+    ):
+        published.clear()
+        officer.handle_exec_command(json.dumps(command), 1.0)
+        assert_failed(published.exec_response[-1], 'c', task_uuid)
+
+
+def test_each_start_tst_refusal_is_failed_with_the_tst_uuid() -> None:
+    officer, _, published = officer_with()
+
+    def mission(children: list, now: float = 1.0) -> object:
+        published.clear()
+        officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+            'name': 'seq', 'tst-uuid': 'm', 'children': children}}), now)
+        return published.tst_response[-1]
+
+    leaf = {'name': NAME, 'task-uuid': 'a', 'params': {}}
+    assert assert_failed(mission([{'name': 'seq', 'children': []}]), 'c', 'm') == 'empty seq or conc in mission'
+    assert assert_failed(mission([{'name': 'nope', 'task-uuid': 'a'}]), 'c', 'm') == 'task not available'
+    assert 'health' in assert_failed(mission([leaf], now=100.0), 'c', 'm')
+    twice = mission([{'name': 'conc', 'children': [leaf, dict(leaf, **{'task-uuid': 'b'})]}])
+    assert assert_failed(twice, 'c', 'm') == 'move-to would run twice at once'
+
+    assert document(mission([leaf])) == {'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'm', 'response': 'running'}
+    assert assert_failed(mission([leaf]), 'c', 'm') == 'task already executing on a mission'
+
+
+def test_an_action_that_fails_responds_failed_with_the_servers_reason() -> None:
+    officer, client, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.ERROR
+    client.failure_reason = 'waypoint is on land'
+    published.clear()
+    officer.advance_tasks(1.2)
+    assert officer.executing == []
+    assert assert_failed(published.exec_response[0], 'c', 't1') == 'waypoint is on land'
+    assert published.exec_feedback[0].status == 'error'
+    assert published.exec_feedback[0].feedback == 'waypoint is on land'
+
+
+def test_an_action_that_fails_without_a_reason_gets_one_from_the_officer() -> None:
+    officer, client, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.REJECTED
+    published.clear()
+    officer.advance_tasks(1.2)
+    assert 'REJECTED' in assert_failed(published.exec_response[0], 'c', 't1')
+
+
+def test_an_action_that_succeeds_responds_finished() -> None:
+    officer, client, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.DONE
+    published.clear()
+    officer.advance_tasks(1.2)
+    assert document(published.exec_response[0]) == {
+        'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 't1', 'response': 'finished'}
+
+
+def test_abort_ends_failed_and_enough_ends_finished() -> None:
+    officer, client, published = officer_with(ActionClientState.RUNNING)
+    for signal, response in (('$abort', 'failed'), ('$enough', 'finished')):
+        officer.update_vehicle_health(Topics.VEHICLE_HEALTH_READY, 1.0)
+        client.state = ActionClientState.RUNNING
+        start(officer, published, task_uuid='t1')
+        officer.executing[0].status = WaraPSTaskStates.RUNNING
+        officer.handle_exec_command(json.dumps({'command': 'signal-task', 'com-uuid': 's', 'task-uuid': 't1', 'signal': signal}), 1.0)
+        assert document(published.exec_response[-1])['response'] == 'ok'
+        client.state = ActionClientState.CANCELLED
+        published.clear()
+        officer.advance_tasks(1.1)
+        assert document(published.exec_response[0])['response'] == response
+        assert document(published.exec_response[0])['task-uuid'] == 't1'
+
+
+def test_a_mission_timeout_ends_the_leaf_failed_on_the_tst_topic() -> None:
+    officer, client, published = officer_with(ActionClientState.RUNNING)
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'params': {'timeout': 5}, 'children': [
+            {'name': NAME, 'task-uuid': 'a', 'params': {}},
+        ]}}), 1.0)
+    officer.update_vehicle_health(Topics.VEHICLE_HEALTH_READY, 6.1)
+    officer.advance_tasks(6.1)
+    client.state = ActionClientState.CANCELLED
+    published.clear()
+    officer.advance_tasks(6.2)
+    assert published.exec_response == []
+    assert assert_failed(published.tst_response[0], 'c', 'a') == 'cancelled: mission timeout exceeded'
+
+
+def test_a_tst_leaf_that_finishes_responds_finished_on_the_tst_topic() -> None:
+    officer, client, published = officer_with()
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'children': [{'name': NAME, 'task-uuid': 'a', 'params': {}}]}}), 1.0)
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.DONE
+    published.clear()
+    officer.advance_tasks(1.2)
+    assert document(published.tst_response[0]) == {
+        'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'a', 'response': 'finished'}

@@ -56,7 +56,10 @@ def test_health_error_rejects_the_start(ros_graph):
         return heard.last.get(Topics.WARA_PS_EXEC_RESPONSE_TOPIC)
 
     response = wait_for(send)
-    assert response['response'] == 'rejected: vehicle health status is not ok'
+    assert response['response'] == 'failed'
+    assert response['fail-reason'] == 'vehicle health status is not ok'
+    assert response['response-to'] == 'c'
+    assert response['task-uuid'] == 't'
 
 
 def test_a_task_runs_and_the_executing_list_empties(ros_graph):
@@ -103,13 +106,15 @@ def test_a_task_runs_and_the_executing_list_empties(ros_graph):
             'task': {'name': 'wait', 'params': {}},
         })))
         response = heard.last.get(Topics.WARA_PS_EXEC_RESPONSE_TOPIC) or {}
-        return response if response.get('status') == 'started' else None
+        return response if response.get('response') == 'running' else None
 
     started = wait_for(start)
     assert started['task-uuid'] == 't'
     feedback = wait_for(lambda: heard.last.get(Topics.WARA_PS_EXEC_FEEDBACK_TOPIC))
     assert feedback['task-uuid'] == 't'
     assert wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC) == [])
+    assert wait_for(lambda: (heard.last.get(Topics.WARA_PS_EXEC_RESPONSE_TOPIC) or {}).get('response') == 'finished')
+    assert heard.last[Topics.WARA_PS_EXEC_RESPONSE_TOPIC] == {'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 't', 'response': 'finished'}
 
 
 def test_a_tasks_timeout_param_reaches_the_server_and_the_task_runs_past_it(ros_graph):
@@ -162,7 +167,7 @@ def test_a_tasks_timeout_param_reaches_the_server_and_the_task_runs_past_it(ros_
             'task': {'name': 'wait', 'params': {'timeout': 0.5}},
         })))
         response = heard.last.get(Topics.WARA_PS_EXEC_RESPONSE_TOPIC) or {}
-        return response if response.get('status') == 'started' else None
+        return response if response.get('response') == 'running' else None
 
     wait_for(start)
 
