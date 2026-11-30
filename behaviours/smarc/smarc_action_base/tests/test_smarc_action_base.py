@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+from action_msgs.msg import GoalStatus
 from rclpy.task import Future
 from smarc_msgs.action import BaseAction
 from std_msgs.msg import String
@@ -49,3 +50,14 @@ def test_a_goal_response_after_feedback_keeps_running(ros_graph):
     assert client.state is ActionClientState.RUNNING
     client._wrap_goal_response_callback(_accepted_goal_response())
     assert client.state is ActionClientState.RUNNING
+
+
+def test_a_result_callback_returning_a_running_state_is_refused(ros_graph):
+    client = GentlerActionClient(ros_graph('client'), 'wait')
+    client.result_callback = lambda result, status: ActionClientState.RUNNING
+    client.state = ActionClientState.ACCEPTED
+    done = Future()
+    done.set_result(SimpleNamespace(result=BaseAction.Result(), status=GoalStatus.STATUS_SUCCEEDED))
+    with pytest.raises(ValueError):
+        client._wrap_result_callback(done)
+    assert client.state is ActionClientState.ACCEPTED

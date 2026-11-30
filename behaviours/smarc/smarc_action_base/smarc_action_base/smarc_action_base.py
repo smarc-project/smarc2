@@ -439,10 +439,7 @@ class SMARCActionClient(abc.ABC):
         result: ActionResult = raw_result.result
         status: GoalStatus = raw_result.status
         response = self.result_callback(result, status)
-        valid_response = (
-            response is ActionClientState.DONE or response is ActionClientState.ERROR or ActionClientState.CANCELLED
-        )
-        if valid_response:
+        if response in (ActionClientState.DONE, ActionClientState.ERROR, ActionClientState.CANCELLED):
             self.state = response
         else:
             err_str = "Provided return value from result callback must be either "
