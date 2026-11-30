@@ -60,7 +60,8 @@ class GentlerActionServer(SMARCActionServer):
         # Goal callbacks run on a reentrant group, so two requests can be between
         # accept and execute at once; rclpy hands execution_callback the same Goal
         # object as goal_callback (goal_handle.request), which keys each reason to
-        # its own goal.
+        # its own goal. If rclpy fails to build the goal handle after an accept, the
+        # entry stays behind, and a later Goal that reuses that id would be refused.
         self._refusal_reasons : dict[int, str] = {}
 
 

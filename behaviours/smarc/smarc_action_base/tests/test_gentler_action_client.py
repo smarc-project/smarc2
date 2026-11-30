@@ -9,6 +9,7 @@ import pytest
 from smarc_action_base.gentler_action_client import GentlerActionClient
 from smarc_action_base.gentler_action_server import GentlerActionServer
 from smarc_action_base.smarc_action_base import ActionClientState
+from smarc_msgs.action import BaseAction
 
 ACTION = 'wait'
 
@@ -178,8 +179,6 @@ def test_refusal_reasons_stay_with_their_own_goal(ros_graph):
     callbacks run on a reentrant group. The goal accepted plainly must run its
     loop, and the refused one must get its own reason, whatever order they
     execute in."""
-    from smarc_msgs.action import BaseAction
-
     server = ScriptedServer(ros_graph('server'), ticks_to_finish=1, outcome=True)
     refused_goal = BaseAction.Goal()
     refused_goal.goal.data = json.dumps({'n': 1})
