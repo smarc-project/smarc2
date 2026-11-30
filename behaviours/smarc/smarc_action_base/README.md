@@ -56,7 +56,7 @@ server.send_feedback('inside the fence')
 - If `on_set_received` throws, the server refuses every later set with `Refused: <GentlerServiceServer.FAILED_REASON>` until it is restarted, the same as `GentlerActionServer`, and sends `FAILED_REASON` once as feedback. The heartbeat keeps going.
 - The service and the heartbeats share one callback group, so a set is never answered in the middle of a heartbeat.
 
-Tests live in `tests/` and run against a real server on a private `ROS_DOMAIN_ID`: `python3 -m pytest` from this directory, or `colcon test --packages-select smarc_action_base`.
+Tests live in `tests/` and run against a real server on a private `ROS_DOMAIN_ID`: `python3 -m pytest` from this directory, or `colcon test --packages-select smarc_action_base`. The `ros_graph` fixture that gives each test that private graph is `smarc_action_base.testing`; another package's tests use it with `from smarc_action_base.testing import ros_graph` in their `conftest.py`.
 
 # Library that enforces ROS2 action-client interfaces be implemented using Python Abstract Base Class.
 The library intends to abstract and simplify the registering of callbacks and hide some of the async complexity from the user. 

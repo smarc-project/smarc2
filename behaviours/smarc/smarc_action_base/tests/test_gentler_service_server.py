@@ -9,13 +9,12 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 from smarc_action_base.gentler_service_server import GentlerServiceServer
+from smarc_action_base.testing import MakeNode
 from smarc_msgs.msg import Topics as SmarcTopics
 from smarc_msgs.srv import BaseService
 
 SERVICE = 'fence'
 
-# The ros_graph fixture from conftest.py: makes a node on the test's private domain.
-MakeNode = Callable[..., Node]
 
 
 class ScriptedService:
