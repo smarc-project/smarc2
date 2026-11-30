@@ -19,7 +19,6 @@ class FakeClient:
     def __init__(self) -> None:
         self.state = ActionClientState.READY
         self.feedback = ''
-        self.timed_out = False
         self.sent = []
         self.cancels = 0
         self.cancel_refused = False
@@ -27,12 +26,10 @@ class FakeClient:
         self.error_on_cancel = False
 
     def poll(self) -> SimpleNamespace:
-        return SimpleNamespace(
-            state=self.state, feedback=self.feedback, timed_out=self.timed_out,
-            cancel_refused=self.cancel_refused)
+        return SimpleNamespace(state=self.state, feedback=self.feedback, cancel_refused=self.cancel_refused)
 
-    def send(self, goal_json: str, timeout_s: float | None) -> bool:
-        self.sent.append((goal_json, timeout_s))
+    def send(self, goal_json: str) -> bool:
+        self.sent.append(goal_json)
         self.state = ActionClientState.SENT
         return True
 
@@ -140,7 +137,7 @@ def test_started_and_ready_sends_the_goal_then_a_busy_client_rejects_the_next() 
     assert officer.executing[0].status == WaraPSTaskStates.STARTED
 
     officer.advance_tasks(1.1)
-    assert client.sent == [('{"rpm": 300, "timeout": 8}', 8.0)]
+    assert client.sent == ['{"rpm": 300, "timeout": 8}']
     assert officer.executing[0].status == WaraPSTaskStates.RUNNING
 
     refused = start(officer, published, task_uuid='t2')
@@ -315,20 +312,6 @@ def test_continue_after_a_refused_pause_keeps_the_running_goal() -> None:
     assert client.cancels == 1
 
 
-def test_a_refused_timeout_is_reported_and_the_task_stays() -> None:
-    officer, client, published = officer_with(ActionClientState.RUNNING)
-    start(officer, published)
-    officer.executing[0].status = WaraPSTaskStates.RUNNING
-    client.timed_out = True
-    client.cancel_refused = True
-    published.clear()
-    officer.advance_tasks(1.0)
-    assert published.exec_feedback[0].feedback == 'cancel refused: action still running'
-    assert officer.executing
-    officer.advance_tasks(1.1)
-    assert officer.executing[0].status == WaraPSTaskStates.RUNNING
-
-
 def test_a_cancel_that_errors_is_reported_on_the_task() -> None:
     officer, client, published = officer_with(ActionClientState.RUNNING)
     start(officer, published)
@@ -362,20 +345,6 @@ def test_done_finishes_and_error_reports_the_client_state() -> None:
     officer.advance_tasks(2.1)
     assert published.exec_feedback[0].status == 'error'
     assert 'ERROR' in published.exec_feedback[0].feedback
-
-
-def test_timeout_waits_for_the_cancel_then_is_an_error() -> None:
-    officer, client, published = officer_with(ActionClientState.RUNNING)
-    client.timed_out = True
-    start(officer, published)
-    officer.executing[0].status = WaraPSTaskStates.RUNNING
-    officer.advance_tasks(1.0)
-    assert officer.executing
-    client.state = ActionClientState.CANCELLED
-    published.clear()
-    officer.advance_tasks(1.1)
-    assert published.exec_feedback[0].status == 'error'
-    assert officer.executing == []
 
 
 def test_a_second_server_runs_beside_the_first_and_both_can_finish() -> None:
@@ -536,23 +505,36 @@ def test_unknown_task_is_rejected() -> None:
     assert published.exec_response[0].response == 'task not available'
 
 
-def test_a_mission_times_out_on_the_officers_clock() -> None:
+def test_a_long_mission_is_not_aborted_by_the_officer() -> None:
     officer, client, published = officer_with(ActionClientState.RUNNING)
     text = json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
-        'name': 'seq', 'tst-uuid': 'm', 'params': {'timeout': 5}, 'children': [
+        'name': 'seq', 'tst-uuid': 'm', 'children': [
             {'name': NAME, 'task-uuid': 'a', 'params': {}},
         ]}})
     officer.handle_tst_command(text, 1.0)
-    officer.update_vehicle_health(Topics.VEHICLE_HEALTH_READY, 5.0)
-
-    officer.advance_tasks(5.9)
-    assert client.cancels == 0
-
     published.clear()
-    officer.update_vehicle_health(Topics.VEHICLE_HEALTH_READY, 6.1)
-    officer.advance_tasks(6.1)
-    assert client.cancels == 1
-    assert published.tst_feedback[0].feedback == 'cancelling: mission timeout exceeded'
+
+    # Hours on the clock: only the server, health, or an operator ends the task.
+    for now in (100.0, 1801.0, 3601.0, 10_000.0):
+        officer.update_vehicle_health(Topics.VEHICLE_HEALTH_READY, now)
+        officer.advance_tasks(now)
+
+    assert client.cancels == 0
+    assert [task.uuid for task in officer.executing] == ['a']
+    assert published.tst_feedback == []
+
+
+def test_a_tasks_timeout_param_goes_to_the_server_and_the_officer_does_not_cancel_on_it() -> None:
+    officer, client, published = officer_with()
+    start(officer, published)
+    officer.advance_tasks(1.1)
+    assert client.sent == ['{"rpm": 300, "timeout": 8}']
+
+    client.state = ActionClientState.RUNNING
+    officer.update_vehicle_health(Topics.VEHICLE_HEALTH_READY, 100.0)
+    officer.advance_tasks(100.0)
+    assert client.cancels == 0
+    assert officer.executing[0].status == WaraPSTaskStates.RUNNING
 
 
 def test_a_server_running_our_task_is_not_forgotten_when_it_skips_heartbeats() -> None:

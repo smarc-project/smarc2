@@ -14,8 +14,6 @@ from dataclasses import dataclass
 
 from waraps_officer.tasks import TASK_SIGNALS
 
-DEFAULT_MISSION_TIMEOUT_S = 1800.0
-
 
 @dataclass(frozen=True)
 class Rejection:
@@ -35,7 +33,6 @@ class StartTask:
     name: str
     params: dict
     description: str
-    timeout_s: float | None
 
 
 @dataclass(frozen=True)
@@ -63,7 +60,6 @@ class Leaf:
     name: str
     params: dict
     description: str
-    timeout_s: float | None
 
 
 @dataclass(frozen=True)
@@ -81,7 +77,6 @@ class Conc:
 class Mission:
     com_uuid: str
     tst_uuid: str
-    timeout_s: float
     root: Seq | Conc
 
 
@@ -122,7 +117,6 @@ def parse_exec_command(command: dict) -> Rejection | Ping | QueryTask | SignalTa
         name=name,
         params=params,
         description=task.get('description', ''),
-        timeout_s=_timeout_s(params),
     )
 
 
@@ -142,17 +136,10 @@ def parse_tst(command: dict) -> Rejection | SignalUnit | Mission:
     if tst.get('name') not in ('seq', 'conc'):
         return Rejection(com_uuid, 'rejected: tst root must be seq or conc')
 
-    params = tst.get('params')
-    timeout = params.get('timeout', DEFAULT_MISSION_TIMEOUT_S) if isinstance(params, dict) else DEFAULT_MISSION_TIMEOUT_S
-    try:
-        timeout = float(timeout)
-    except (TypeError, ValueError):
-        return Rejection(com_uuid, 'Rejected: Mission timeout value should be a float representing seconds')
-
     root = _parse_subtree(tst, {}, com_uuid)
     if isinstance(root, Rejection):
         return root
-    return Mission(com_uuid, tst.get('tst-uuid', ''), timeout, root)
+    return Mission(com_uuid, tst.get('tst-uuid', ''), root)
 
 
 def leaves(node: Leaf | Seq | Conc) -> Iterator[Leaf]:
@@ -180,14 +167,6 @@ def _action_name(task: dict, com_uuid: str) -> str | Rejection:
     if not isinstance(params, dict) or not params.get('action-name'):
         return Rejection(com_uuid, "Rejected: Custom task missing 'action-name' in params")
     return params['action-name']
-
-
-def _timeout_s(params: dict) -> float | None:
-    """params.timeout in seconds. A bool, a non-number, or zero and below mean no timeout."""
-    value = params.get('timeout')
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
-        return None
-    return float(value)
 
 
 def _parse_subtree(task: dict, inherited: dict, com_uuid: str) -> Leaf | Seq | Conc | Rejection:
@@ -234,5 +213,4 @@ def _parse_subtree(task: dict, inherited: dict, com_uuid: str) -> Leaf | Seq | C
         name=action,
         params=params,
         description=task.get('description', ''),
-        timeout_s=_timeout_s(params),
     )

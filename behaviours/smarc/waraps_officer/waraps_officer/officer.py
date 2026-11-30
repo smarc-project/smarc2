@@ -94,7 +94,6 @@ class WarapsOfficer:
         self.executing: list[ExecutingTask] = []
         self._mission: Mission | None = None
         self._run: MissionRun | None = None
-        self._mission_started_s: float | None = None
         self._health_value: int | None = None
         self._health_stamp_s: float | None = None
 
@@ -159,8 +158,6 @@ class WarapsOfficer:
         if not self._health_ready(now_s) and self.executing:
             word = health_label(self._health_value, fresh(self._health_stamp_s, now_s, self._health_timeout_s))
             self._stop_all(WaraPSTaskStates.ABORTED, unit=False, text=f'vehicle health {word}')
-        if self._mission_expired(now_s):
-            self._stop_all(WaraPSTaskStates.ABORTED, unit=False, text='mission timeout exceeded')
         for task in list(self.executing):
             self._advance_task(task, now_s)
         self._publish_health(self.health())
@@ -206,7 +203,6 @@ class WarapsOfficer:
             client=self.clients[server.ros_name],
             com_uuid=task.com_uuid,
             tst_uuid=tst_uuid,
-            timeout_s=task.timeout_s,
         ))
         if tst_uuid is not None:
             respond(ExecReply(self.agent_uuid, task.com_uuid, 'accepted'))
@@ -241,7 +237,6 @@ class WarapsOfficer:
                 return
             seen.add(ros_name)
         self._mission = mission
-        self._mission_started_s = now_s
         self._run = run
         self._publish_tst_response(ExecReply(self.agent_uuid, mission.com_uuid, 'accepted'))
         if first_steps.done:
@@ -334,7 +329,7 @@ class WarapsOfficer:
         report = task.client.poll()
         state = report.state
         # The server refused the cancel and keeps the goal running. Report that once and
-        # treat the task as running again; only a new stop (health, abort, timeout) asks again.
+        # treat the task as running again; only a new stop (health, abort, enough) asks again.
         if report.cancel_refused and not task.cancel_refused:
             if task.status != WaraPSTaskStates.PAUSED:
                 task.status = WaraPSTaskStates.RUNNING
@@ -363,14 +358,12 @@ class WarapsOfficer:
             if state is SMARCActionClient.States.DISCONNECTED:
                 task.client.server_alive(timeout_s=0.0)
             elif state is SMARCActionClient.States.READY:
-                if task.client.send(json.dumps(task.params), task.timeout_s):
+                if task.client.send(json.dumps(task.params)):
                     task.status = WaraPSTaskStates.RUNNING
             return
-        # The client has already asked a timed-out goal to cancel. Until the server lets
-        # go it is still moving the vehicle, so it stays on the list.
-        if report.timed_out and state in SMARCActionClient.RUNNING_STATES:
-            return
-        if report.timed_out or state in SMARCActionClient.FAILURE_STATES or state is SMARCActionClient.States.DONE:
+        # The goal runs until its server ends it. How long that takes is the server's call:
+        # params.timeout, if any, went to it inside the goal and the officer does not read it.
+        if state in SMARCActionClient.FAILURE_STATES or state is SMARCActionClient.States.DONE:
             task.status = WaraPSTaskStates.FINISHED if state is SMARCActionClient.States.DONE else WaraPSTaskStates.ERROR
             text = report.feedback or f'Action client in failure state: {state}.'
             if state is SMARCActionClient.States.DONE:
@@ -458,7 +451,6 @@ class WarapsOfficer:
             client=self.clients[server.ros_name],
             com_uuid=mission.com_uuid,
             tst_uuid=mission.tst_uuid,
-            timeout_s=leaf.timeout_s,
         ))
 
     def _remove_from_executing(self, task: ExecutingTask) -> None:
@@ -505,11 +497,6 @@ class WarapsOfficer:
     def _health_ready(self, now_s: float) -> bool:
         return health_is_ready(self._health_value, self._health_stamp_s, now_s, self._health_timeout_s)
 
-    def _mission_expired(self, now_s: float) -> bool:
-        if self._mission is None or self._mission_started_s is None:
-            return False
-        return now_s - self._mission_started_s > self._mission.timeout_s
-
 
 def _load(text: str) -> dict:
     try:
@@ -520,10 +507,7 @@ def _load(text: str) -> dict:
 
 
 def _status_after_continue(task: ExecutingTask) -> WaraPSTaskStates:
-    """A refused pause left the goal running. Continue means that, not a new send.
-
-    Read ``state`` directly. ``poll()`` cancels a goal that has timed out.
-    """
+    """A refused pause left the goal running. Continue means that, not a new send."""
     if task.client.state is SMARCActionClient.States.RUNNING:
         return WaraPSTaskStates.RUNNING
     return WaraPSTaskStates.RESUMED
