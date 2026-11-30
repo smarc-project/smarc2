@@ -62,7 +62,6 @@ def test_no_map_frame_is_refused_at_start(ros_context: None) -> None:
         node.destroy_node()
 
 
-
 def test_no_map_frame_exits_with_a_fatal_log_and_no_traceback() -> None:
     # Run the way a bringup does, so main() is what reports it.
     done = subprocess.run([sys.executable, '-m', 'smarc_basic.geofence_node'],

@@ -373,7 +373,7 @@ def is_point_inside_polygon(point: GeoPoint, vertices: list[GeoPoint]) -> bool:
 
 
 
-def main():
+def main() -> None:
     rclpy.init()
     node = Node("geofence_node")
     try:
