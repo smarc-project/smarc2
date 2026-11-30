@@ -228,7 +228,7 @@ def test_a_failed_action_reaches_the_response_with_the_servers_reason(ros_graph)
 
 
 SERVICE = 'fence_keeper'
-SERVICE_NAME = 'fence-keeper'
+SERVICE_WARAPS_NAME = 'fence-keeper'
 
 
 class ServiceRig:
@@ -245,11 +245,11 @@ class ServiceRig:
             Topics.WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC,
         ])
 
-    def advertised(self, name: str = SERVICE_NAME) -> bool:
+    def advertised(self, name: str = SERVICE_WARAPS_NAME) -> bool:
         info = self.heard.last.get(Topics.WARA_PS_SRV_EXECUTION_INFO_TOPIC) or {}
         return any(row['name'] == name for row in info.get('services-available', []))
 
-    def call(self, name: str = SERVICE_NAME, timeout_s: float = 5.0, **params) -> dict | None:
+    def call(self, name: str = SERVICE_WARAPS_NAME, timeout_s: float = 5.0, **params) -> dict | None:
         """One command, once the officer hears the topic: every command is a call."""
         assert wait_for(lambda: self.command.get_subscription_count() > 0)
         self.command.publish(String(data=json.dumps({
@@ -327,11 +327,11 @@ def test_a_running_service_is_in_services_executing_and_its_feedback_is_forwarde
     assert wait_for(lambda: rig.heard.last.get(Topics.WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC) == [])
     assert rig.call()['response'] == 'finished'
     assert wait_for(lambda: rig.heard.last.get(Topics.WARA_PS_SRV_FEEDBACK_TOPIC)) == {
-        'agent-uuid': '', 'task-uuid': 't', 'name': SERVICE_NAME, 'feedback': 'fence up'}
+        'agent-uuid': '', 'task-uuid': 't', 'name': SERVICE_WARAPS_NAME, 'feedback': 'fence up'}
 
     def executing() -> list:
         return [row['name'] for row in rig.heard.last.get(Topics.WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC) or []]
 
-    assert wait_for(lambda: executing() == [SERVICE_NAME])
+    assert wait_for(lambda: executing() == [SERVICE_WARAPS_NAME])
     info = rig.heard.last[Topics.WARA_PS_SRV_EXECUTION_INFO_TOPIC]
-    assert [row['name'] for row in info['services-executing']] == [SERVICE_NAME]
+    assert [row['name'] for row in info['services-executing']] == [SERVICE_WARAPS_NAME]

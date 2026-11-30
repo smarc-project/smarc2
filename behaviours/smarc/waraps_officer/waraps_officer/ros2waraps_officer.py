@@ -156,7 +156,7 @@ class Ros2WarapsOfficer:
 
         def call(envelope: str, on_answer: ServiceAnswer) -> None:
             future = client.call_async(BaseService.Request(envelope=String(data=envelope)))
-            future.add_done_callback(lambda done: on_answer(done.result().accepted, done.result().failure_reason))
+            future.add_done_callback(lambda done: _hand_over(done.result(), on_answer))
 
         return call
 
@@ -165,6 +165,12 @@ class Ros2WarapsOfficer:
         if self._officer.learn_agent_uuid(msg.data) and self._level1_sub is not None:
             self._node.destroy_subscription(self._level1_sub)
             self._level1_sub = None
+
+
+def _hand_over(response: BaseService.Response | None, on_answer: ServiceAnswer) -> None:
+    """A call that came back without a response (cancelled) is left to the answer timeout."""
+    if response is not None:
+        on_answer(response.accepted, response.failure_reason)
 
 
 def main(args: list[str] | None = None) -> None:
