@@ -17,19 +17,21 @@ ACTION = 'wait'
 class ScriptedServer:
     """A GentlerActionServer whose loop_inner follows a script.
 
-    ``ticks_to_finish`` loop calls return None, then ``outcome`` is returned
-    (True = succeed, False = fail, a string = fail with that reason, an
-    exception = raise it, None = run until cancelled). ``accept_goals`` is returned from the goal
-    callback the same way (a string refuses with that reason).
+    ``ticks_to_finish`` loop calls return (None, ''), then (``outcome``,
+    ``failure_reason``) is returned (True = succeed, False = fail, None = run
+    until cancelled; an exception as ``outcome`` is raised). The goal callback
+    returns (``accept_goals``, ``refusal_reason``).
     ``accept_delay_s`` holds the goal response, so a test can act while the
     client is still SENT.
     """
 
-    def __init__(self, node, ticks_to_finish=3, outcome=True, accept_goals=True,
-                 accept_cancels=True, accept_delay_s=0.0):
+    def __init__(self, node, ticks_to_finish=3, outcome=True, failure_reason='',
+                 accept_goals=True, refusal_reason='', accept_cancels=True, accept_delay_s=0.0):
         self.ticks_to_finish = ticks_to_finish
         self.outcome = outcome
+        self.failure_reason = failure_reason
         self.accept_goals = accept_goals
+        self.refusal_reason = refusal_reason
         self.accept_cancels = accept_cancels
         self.accept_delay_s = accept_delay_s
         self.goals = []
@@ -43,7 +45,7 @@ class ScriptedServer:
     def on_goal(self, goal):
         time.sleep(self.accept_delay_s)
         self.goals.append(goal)
-        return self.accept_goals
+        return self.accept_goals, self.refusal_reason
 
     def on_cancel(self):
         self.cancels += 1
@@ -55,10 +57,10 @@ class ScriptedServer:
     def loop(self):
         self.ticks += 1
         if self.ticks < self.ticks_to_finish:
-            return None
+            return None, ''
         if isinstance(self.outcome, Exception):
             raise self.outcome
-        return self.outcome
+        return self.outcome, self.failure_reason
 
     def feedback(self):
         return f'tick {self.ticks}'
@@ -96,6 +98,7 @@ def test_goal_runs_to_done_with_feedback(ros_graph):
     report = client.poll()
     assert report.succeeded
     assert report.state is ActionClientState.DONE
+    assert report.failure_reason is None
     assert report.feedback.startswith('tick ')
     assert report.timed_out is False
     assert report.elapsed_s > 0
@@ -144,9 +147,8 @@ def test_rejected_goal_is_rejected(ros_graph):
     assert client.poll().state is ActionClientState.REJECTED
 
 
-def test_bool_servers_give_no_reason(ros_graph):
-    """A server that only returns bools works as before and says nothing more."""
-    ScriptedServer(ros_graph('server'), ticks_to_finish=2, outcome=False)
+def test_failure_with_an_empty_reason_gives_none(ros_graph):
+    ScriptedServer(ros_graph('server'), ticks_to_finish=2, outcome=False, failure_reason='')
     client = GentlerActionClient(ros_graph('client'), ACTION)
     assert client.server_alive()
     assert client.send('{}')
@@ -156,8 +158,8 @@ def test_bool_servers_give_no_reason(ros_graph):
     assert report.failure_reason is None
 
 
-def test_plain_refusal_is_still_rejected_without_a_reason(ros_graph):
-    ScriptedServer(ros_graph('server'), accept_goals=False)
+def test_refusal_with_an_empty_reason_is_a_plain_rejection(ros_graph):
+    ScriptedServer(ros_graph('server'), accept_goals=False, refusal_reason='')
     client = GentlerActionClient(ros_graph('client'), ACTION)
     assert client.server_alive()
     assert client.send('{}')
@@ -169,7 +171,9 @@ def test_plain_refusal_is_still_rejected_without_a_reason(ros_graph):
 
 def test_refusal_with_a_reason_reaches_the_client(ros_graph):
     """ROS goal rejection carries no text, so the server accepts and aborts at once."""
-    server = ScriptedServer(ros_graph('server'), accept_goals='No AUV position yet.')
+    server = ScriptedServer(ros_graph('server'),
+                            accept_goals=False,
+                            refusal_reason='No AUV position yet.')
     client = GentlerActionClient(ros_graph('client'), ACTION)
     assert client.server_alive()
     assert client.send('{}')
@@ -181,8 +185,11 @@ def test_refusal_with_a_reason_reaches_the_client(ros_graph):
 
 
 def test_a_refused_goal_does_not_refuse_the_next_one(ros_graph):
-    server = ScriptedServer(ros_graph('server'), ticks_to_finish=2, outcome=True,
-                            accept_goals='Not yet.')
+    server = ScriptedServer(ros_graph('server'),
+                            ticks_to_finish=2,
+                            outcome=True,
+                            accept_goals=False,
+                            refusal_reason='Not yet.')
     client = GentlerActionClient(ros_graph('client'), ACTION)
     assert client.server_alive()
     assert client.send('{}')
@@ -190,6 +197,7 @@ def test_a_refused_goal_does_not_refuse_the_next_one(ros_graph):
     assert client.poll().failure_reason == 'Not yet.'
 
     server.accept_goals = True
+    server.refusal_reason = ''
     client.get_ready()
     assert client.send('{}')
     assert wait_for(lambda: finished(client))
@@ -209,9 +217,11 @@ def test_refusal_reasons_stay_with_their_own_goal(ros_graph):
     accepted_goal = BaseAction.Goal()
     accepted_goal.goal.data = json.dumps({'n': 2})
 
-    server.accept_goals = 'Not this one.'
+    server.accept_goals = False
+    server.refusal_reason = 'Not this one.'
     server.server.goal_callback(refused_goal)
     server.accept_goals = True
+    server.refusal_reason = ''
     server.server.goal_callback(accepted_goal)
 
     def handle_for(goal):
@@ -240,7 +250,10 @@ def test_refusal_reasons_stay_with_their_own_goal(ros_graph):
 
 
 def test_loop_failure_reason_reaches_the_client(ros_graph):
-    ScriptedServer(ros_graph('server'), ticks_to_finish=2, outcome='Lost the buoy.')
+    ScriptedServer(ros_graph('server'),
+                   ticks_to_finish=2,
+                   outcome=False,
+                   failure_reason='Lost the buoy.')
     client = GentlerActionClient(ros_graph('client'), ACTION)
     assert client.server_alive()
     assert client.send('{}')
@@ -267,6 +280,37 @@ def test_a_crashed_loop_says_why_and_later_goals_are_refused_with_a_reason(ros_g
     report = client.poll()
     assert report.state is ActionClientState.ERROR
     assert 'restart' in report.failure_reason
+
+
+def test_a_loop_returning_none_keeps_looping(ros_graph):
+    server = ScriptedServer(ros_graph('server'), ticks_to_finish=10**6, outcome=True)
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    assert client.send('{}')
+    assert wait_for(lambda: server.ticks >= 5)
+    report = client.poll()
+    assert report.state is ActionClientState.RUNNING
+    assert report.feedback.startswith('tick ')
+    client.cancel()
+    assert wait_for(lambda: finished(client))
+
+
+def test_a_callback_returning_a_bare_bool_fails_where_the_caller_sees_it(ros_graph):
+    """A server not moved to (bool, reason) refuses with the unpack error."""
+    GentlerActionServer(ros_graph('server'),
+                        ACTION,
+                        lambda goal: True,
+                        lambda: True,
+                        lambda: None,
+                        lambda: (True, ''),
+                        lambda: '')
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    report = client.poll()
+    assert report.state is ActionClientState.ERROR
+    assert report.failure_reason.startswith('on_goal_received raised:')
 
 
 def test_cancel_mid_run(ros_graph):

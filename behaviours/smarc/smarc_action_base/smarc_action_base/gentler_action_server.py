@@ -19,11 +19,11 @@ from smarc_msgs.msg import Topics as SmarcTopics
 class GentlerActionServer(SMARCActionServer):
     """Action server that wraps the BaseAction for gentler interactions.
 
-    on_goal_received returns True to accept, False to refuse, or a string to
-    refuse with that string as the reason. loop_inner returns None to keep
-    going, True for success, False for failure, or a string to fail with that
-    string as the reason. The reason reaches the client in the result's
-    failure_reason, so the officer can tell WARA-PS why a task failed.
+    on_goal_received returns (accepted, reason): (True, '') accepts, (False,
+    reason) refuses. loop_inner returns (status, reason): status None keeps
+    looping, True succeeds, False fails. The reason may be '' and is only sent
+    on a refusal or failure, in the result's failure_reason, so the officer can
+    tell WARA-PS why a task failed.
     """
     # A failed callback means the server's own state can no longer be trusted.
     USER_FAILURE_REASON = 'A callback of this action server failed earlier. Fix it and restart the server.'
@@ -35,10 +35,10 @@ class GentlerActionServer(SMARCActionServer):
     def __init__(self,
                  node: Node,
                  action_name : str,
-                 on_goal_received : Callable[[dict], bool | str],
+                 on_goal_received : Callable[[dict], tuple[bool, str]],
                  on_cancel_received : Callable[[], bool],
                  prepare_loop : Callable[[], None],
-                 loop_inner: Callable[[], bool | str | None],
+                 loop_inner: Callable[[], tuple[bool | None, str]],
                  give_feedback: Callable[[], str],
                  loop_frequency: float = 5.0):
         
@@ -48,12 +48,12 @@ class GentlerActionServer(SMARCActionServer):
             ActionType(BaseAction),
             SmarcTopics.WARA_PS_ACTION_SERVER_HB_TOPIC)
         
-        self._on_goal_received :   Callable[[dict], bool | str]    = on_goal_received
-        self._on_cancel_received : Callable[[], bool]              = on_cancel_received
-        self._prepare_loop :       Callable[[], None]              = prepare_loop
-        self._loop_inner :         Callable[[], bool | str | None] = loop_inner
-        self._give_feedback :      Callable[[], str]               = give_feedback
-        self._loop_frequency :     float                           = loop_frequency
+        self._on_goal_received :   Callable[[dict], tuple[bool, str]]      = on_goal_received
+        self._on_cancel_received : Callable[[], bool]                      = on_cancel_received
+        self._prepare_loop :       Callable[[], None]                      = prepare_loop
+        self._loop_inner :         Callable[[], tuple[bool | None, str]]   = loop_inner
+        self._give_feedback :      Callable[[], str]                       = give_feedback
+        self._loop_frequency :     float                                   = loop_frequency
 
         self._user_failure = False # will be set to true if a user-given callback fails
         # Why an accepted goal is really refused, keyed by id() of its Goal message.
@@ -85,15 +85,19 @@ class GentlerActionServer(SMARCActionServer):
             return self._refuse_with_reason(goal_request, self.NOT_A_JSON_OBJECT_REASON)
 
         try:
-            user_result = self._on_goal_received(goal)
+            accepted, reason = self._on_goal_received(goal)
         except Exception as e:
             self._node.get_logger().error(f"Exception occurred in user-supplied goal callback while processing goal request:\n {e}")
             self._user_failure = True
             return self._refuse_with_reason(goal_request, f"on_goal_received raised: {e}")
 
-        if isinstance(user_result, str):
-            return self._refuse_with_reason(goal_request, user_result)
-        return  GoalResponse.ACCEPT if user_result else GoalResponse.REJECT
+        if accepted:
+            return GoalResponse.ACCEPT
+        # A refusal without a reason stays a plain ROS rejection; with one, the
+        # reason has to travel in a result, so the goal is accepted and aborted.
+        if reason:
+            return self._refuse_with_reason(goal_request, reason)
+        return GoalResponse.REJECT
 
 
     def _refuse_with_reason(self, goal_request: BaseAction.Goal, reason: str) -> GoalResponse:
@@ -155,7 +159,7 @@ class GentlerActionServer(SMARCActionServer):
 
         while rclpy.ok() and not goal_handle.is_cancel_requested:
             try:
-                loop_status : bool | str | None = self._loop_inner()
+                loop_status, reason = self._loop_inner()
             except Exception as e:
                 self._node.get_logger().error(f"Exception occurred in user-supplied loop inner callback:\n {e}")
                 return abort_goal_forever(f"loop_inner raised: {e}")
@@ -168,17 +172,14 @@ class GentlerActionServer(SMARCActionServer):
                 except Exception as e:
                     self._node.get_logger().error(f"Exception occurred in user-supplied give_feedback callback:\n {e}")
                     return abort_goal_forever(f"give_feedback raised: {e}")
-            elif isinstance(loop_status, str):
+            elif loop_status:
                 rate.destroy()
-                return abort_goal(loop_status)
-            else:
-                result_msg.success = bool(loop_status)
-                rate.destroy()
-                if result_msg.success:
-                    goal_handle.succeed()
-                else:
-                    goal_handle.abort()
+                result_msg.success = True
+                goal_handle.succeed()
                 return result_msg
+            else:
+                rate.destroy()
+                return abort_goal(reason)
             
             rate.sleep()
         
