@@ -1,5 +1,7 @@
 #!/usr/bin/python3
 
+import sys
+
 from enum import Enum
 import rclpy
 
@@ -32,12 +34,18 @@ class GeofenceNode():
     def __init__(self, node: Node):
         self._node = node
 
+        # No default: the frame is the vehicle's (<robot>/map on a drone, <robot>/odom on lolo and
+        # evolo), and a wrong one gives empty polygons forever. Every bringup sets it. Checked
+        # before anything is created, so a refusal leaves nothing running; main() reports it.
+        self._node.declare_parameter('map_frame', '')
+        self._map_frame : str = self._node.get_parameter('map_frame').get_parameter_value().string_value
+        if not self._map_frame:
+            raise ValueError("map_frame is not set; give the frame the polygons are published in, e.g. -p map_frame:=<robot_name>/odom")
+
         self._geopoint_sub = self._node.create_subscription(GeoPoint, SmarcTopics.POS_LATLON_TOPIC, self.pos_latlon_cb, 10)
         self._geofence_status_pub = self._node.create_publisher(GeofenceStatusStamped, SmarcTopics.GEOFENCE_STATUS_TOPIC, 10)
-        self._geofence_msg = GeofenceStatusStamped()
 
         self._geofence_polygons_pub = self._node.create_publisher(GeofencePolygonsStamped, SmarcTopics.GEOFENCE_POLYGONS_TOPIC, 10)
-        self._geofence_polygons_msg = GeofencePolygonsStamped()
         self._rviz_pub = self._node.create_publisher(MarkerArray, SmarcTopics.GEOFENCE_POLYGONS_TOPIC+'/rviz', 10)
 
         self._start_as = GentlerActionServer(
@@ -80,8 +88,6 @@ class GeofenceNode():
         self._georef = GeorefUtils(node=self._node)
         self._logged_utm_frame = False
 
-        self._node.declare_parameter('map_frame', 'M350/map')
-        self._map_frame : str = self._node.get_parameter('map_frame').get_parameter_value().string_value
         self._node.get_logger().info(f"Using map frame: {self._map_frame}")
 
         self._node.declare_parameter('check_period', 0.5)
@@ -115,59 +121,37 @@ class GeofenceNode():
             self._node.get_logger().info(f"Using UTM frame {frame}")
 
 
-    def publish_geofence_ok(self):
-        self._geofence_msg.time = self._node.get_clock().now().to_msg()
-
-        if self._robot_position is None or self._robot_position_time is None: 
+    def publish_geofence_ok(self) -> None:
+        now = self._node.get_clock().now()
+        if self._robot_position is None or self._robot_position_time is None:
             self._node.get_logger().info("No robot position received yet...")
-            self._geofence_msg.status = GeofenceStatusStamped.STATUS_INACTIVE
-            self._geofence_status_pub.publish(self._geofence_msg)
-            return
-        
-        if not self.valid_geofence_setup(): 
+            result = PointInPolyResults.INVALID
+        elif not self.valid_geofence_setup():
             self._node.get_logger().info("No valid geofence or island defined yet...")
-            self._geofence_msg.status = GeofenceStatusStamped.STATUS_INACTIVE
-            self._geofence_status_pub.publish(self._geofence_msg)
-            return
-
-        if self._robot_position_time + self._max_position_duration < self._node.get_clock().now():
+            result = PointInPolyResults.INVALID
+        elif self._robot_position_time + self._max_position_duration < now:
             self._node.get_logger().info(f"Robot position is older than {self._max_position_age}s, not publishing geofence_ok")
-            self._geofence_msg.status = GeofenceStatusStamped.STATUS_INACTIVE
-            self._geofence_status_pub.publish(self._geofence_msg)
-            return
-
-        fence_status = self._point_is_safe(self._robot_position)
-        t = f"{self._robot_position_time.seconds_nanoseconds()[0]:.2f}s" if self._robot_position_time is not None else "unknown time"
-        if fence_status == PointInPolyResults.INSIDE:
-            self._node.get_logger().info(f"Robot is INSIDE t={t}")
-            self._geofence_msg.status = GeofenceStatusStamped.STATUS_INSIDE
-        elif fence_status == PointInPolyResults.OUTSIDE_LATLON:
-            self._node.get_logger().warn(f"Robot is OUTSIDE(latlon) t={t}")
-            self._geofence_msg.status = GeofenceStatusStamped.STATUS_OUTSIDE
-            self._geofence_msg.outside_reason = GeofenceStatusStamped.REASON_FENCE
-        elif fence_status == PointInPolyResults.OUTSIDE_CEILING:
-            self._node.get_logger().warn(f"Robot is OUTSIDE(ceiling) t={t}")
-            self._geofence_msg.status = GeofenceStatusStamped.STATUS_OUTSIDE
-            self._geofence_msg.outside_reason = GeofenceStatusStamped.REASON_CEILING
-        elif fence_status == PointInPolyResults.OUTSIDE_FLOOR:
-            self._node.get_logger().warn(f"Robot is OUTSIDE(floor) t={t}")
-            self._geofence_msg.status = GeofenceStatusStamped.STATUS_OUTSIDE
-            self._geofence_msg.outside_reason = GeofenceStatusStamped.REASON_FLOOR
-        elif fence_status == PointInPolyResults.INSIDE_ISLAND:
-            self._node.get_logger().warn(f"Robot is INSIDE ISLAND t={t}")
-            self._geofence_msg.status = GeofenceStatusStamped.STATUS_OUTSIDE
-            self._geofence_msg.outside_reason = GeofenceStatusStamped.REASON_ISLAND
+            result = PointInPolyResults.INVALID
         else:
-            self._node.get_logger().error(f"Invalid geofence status for robot position t={t}")
-            self._geofence_msg.status = GeofenceStatusStamped.STATUS_INACTIVE
-        
-        self._geofence_status_pub.publish(self._geofence_msg)
+            result = self._point_is_safe(self._robot_position)
+            t = f"{self._robot_position_time.seconds_nanoseconds()[0]:.2f}s"
+            if result == PointInPolyResults.INSIDE:
+                self._node.get_logger().info(f"Robot is INSIDE t={t}")
+            elif result == PointInPolyResults.INVALID:
+                self._node.get_logger().error(f"Invalid geofence status for robot position t={t}")
+            else:
+                self._node.get_logger().warn(f"Robot is {result.name} t={t}")
+
+        self._geofence_status_pub.publish(status_message(result, now))
 
 
     
     def _publish_geofence_polygons(self):
-        self._geofence_polygons_msg.header.stamp = self._node.get_clock().now().to_msg()
-        self._geofence_polygons_msg.header.frame_id = self._map_frame
+        # A fresh message each call: the polygon timer and a geofence set run in different
+        # callback groups and can both be in here at once.
+        polygons_msg = GeofencePolygonsStamped()
+        polygons_msg.header.stamp = self._node.get_clock().now().to_msg()
+        polygons_msg.header.frame_id = self._map_frame
 
         def geopoint_poly_to_map(poly: list[GeoPoint]) -> list[tuple[float, float, float]]:
             transformed_poly = []
@@ -182,6 +166,10 @@ class GeofenceNode():
 
         map_fences = [geopoint_poly_to_map(fence) for fence in self._fences]
         map_islands = [geopoint_poly_to_map(island) for island in self._islands]
+        # A point that did not transform leaves its polygon empty (already logged). Publishing it would
+        # read downstream as a fence with no points, so this round publishes nothing; the timer retries.
+        if any(not poly for poly in map_fences + map_islands):
+            return
 
         def map_poly_to_polygon_msg(map_poly: list[tuple[float, float, float]]) -> Polygon:
             polygon_msg = Polygon()
@@ -191,10 +179,10 @@ class GeofenceNode():
             polygon_msg.points = [Point32(x=point[0], y=point[1], z=point[2]) for point in map_poly]
             return polygon_msg
         
-        self._geofence_polygons_msg.geofence = [map_poly_to_polygon_msg(fence) for fence in map_fences]
-        self._geofence_polygons_msg.islands = [map_poly_to_polygon_msg(island) for island in map_islands]
+        polygons_msg.geofence = [map_poly_to_polygon_msg(fence) for fence in map_fences]
+        polygons_msg.islands = [map_poly_to_polygon_msg(island) for island in map_islands]
 
-        self._geofence_polygons_pub.publish(self._geofence_polygons_msg)
+        self._geofence_polygons_pub.publish(polygons_msg)
 
         def map_poly_to_marker_msg(poly: list[tuple[float, float, float]], marker_id: int, color: tuple[float, float, float, float]) -> Marker:
             marker = Marker()
@@ -349,6 +337,19 @@ class GeofenceNode():
         
 
 
+def status_message(result: PointInPolyResults, stamp: Time) -> GeofenceStatusStamped:
+    """The status for one check. A fresh message each time: outside_reason only means something
+    when OUTSIDE, and the one message reused before carried the last reason into INSIDE and INACTIVE."""
+    msg = GeofenceStatusStamped(time=stamp.to_msg(), status=GeofenceStatusStamped.STATUS_INACTIVE)
+    if result == PointInPolyResults.INSIDE:
+        msg.status = GeofenceStatusStamped.STATUS_INSIDE
+    elif result != PointInPolyResults.INVALID:
+        msg.status = GeofenceStatusStamped.STATUS_OUTSIDE
+        # The outside results are numbered as GeofenceStatusStamped's reasons.
+        msg.outside_reason = result.value
+    return msg
+
+
 # lifted from "utils/geofence_checker/geofence_checker/geofence_checker_node.py"
 # this node should supercede that one
 def is_point_inside_polygon(point: GeoPoint, vertices: list[GeoPoint]) -> bool:
@@ -372,10 +373,17 @@ def is_point_inside_polygon(point: GeoPoint, vertices: list[GeoPoint]) -> bool:
 
 
 
-def main():
+def main() -> None:
     rclpy.init()
     node = Node("geofence_node")
-    geofence_node = GeofenceNode(node)
+    try:
+        geofence_node = GeofenceNode(node)
+    except ValueError as e:
+        # A missing setting is the launcher's mistake: say what to pass, not a traceback.
+        node.get_logger().fatal(str(e))
+        node.destroy_node()
+        rclpy.shutdown()
+        sys.exit(1)
     executor = MultiThreadedExecutor()
     executor.add_node(node)
     try:
