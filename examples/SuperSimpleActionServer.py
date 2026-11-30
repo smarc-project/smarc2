@@ -33,7 +33,8 @@ class SuperSimple():
     def _on_goal_received(self, goal_request: dict) -> bool:
         self._node.get_logger().info(f"Received goal request: {goal_request}")
         # Here you would typically validate the goal request
-        # Return True to accept the goal, False to reject it
+        # Return True to accept the goal, False to reject it,
+        # or a string to reject it and tell the client why
         return True
     
     def _on_cancel_received(self) -> bool:
@@ -54,7 +55,8 @@ class SuperSimple():
             self._node.get_logger().info("Reached maximum loop iterations, completing action")
             return True
         # Here you would typically perform the main logic of the action
-        # Return True to indicate success, False for failure, or None to continue
+        # Return True to indicate success, False for failure, a string to fail
+        # and tell the client why, or None to continue
         # This is run after _prepare_loop call at "loop_frequency" Hz
         return None
     

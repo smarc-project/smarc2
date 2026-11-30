@@ -31,6 +31,9 @@ class ClientReport:
     elapsed_s: float
     timed_out: bool
     cancel_refused: bool = False
+    # What the server said went wrong. None when it gave no reason: a plain ROS
+    # rejection, a server that only returns bools, or the goal is not over yet.
+    failure_reason: str | None = None
 
     @property
     def running(self) -> bool:
@@ -57,6 +60,7 @@ class GentlerActionClient(SMARCActionClient):
         self._cancel_refused = False
         self._cancel_open = False
         self._result_seen = False
+        self._failure_reason: str | None = None
 
     def server_alive(self, timeout_s: float = 1.0) -> bool:
         """One wait for the server. Moves an idle client to READY or DISCONNECTED.
@@ -74,6 +78,7 @@ class GentlerActionClient(SMARCActionClient):
         self._cancel_refused = False
         self._cancel_open = False
         self._result_seen = False
+        self._failure_reason = None
         self.state = ActionClientState.READY
 
     def send(self, goal_json: str) -> bool:
@@ -89,6 +94,7 @@ class GentlerActionClient(SMARCActionClient):
         self._cancel_refused = False
         self._cancel_open = False
         self._result_seen = False
+        self._failure_reason = None
         self._goal_handle = None        # the previous goal's handle must not be cancelled by mistake
         self._sent_at = self._node.get_clock().now()
         self.send_goal(goal)
@@ -152,7 +158,12 @@ class GentlerActionClient(SMARCActionClient):
             self._timed_out = True
             self.cancel()
         return ClientReport(
-            self.state, self.feedback_message, elapsed, self._timed_out, self._cancel_refused)
+            self.state,
+            self.feedback_message,
+            elapsed,
+            self._timed_out,
+            self._cancel_refused,
+            self._failure_reason)
 
     def _elapsed_s(self) -> float:
         return (self._node.get_clock().now() - self._sent_at).nanoseconds * 1e-9
@@ -171,6 +182,8 @@ class GentlerActionClient(SMARCActionClient):
         self._result_seen = True
         if result.success:
             return ActionClientState.DONE
+        # An empty reason is a server that gave none, so the caller writes its own.
+        self._failure_reason = result.failure_reason or None
         if status == GoalStatus.STATUS_CANCELED:
             return ActionClientState.CANCELLED
         return ActionClientState.ERROR

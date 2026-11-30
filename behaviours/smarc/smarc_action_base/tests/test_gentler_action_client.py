@@ -17,7 +17,9 @@ class ScriptedServer:
     """A GentlerActionServer whose loop_inner follows a script.
 
     ``ticks_to_finish`` loop calls return None, then ``outcome`` is returned
-    (True = succeed, False = fail, None = run until cancelled).
+    (True = succeed, False = fail, a string = fail with that reason, an
+    exception = raise it, None = run until cancelled). ``accept_goals`` is returned from the goal
+    callback the same way (a string refuses with that reason).
     ``accept_delay_s`` holds the goal response, so a test can act while the
     client is still SENT.
     """
@@ -53,6 +55,8 @@ class ScriptedServer:
         self.ticks += 1
         if self.ticks < self.ticks_to_finish:
             return None
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
         return self.outcome
 
     def feedback(self):
@@ -115,6 +119,90 @@ def test_rejected_goal_is_rejected(ros_graph):
     assert client.poll().state is ActionClientState.REJECTED
 
 
+def test_bool_servers_give_no_reason(ros_graph):
+    """A server that only returns bools works as before and says nothing more."""
+    ScriptedServer(ros_graph('server'), ticks_to_finish=2, outcome=False)
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    report = client.poll()
+    assert report.state is ActionClientState.ERROR
+    assert report.failure_reason is None
+
+
+def test_plain_refusal_is_still_rejected_without_a_reason(ros_graph):
+    ScriptedServer(ros_graph('server'), accept_goals=False)
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    report = client.poll()
+    assert report.state is ActionClientState.REJECTED
+    assert report.failure_reason is None
+
+
+def test_refusal_with_a_reason_reaches_the_client(ros_graph):
+    """ROS goal rejection carries no text, so the server accepts and aborts at once."""
+    server = ScriptedServer(ros_graph('server'), accept_goals='No AUV position yet.')
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    report = client.poll()
+    assert report.state is ActionClientState.ERROR
+    assert report.failure_reason == 'No AUV position yet.'
+    assert server.ticks == 0                                    # the loop never ran
+
+
+def test_a_refused_goal_does_not_refuse_the_next_one(ros_graph):
+    server = ScriptedServer(ros_graph('server'), ticks_to_finish=2, outcome=True,
+                            accept_goals='Not yet.')
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    assert client.poll().failure_reason == 'Not yet.'
+
+    server.accept_goals = True
+    client.get_ready()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    report = client.poll()
+    assert report.succeeded
+    assert report.failure_reason is None
+
+
+def test_loop_failure_reason_reaches_the_client(ros_graph):
+    ScriptedServer(ros_graph('server'), ticks_to_finish=2, outcome='Lost the buoy.')
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    report = client.poll()
+    assert report.state is ActionClientState.ERROR
+    assert report.failure_reason == 'Lost the buoy.'
+
+
+def test_a_crashed_loop_says_why_and_later_goals_are_refused_with_a_reason(ros_graph):
+    ScriptedServer(ros_graph('server'), ticks_to_finish=2,
+                   outcome=RuntimeError('sensor unplugged'))
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    report = client.poll()
+    assert report.state is ActionClientState.ERROR
+    assert 'sensor unplugged' in report.failure_reason
+
+    client.get_ready()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    report = client.poll()
+    assert report.state is ActionClientState.ERROR
+    assert 'restart' in report.failure_reason
+
+
 def test_cancel_mid_run(ros_graph):
     server = ScriptedServer(ros_graph('server'), outcome=None)
     client = GentlerActionClient(ros_graph('client'), ACTION)
@@ -127,6 +215,7 @@ def test_cancel_mid_run(ros_graph):
     report = client.poll()
     assert report.state is ActionClientState.CANCELLED
     assert report.cancel_refused is False
+    assert report.failure_reason == 'Cancelled on request.'
     assert server.cancels == 1
 
 

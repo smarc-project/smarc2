@@ -3,6 +3,8 @@ std_msgs/String goal
 ---
 # result message
 bool success
+# Why the goal failed, was refused or was cancelled. Empty on success.
+string failure_reason
 ---
 # feedback message
 std_msgs/String feedback
