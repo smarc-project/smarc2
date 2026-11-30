@@ -107,7 +107,7 @@ def test_malformed_goal_is_refused_and_the_next_goal_runs(ros_graph):
     client = GentlerActionClient(ros_graph('client'), ACTION)
     assert client.server_alive()
     expected_reasons = {
-        '{not json': 'Goal data is not valid JSON: ',
+        '{not json': GentlerActionServer.NOT_VALID_JSON_REASON,
         '42': GentlerActionServer.NOT_A_JSON_OBJECT_REASON,
     }
     for bad_goal, expected_reason in expected_reasons.items():
