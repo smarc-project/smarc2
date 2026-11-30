@@ -23,9 +23,9 @@ from waraps_officer.commands import (
     SignalTask,
     SignalUnit,
     StartTask,
-    json_object,
     leaves,
     parse_exec_command,
+    parse_json_object,
     parse_tst,
 )
 from waraps_officer.health import health_is_ready, health_label, officer_health
@@ -49,7 +49,7 @@ from waraps_officer.tasks import (
     ExecutingTask,
     find_by_name,
     forget_silent,
-    heard_heartbeat,
+    record_from_heartbeat,
 )
 
 # The last feedback of a task that finished, sent in place of the server's last progress line.
@@ -125,7 +125,7 @@ class WarapsOfficer:
         return True
 
     def track_action_server(self, ros_name: str, now_s: float) -> None:
-        server = heard_heartbeat(ros_name, now_s)
+        server = record_from_heartbeat(ros_name, now_s)
         if server is None:
             return
         self.available[server.ros_name] = server
@@ -137,10 +137,10 @@ class WarapsOfficer:
         self._health_stamp_s = now_s
 
     def handle_exec_command(self, command_json: str, now_s: float) -> None:
-        self._dispatch(parse_exec_command(json_object(command_json)), now_s, tst=False)
+        self._dispatch(parse_exec_command(parse_json_object(command_json)), now_s, tst=False)
 
     def handle_tst_command(self, command_json: str, now_s: float) -> None:
-        self._dispatch(parse_tst(json_object(command_json)), now_s, tst=True)
+        self._dispatch(parse_tst(parse_json_object(command_json)), now_s, tst=True)
 
     def abort_all(self, now_s: float) -> None:
         self._stop_all(WaraPSTaskStates.ABORTED, unit=True, retry=True)

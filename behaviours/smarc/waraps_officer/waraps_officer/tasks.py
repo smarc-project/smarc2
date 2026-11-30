@@ -53,7 +53,7 @@ class AvailableTask:
     last_seen: float
 
 
-def heard_heartbeat(ros_name: str, now_s: float) -> AvailableTask | None:
+def record_from_heartbeat(ros_name: str, now_s: float) -> AvailableTask | None:
     """The record for one heartbeat, or None when it carried no name."""
     ros_name = (ros_name or '').strip()
     if not ros_name:

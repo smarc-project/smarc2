@@ -11,9 +11,9 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from waraps_officer.commands import CallService, Rejection, json_object, parse_service_command
+from waraps_officer.commands import CallService, Rejection, parse_json_object, parse_service_command
 from waraps_officer.replies import ServiceExecutionInfo, ServiceFeedback, ServiceRow, TaskReply, TaskResponse
-from waraps_officer.tasks import AvailableTask, find_by_name, forget_silent, heard_heartbeat, waraps_task_name
+from waraps_officer.tasks import AvailableTask, find_by_name, forget_silent, record_from_heartbeat, waraps_task_name
 
 # Called with the service's (accepted, failure_reason) once it answers.
 ServiceAnswer = Callable[[bool, str], None]
@@ -64,7 +64,7 @@ class WarapsServices:
     # ---- things other nodes say --------------------------------------------
 
     def track_service(self, ros_name: str, now_s: float) -> None:
-        service = heard_heartbeat(ros_name, now_s)
+        service = record_from_heartbeat(ros_name, now_s)
         if service is None:
             return
         self.available[service.ros_name] = service
@@ -73,13 +73,13 @@ class WarapsServices:
         if service.ros_name not in self._callers:
             self._callers[service.ros_name] = self._caller_factory(service.ros_name)
 
-    def track_running(self, ros_name: str, now_s: float) -> None:
-        service = heard_heartbeat(ros_name, now_s)
+    def track_running_service(self, ros_name: str, now_s: float) -> None:
+        service = record_from_heartbeat(ros_name, now_s)
         if service is not None:
             self.running[service.ros_name] = service
 
     def handle_command(self, command_json: str, now_s: float) -> None:
-        command = parse_service_command(json_object(command_json))
+        command = parse_service_command(parse_json_object(command_json))
         if isinstance(command, Rejection):
             self._respond(command, TaskResponse.FAILED, command.reason)
             return
@@ -87,7 +87,7 @@ class WarapsServices:
         if service is None:
             self._respond(command, TaskResponse.FAILED, 'service not available')
             return
-        # The client's callback only stores the answer, and finish_calls replies on the next
+        # The client's callback only stores the answer, and reply_to_calls replies on the next
         # tick, so the officer's loop never waits on a service. rclpy runs that callback as its
         # own executor task, outside the node's callback group; storing one field keeps it safe
         # even if the node is ever spun multi-threaded.
@@ -101,7 +101,7 @@ class WarapsServices:
 
     def forward_feedback(self, feedback_json: str) -> None:
         """A service's send_feedback, under its WARA-PS name and the task-uuid it carries."""
-        payload = json_object(feedback_json)
+        payload = parse_json_object(feedback_json)
         service = payload.get('service')
         feedback = payload.get('feedback')
         if not isinstance(service, str) or not isinstance(feedback, str):
@@ -128,7 +128,7 @@ class WarapsServices:
         ))
         self._publish_executing(executing)
 
-    def finish_calls(self, now_s: float) -> None:
+    def reply_to_calls(self, now_s: float) -> None:
         """Reply to each call its service answered, and fail the ones that waited past the timeout.
 
         An accepted call answers finished, not running: a service sends one response and
