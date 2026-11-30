@@ -119,9 +119,17 @@ def test_bad_json_is_refused_without_calling_back(ros_graph: MakeNode) -> None:
     client = ros_graph('client')
     reply = call(client, '{not json')
     assert reply.accepted is False
-    assert reply.failure_reason.startswith('Envelope is not valid JSON: ')
-    assert call(client, json.dumps({'params': {}})).failure_reason == 'Envelope has no task-uuid.'
-    assert call(client, json.dumps({'task-uuid': 'u1', 'params': [1]})).accepted is False
+    assert reply.failure_reason.startswith(f'{GentlerServiceServer.NOT_VALID_JSON_REASON} ')
+    for not_an_object in ([1], 'x'):
+        reply = call(client, json.dumps(not_an_object))
+        assert reply.accepted is False
+        assert reply.failure_reason == GentlerServiceServer.NOT_A_JSON_OBJECT_REASON
+    reply = call(client, json.dumps({'params': {}}))
+    assert reply.accepted is False
+    assert reply.failure_reason == GentlerServiceServer.NO_TASK_UUID_REASON
+    reply = call(client, json.dumps({'task-uuid': 'u1', 'params': [1]}))
+    assert reply.accepted is False
+    assert reply.failure_reason == GentlerServiceServer.PARAMS_NOT_A_JSON_OBJECT_REASON
     assert service.sets == []
     assert call(client, envelope('u2', enabled=False)).accepted is True
 

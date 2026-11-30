@@ -30,6 +30,10 @@ class GentlerServiceServer:
 
     HEARTBEAT_PERIOD_S = 1.0
     FAILED_REASON = 'A callback of this service failed earlier. Fix it and restart the service.'
+    NOT_VALID_JSON_REASON = 'Envelope is not valid JSON:'
+    NOT_A_JSON_OBJECT_REASON = 'Envelope must be a JSON object.'
+    NO_TASK_UUID_REASON = 'Envelope has no task-uuid.'
+    PARAMS_NOT_A_JSON_OBJECT_REASON = 'Params must be a JSON object.'
 
     def __init__(self,
                  node: Node,
@@ -96,16 +100,19 @@ class GentlerServiceServer:
         try:
             task = json.loads(request.envelope.data)
         except json.JSONDecodeError as e:
-            response.failure_reason = f'Envelope is not valid JSON: {e}'
+            response.failure_reason = f'{self.NOT_VALID_JSON_REASON} {e}'
+            return response
+        if not isinstance(task, dict):
+            response.failure_reason = self.NOT_A_JSON_OBJECT_REASON
             return response
         # The envelope follows the task spec, so the uuid is what feedback
         # reports back. A set without one could not be told apart from the last.
-        if not isinstance(task, dict) or 'task-uuid' not in task:
-            response.failure_reason = 'Envelope has no task-uuid.'
+        if 'task-uuid' not in task:
+            response.failure_reason = self.NO_TASK_UUID_REASON
             return response
         params = task.get('params', {})
         if not isinstance(params, dict):
-            response.failure_reason = 'Params must be a JSON object.'
+            response.failure_reason = self.PARAMS_NOT_A_JSON_OBJECT_REASON
             return response
 
         # Feedback the service sends while taking this set is about this set, so the uuid
