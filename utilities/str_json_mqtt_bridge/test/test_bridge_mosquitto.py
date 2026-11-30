@@ -2,6 +2,7 @@
 WaraMQTTNode spinning in a thread, and a second paho client as the "cloud".
 Skipped when mosquitto is not installed."""
 
+import contextlib
 import json
 import random
 import shutil
@@ -15,7 +16,7 @@ import pytest
 import rclpy
 from rclpy.parameter import Parameter
 from smarc_msgs.msg import Topics
-from std_msgs.msg import String
+from std_msgs.msg import Empty, String
 
 from str_json_mqtt_bridge.bridge import WaraMQTTNode
 
@@ -33,9 +34,8 @@ def free_port():
         return s.getsockname()[1]
 
 
-@pytest.fixture
-def broker():
-    port = free_port()
+def start_mosquitto(port: int) -> subprocess.Popen:
+    """A mosquitto on 127.0.0.1:port, returned once it takes connections."""
     proc = subprocess.Popen(['mosquitto', '-p', str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
@@ -44,11 +44,22 @@ def broker():
             break
         except OSError:
             time.sleep(0.05)
+    return proc
+
+
+def stop_mosquitto(proc: subprocess.Popen):
+    proc.terminate()
+    proc.wait(timeout=5)
+
+
+@pytest.fixture
+def broker():
+    port = free_port()
+    proc = start_mosquitto(port)
     try:
         yield port
     finally:
-        proc.terminate()
-        proc.wait(timeout=5)
+        stop_mosquitto(proc)
 
 
 def paho_client():
@@ -68,32 +79,47 @@ def wait_for(predicate, timeout_s=10.0):
     return predicate()
 
 
-def test_sensor_goes_to_broker_and_agent_comes_back(ros_graph, broker):
+@contextlib.contextmanager
+def spinning_bridge(ros_graph, port: int, extra_params: list[Parameter]):
+    """WaraMQTTNode on /sam0/waraps talking to the broker on ``port``, with its
+    MQTT loop and a ROS executor running. Yields (bridge, executor); a test adds
+    its own listener nodes to the executor."""
     overrides = [
         Parameter('robot_name', value=ROBOT),
         Parameter('mqtt.namespace', value=NAMESPACE),
         Parameter('mqtt.connection.host', value='127.0.0.1'),
-        Parameter('mqtt.connection.port', value=broker),
+        Parameter('mqtt.connection.port', value=port),
         Parameter('mqtt.connection.keepalive', value=30),
         Parameter('mqtt.to_mqtt', value=['heartbeat']),
         Parameter('mqtt.to_ros', value=['exec/command']),
-        Parameter('mqtt.to_ros_agents', value=['kkalem_sam']),
-    ]
+    ] + extra_params
     bridge_node = ros_graph('waraps_bridge', f'/{ROBOT}/waraps',
                             allow_undeclared_parameters=True,
                             automatically_declare_parameters_from_overrides=True,
                             parameter_overrides=overrides)
-    vehicle = ros_graph('vehicle', f'/{ROBOT}')
-    reader = ros_graph('reader', '/')
-
     bridge = WaraMQTTNode(bridge_node)
     bridge._mqtt_client.loop_start()
     executor = rclpy.executors.SingleThreadedExecutor()
     executor.add_node(bridge_node)
-    executor.add_node(reader)
     spinner = threading.Thread(target=executor.spin, daemon=True)
     spinner.start()
     try:
+        yield bridge, executor
+    finally:
+        bridge._mqtt_client.disconnect()
+        bridge._mqtt_client.loop_stop()
+        executor.shutdown()
+        spinner.join(timeout=5)
+
+
+def test_sensor_goes_to_broker_and_agent_comes_back(ros_graph, broker):
+    vehicle = ros_graph('vehicle', f'/{ROBOT}')
+    reader = ros_graph('reader', '/')
+    agents = [Parameter('mqtt.to_ros_agents', value=['kkalem_sam'])]
+    with spinning_bridge(ros_graph, broker, agents) as (bridge, executor):
+        executor.add_node(reader)
+        bridge_node = bridge.node
+
         # The cloud side.
         cloud_got = []
         cloud = paho_client()
@@ -129,8 +155,29 @@ def test_sensor_goes_to_broker_and_agent_comes_back(ros_graph, broker):
 
         cloud.loop_stop()
         cloud.disconnect()
+
+
+def test_heartbeat_only_while_the_broker_is_up(ros_graph):
+    port = free_port()
+    mosquitto = start_mosquitto(port)
+    beats = []
+    listener = ros_graph('listener', f'/{ROBOT}')
+    listener.create_subscription(Empty, Topics.WARA_PS_BRIDGE_HEARTBEAT_TOPIC, lambda msg: beats.append(msg), 10)
+    try:
+        with spinning_bridge(ros_graph, port, []) as (bridge, executor):
+            executor.add_node(listener)
+            assert wait_for(lambda: len(beats) >= 2)
+
+            # Broker gone: the bridge is still up, but it is not bridging, so it must not say it is.
+            stop_mosquitto(mosquitto)
+            assert wait_for(lambda: not bridge._mqtt_client.is_connected())
+            time.sleep(0.5)     # a beat already in flight may still land
+            beats.clear()
+            time.sleep(3.0)
+            assert beats == []
+
+            # Broker back on the same port: paho reconnects by itself and the beat comes back.
+            mosquitto = start_mosquitto(port)
+            assert wait_for(lambda: beats, timeout_s=20.0)
     finally:
-        bridge._mqtt_client.disconnect()
-        bridge._mqtt_client.loop_stop()
-        executor.shutdown()
-        spinner.join(timeout=5)
+        stop_mosquitto(mosquitto)

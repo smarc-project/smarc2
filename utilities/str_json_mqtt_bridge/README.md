@@ -56,6 +56,10 @@ Sensors are not listed in the yaml. Every `std_msgs/String` topic under `/<robot
 
 The other direction is `mqtt.to_ros_agents`: a list of broker agent ids (the last segment of their mqtt namespace, e.g. `kkalem_sam`), or `"#"` for every agent in this unit. Their `sensor/<name>` strings are republished on `/<agent>/waraps/sensor/<name>`. Our own agent is never mirrored back, and mirrored topics are never forwarded out again.
 
+## Heartbeat
+
+While the bridge has the broker it publishes `std_msgs/Empty` once a second on `/<robot_name>/waraps/bridge_heartbeat` (`Topics.WARA_PS_BRIDGE_HEARTBEAT_TOPIC`). When the broker drops, the beat stops until paho reconnects. It runs on the node clock, and needs `robot_name` like sensor discovery does. CI launches `waraps_bridge.launch` as shipped against a local mosquitto and expects it (`expect_topics`, `waraps_bridge.yaml`).
+
 ## Footguns
 - Be careful of quotation marks. Terminals, ROS, JSON, MQTT all have their own quirks with them...
 - This bridge CAN consume it's own output. If you put the same topic in both `ros_to_mqtt` and `mqtt_to_ros` fields, the first message in either direction will create an epic spammer.

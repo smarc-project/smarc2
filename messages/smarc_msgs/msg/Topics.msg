@@ -61,3 +61,6 @@ string WARA_PS_ABORT_TOPIC = 'waraps/abort'
 
 # Action Server Heartbeat
 string WARA_PS_ACTION_SERVER_HB_TOPIC = 'waraps/action_server_heartbeat'
+
+# Bridge Heartbeat, std_msgs/Empty while str_json_mqtt_bridge has the broker
+string WARA_PS_BRIDGE_HEARTBEAT_TOPIC = 'waraps/bridge_heartbeat'

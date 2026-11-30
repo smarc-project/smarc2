@@ -3,7 +3,7 @@
 import threading
 import typing
 import rclpy, rclpy.node
-from std_msgs.msg import String
+from std_msgs.msg import Empty, String
 from smarc_msgs.msg import Topics
 from smarc_utilities.topic_utils import node_string_topics_under
 import paho.mqtt.client as mqtt
@@ -11,6 +11,8 @@ import paho.mqtt.client as mqtt
 from str_json_mqtt_bridge.payload import to_json_payload
 
 from str_json_mqtt_bridge.names import ALL_AGENTS, mirror_target, mqtt_sensor_folder, unit_and_agent
+
+HEARTBEAT_PERIOD_S = 1.0
 
 
 # lifted from the mqtt_bridge package
@@ -237,7 +239,7 @@ class WaraMQTTNode:
         robot_name = node.get_parameter("robot_name").value
         self._robot_root = f"/{robot_name}" if robot_name else None
         if self._robot_root is None:
-            self._log("No robot_name parameter, sensor topics under waraps/sensor will not be discovered")
+            self._log("No robot_name parameter, sensor topics under waraps/sensor will not be discovered and there is no heartbeat")
 
         self._mqtt_namespace = node.get_parameter("mqtt.namespace").value
         self._log(f"ROS to MQTT topics: {ros_to_mqtt_topics}")
@@ -262,12 +264,20 @@ class WaraMQTTNode:
         self.agents_to_ros = MqttAgentsToRos(node, self._mqtt_client, self._mqtt_namespace, to_ros_agents)
         if self._robot_root is not None:
             self._discover_timer = node.create_timer(1.0, self._discover_sensor_topics)
+            self._heartbeat_pub = node.create_publisher(Empty, f"{self._robot_root}/{Topics.WARA_PS_BRIDGE_HEARTBEAT_TOPIC}", 10)
+            # Node clock, so a paused sim pauses the beat with everything else.
+            self._heartbeat_timer = node.create_timer(HEARTBEAT_PERIOD_S, self._publish_heartbeat)
 
 
     def _discover_sensor_topics(self):
         for bridge in discover_sensor_bridges(self.node, self._mqtt_client, self._mqtt_namespace,
                                              self._robot_root, self.ros_to_mqtt_bridges):
             self._log(f"Found sensor topic {bridge.ros_topic}")
+
+    def _publish_heartbeat(self):
+        # Only while paho has the broker: a bridge that is up but cut off forwards nothing, so it does not beat.
+        if self._mqtt_client.is_connected():
+            self._heartbeat_pub.publish(Empty())
 
     def _log(self, msg:str):
         self.node.get_logger().info(f'[WaraMQTTNode] {msg}')
