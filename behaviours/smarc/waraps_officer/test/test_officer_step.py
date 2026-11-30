@@ -183,7 +183,7 @@ def test_abort_waits_until_the_server_accepts_and_blocks_a_new_start() -> None:
     published.clear()
     officer.advance_tasks(1.3)
     assert officer.executing == []
-    assert published.exec_feedback[0].feedback == 'cancelled'
+    assert published.exec_feedback[0].feedback == 'cancelled: $abort'
     assert published.exec_feedback[0].status == 'aborted'
 
     officer.update_vehicle_health(Topics.VEHICLE_HEALTH_READY, 2.0)
@@ -300,7 +300,7 @@ def test_a_refused_pause_that_finishes_leaves_the_list() -> None:
     officer.advance_tasks(1.2)
     assert officer.executing == []
     assert published.exec_feedback[0].status == 'finished'
-    assert published.exec_feedback[0].feedback == 'there'
+    assert published.exec_feedback[0].feedback == 'finished'
 
 
 def test_continue_after_a_refused_pause_keeps_the_running_goal() -> None:
@@ -340,7 +340,7 @@ def test_done_finishes_and_error_reports_the_client_state() -> None:
     officer.advance_tasks(1.0)
     assert officer.executing == []
     assert published.exec_feedback[0].status == 'finished'
-    assert published.exec_feedback[0].feedback == 'there'
+    assert published.exec_feedback[0].feedback == 'finished'
 
     client.state = ActionClientState.ERROR
     client.feedback = ''
@@ -771,3 +771,66 @@ def test_aborting_a_direct_task_leaves_a_mission_beside_it_alone() -> None:
     officer.advance_tasks(1.5)
     assert document(published.tst_response[-1])['task-uuid'] == 'm'
     assert document(published.tst_response[-1])['response'] == 'finished'
+
+
+def conc_of_move_to_and_wait(officer: WarapsOfficer, stop_on_first: bool) -> None:
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'conc', 'tst-uuid': 'm', 'params': {'stop-on-first': stop_on_first}, 'children': [
+            {'name': NAME, 'task-uuid': 'a', 'params': {}},
+            {'name': 'wait', 'task-uuid': 'b', 'params': {}},
+        ]}}), 1.0)
+    officer.advance_tasks(1.1)
+
+
+def test_a_conc_sibling_cancelled_by_stop_on_first_ends_finished() -> None:
+    officer, clients, published = officer_with_clients([ROS, '/sam0/wait'])
+    conc_of_move_to_and_wait(officer, stop_on_first=True)
+    clients[ROS].state = ActionClientState.DONE
+    officer.advance_tasks(1.2)
+    clients['/sam0/wait'].state = ActionClientState.CANCELLED
+    published.clear()
+    officer.advance_tasks(1.3)
+    assert published.tst_feedback[0].feedback == 'cancelled: stop-on-first'
+    assert [document(reply)['response'] for reply in published.tst_response] == ['finished', 'finished']
+    assert [document(reply)['task-uuid'] for reply in published.tst_response] == ['b', 'm']
+
+
+def test_a_conc_sibling_cancelled_because_another_child_failed_ends_failed() -> None:
+    officer, clients, published = officer_with_clients([ROS, '/sam0/wait'])
+    conc_of_move_to_and_wait(officer, stop_on_first=False)
+    clients[ROS].state = ActionClientState.ERROR
+    clients[ROS].failure_reason = 'waypoint is on land'
+    published.clear()
+    officer.advance_tasks(1.2)
+    assert any(message.feedback == 'cancelling: move-to failed' for message in published.tst_feedback)
+    clients['/sam0/wait'].state = ActionClientState.CANCELLED
+    published.clear()
+    officer.advance_tasks(1.3)
+    assert assert_failed(published.tst_response[0], 'c', 'b') == 'cancelled: move-to failed'
+    assert assert_failed(published.tst_response[1], 'c', 'm') == 'move-to: waypoint is on land'
+
+
+def test_an_abort_on_a_leaf_says_so_in_its_fail_reason() -> None:
+    officer, client, published = officer_with()
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'children': [{'name': NAME, 'task-uuid': 'a', 'params': {}}]}}), 1.0)
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.RUNNING
+    officer.handle_exec_command(json.dumps({'command': 'signal-task', 'com-uuid': 's', 'task-uuid': 'a', 'signal': '$abort'}), 1.2)
+    client.state = ActionClientState.CANCELLED
+    published.clear()
+    officer.advance_tasks(1.3)
+    assert assert_failed(published.tst_response[0], 'c', 'a') == 'cancelled: $abort'
+    assert assert_failed(published.tst_response[1], 'c', 'm') == '$abort on move-to'
+
+
+def test_a_finished_task_ends_with_finished_not_the_servers_last_progress_line() -> None:
+    officer, client, published = officer_with()
+    start(officer, published)
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.DONE
+    client.feedback = 'Elapsed time: 2.59 seconds / 3.00 seconds'
+    published.clear()
+    officer.advance_tasks(1.2)
+    assert published.exec_feedback[0].status == 'finished'
+    assert published.exec_feedback[0].feedback == 'finished'

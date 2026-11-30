@@ -49,6 +49,8 @@ from waraps_officer.tasks import (
     waraps_task_name,
 )
 
+# A finished task's last feedback. The server's own last line is progress, not the end.
+_FINISHED_TEXT = 'finished'
 _STOP = (WaraPSCommandSignals.ABORT, WaraPSCommandSignals.ENOUGH)
 _STOP_STATUS = {
     WaraPSCommandSignals.ABORT: WaraPSTaskStates.ABORTED,
@@ -290,7 +292,7 @@ class WarapsOfficer:
             # A direct task running beside a mission leaves the mission alone.
             if self._run is not None and task.uuid in self._run.by_uuid:
                 self._stop_mission(_response_after_stop(signal.signal), f'{signal.signal} on {task.name}')
-            self._mark_stopping(task, _STOP_STATUS[signal.signal], reason=None)
+            self._mark_stopping(task, _STOP_STATUS[signal.signal], reason=signal.signal)
         self._publish_exec_response(ExecReply(self.agent_uuid, signal.com_uuid, 'ok'))
 
     def _signal_unit(self, signal: SignalUnit, respond: Callable[[ExecReply], None]) -> None:
@@ -379,7 +381,7 @@ class WarapsOfficer:
         # params.timeout, if any, went to it inside the goal and the officer does not read it.
         if state is SMARCActionClient.States.DONE:
             task.status = WaraPSTaskStates.FINISHED
-            self._end_task(task, report.feedback, now_s)
+            self._end_task(task, _FINISHED_TEXT, now_s)
         elif state in SMARCActionClient.FAILURE_STATES:
             task.status = WaraPSTaskStates.ERROR
             self._end_task(task, _failure_reason(report), now_s)
@@ -398,7 +400,7 @@ class WarapsOfficer:
         # It finished before the cancel arrived, so it is reported as finished, not cancelled.
         elif state is SMARCActionClient.States.DONE:
             task.status = WaraPSTaskStates.FINISHED
-            text = report.feedback
+            text = _FINISHED_TEXT
         else:
             task.status = WaraPSTaskStates.ERROR
             text = _failure_reason(report)
@@ -423,10 +425,11 @@ class WarapsOfficer:
     def _continue_mission_after(self, task: ExecutingTask, now_s: float) -> None:
         if self._run is None or task.uuid not in self._run.by_uuid:
             return
-        self._apply_mission_step(next_after_leaf(self._run, task.uuid, task.status), now_s)
+        self._apply_mission_step(next_after_leaf(self._run, task.uuid, task.status), task.name, task.status, now_s)
 
-    def _apply_mission_step(self, step: NextSteps, now_s: float) -> None:
-        self._cancel_siblings(step.cancel)
+    def _apply_mission_step(self, step: NextSteps, ended_name: str, ended_status: str, now_s: float) -> None:
+        """What follows the leaf ended_name ending with ended_status."""
+        self._cancel_siblings(step.cancel, ended_name, ended_status)
         for leaf in step.start:
             self._start_leaf(leaf, now_s)
         if step.done:
@@ -474,17 +477,25 @@ class WarapsOfficer:
             fail_reason=reason,
         ))
 
-    def _cancel_siblings(self, uuids: list[str]) -> None:
-        """Ask those tasks to cancel, and wait. Same path as any other cancel."""
+    def _cancel_siblings(self, uuids: list[str], ended_name: str, ended_status: str) -> None:
+        """Ask those tasks to cancel, and wait. Same path as any other cancel.
+
+        A conc cancels the rest when a child finishes under stop-on-first, which is the
+        conc doing its job ($enough, finished), or when a child failed, which fails them too.
+        """
         if not uuids:
             return
+        if ended_status == WaraPSTaskStates.FINISHED:
+            status, reason = WaraPSTaskStates.ENOUGH, 'stop-on-first'
+        else:
+            status, reason = WaraPSTaskStates.ABORTED, f'{ended_name} failed'
         wanted = set(uuids)
         for task in list(self.executing):
             if task.uuid not in wanted:
                 continue
             task.cancel_refused = False
-            self._mark_stopping(task, WaraPSTaskStates.ENOUGH, 'stop-on-first')
-            self._send_feedback(task, 'cancelling: stop-on-first')
+            self._mark_stopping(task, status, reason)
+            self._send_feedback(task, f'cancelling: {reason}')
 
     def _mark_stopping(self, task: ExecutingTask, status: WaraPSTaskStates, reason: str | None) -> None:
         task.status = status
@@ -508,7 +519,8 @@ class WarapsOfficer:
             self._publish_tst_response(self._failed_reply(mission.com_uuid, leaf.task_uuid, reason))
             self._note_mission_failure(leaf.task_uuid, leaf.name, reason)
             if self._run is not None and leaf.task_uuid in self._run.by_uuid:
-                self._apply_mission_step(next_after_leaf(self._run, leaf.task_uuid, WaraPSTaskStates.ERROR), now_s)
+                step = next_after_leaf(self._run, leaf.task_uuid, WaraPSTaskStates.ERROR)
+                self._apply_mission_step(step, leaf.name, WaraPSTaskStates.ERROR, now_s)
             return
         task = ExecutingTask(
             uuid=leaf.task_uuid,
