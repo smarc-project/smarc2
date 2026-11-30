@@ -28,7 +28,6 @@ import time
 import math
 import json
 
-
 from enum import Enum
 
 class LoloProxOpsAction():
