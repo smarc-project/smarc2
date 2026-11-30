@@ -175,7 +175,7 @@ class WarapsOfficer:
     ) -> None:
         respond = self._publish_tst_response if tst else self._publish_exec_response
         if isinstance(command, Rejection):
-            respond(self._failed(command.com_uuid, command.task_uuid, command.reason))
+            respond(self._failed_reply(command.com_uuid, command.task_uuid, command.reason))
         elif isinstance(command, Ping):
             respond(ExecReply(self.agent_uuid, command.com_uuid, 'pong'))
         elif isinstance(command, QueryTask):
@@ -192,7 +192,7 @@ class WarapsOfficer:
     def _start_one(self, task: StartTask, now_s: float) -> None:
         refusal = self._refusal_for(task.name, now_s)
         if refusal is not None:
-            self._publish_exec_response(self._failed(task.com_uuid, task.task_uuid, refusal))
+            self._publish_exec_response(self._failed_reply(task.com_uuid, task.task_uuid, refusal))
             return
         server = self._server_for(task.name)
         self.executing.append(ExecutingTask(
@@ -206,11 +206,16 @@ class WarapsOfficer:
             com_uuid=task.com_uuid,
             tst_uuid=None,
         ))
-        self._publish_exec_response(TaskReply(self.agent_uuid, task.com_uuid, task.task_uuid, TaskResponse.RUNNING))
+        self._publish_exec_response(TaskReply(
+            agent_uuid=self.agent_uuid,
+            com_uuid=task.com_uuid,
+            task_uuid=task.task_uuid,
+            response=TaskResponse.RUNNING,
+        ))
 
     def _start_mission(self, mission: Mission, now_s: float) -> None:
         def reject(reason: str) -> None:
-            self._publish_tst_response(self._failed(mission.com_uuid, mission.tst_uuid, reason))
+            self._publish_tst_response(self._failed_reply(mission.com_uuid, mission.tst_uuid, reason))
 
         if self._mission is not None:
             reject('task already executing on a mission')
@@ -238,7 +243,12 @@ class WarapsOfficer:
         self._mission = mission
         self._mission_started_s = now_s
         self._run = run
-        self._publish_tst_response(TaskReply(self.agent_uuid, mission.com_uuid, mission.tst_uuid, TaskResponse.RUNNING))
+        self._publish_tst_response(TaskReply(
+            agent_uuid=self.agent_uuid,
+            com_uuid=mission.com_uuid,
+            task_uuid=mission.tst_uuid,
+            response=TaskResponse.RUNNING,
+        ))
         if first_steps.done:
             self._mission = None
             self._run = None
@@ -266,7 +276,8 @@ class WarapsOfficer:
     def _signal_task(self, signal: SignalTask) -> None:
         task = next((item for item in self.executing if item.uuid == signal.task_uuid), None)
         if task is None:
-            self._publish_exec_response(self._failed(signal.com_uuid, signal.task_uuid, 'task not in current tasks'))
+            refusal = self._failed_reply(signal.com_uuid, signal.task_uuid, 'task not in current tasks')
+            self._publish_exec_response(refusal)
             return
         if signal.signal == WaraPSCommandSignals.PAUSE:
             task.status = WaraPSTaskStates.PAUSED
@@ -449,7 +460,7 @@ class WarapsOfficer:
                 status=WaraPSTaskStates.ERROR,
                 tst_uuid=tst,
             ))
-            self._publish_tst_response(self._failed(com_uuid, leaf.task_uuid, reason))
+            self._publish_tst_response(self._failed_reply(com_uuid, leaf.task_uuid, reason))
             if self._run is not None and leaf.task_uuid in self._run.by_uuid:
                 self._apply_mission_step(next_after_leaf(self._run, leaf.task_uuid, WaraPSTaskStates.ERROR), now_s)
             return
@@ -492,7 +503,8 @@ class WarapsOfficer:
         else:
             self._publish_exec_response(message)
 
-    def _failed(self, com_uuid: str, task_uuid: str, reason: str) -> TaskReply:
+    def _failed_reply(self, com_uuid: str, task_uuid: str, reason: str) -> TaskReply:
+        """A refusal or a failure. response-to is the com-uuid of the command that started it."""
         return TaskReply(self.agent_uuid, com_uuid, task_uuid, TaskResponse.FAILED, reason)
 
     # ---- lookups ------------------------------------------------------------
