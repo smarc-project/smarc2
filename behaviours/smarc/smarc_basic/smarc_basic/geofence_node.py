@@ -76,16 +76,17 @@ class GeofenceNode():
         self._floor_altitude : float | None = None # aka depth for underwater vehicles
         self._fence_start_time : TimeMsg | None = None
 
-        self._georef = GeorefUtils(node=self._node)
-        self._logged_utm_frame = False
-
         # No default: the frame is the vehicle's (<robot>/map on a drone, <robot>/odom on lolo and
-        # evolo), and a wrong one gives empty polygons forever. Every bringup sets it.
+        # evolo), and a wrong one gives empty polygons forever. Every bringup sets it. Checked
+        # before GeorefUtils starts, so a refusal leaves nothing running.
         self._node.declare_parameter('map_frame', '')
         self._map_frame : str = self._node.get_parameter('map_frame').get_parameter_value().string_value
         if not self._map_frame:
-            self._georef.shutdown()
             raise ValueError("map_frame is not set; give the frame the polygons are published in, e.g. -p map_frame:=<robot_name>/odom")
+
+        self._georef = GeorefUtils(node=self._node)
+        self._logged_utm_frame = False
+
         self._node.get_logger().info(f"Using map frame: {self._map_frame}")
 
         self._node.declare_parameter('check_period', 0.5)
@@ -161,12 +162,13 @@ class GeofenceNode():
 
         map_fences = [geopoint_poly_to_map(fence) for fence in self._fences]
         map_islands = [geopoint_poly_to_map(island) for island in self._islands]
+        # A point that did not transform leaves its polygon empty (already logged). Publishing it would
+        # read downstream as a fence with no points, so this round publishes nothing; the timer retries.
+        if any(not poly for poly in map_fences + map_islands):
+            return
 
         def map_poly_to_polygon_msg(map_poly: list[tuple[float, float, float]]) -> Polygon:
             polygon_msg = Polygon()
-            # Empty is a transform that failed, already logged above; the polygon itself is fine.
-            if not map_poly:
-                return polygon_msg
             if len(map_poly) < 3:
                 self._node.get_logger().error("Invalid polygon, must be a list of at least 3 GeoPoints transformed to map frame")
                 return polygon_msg
