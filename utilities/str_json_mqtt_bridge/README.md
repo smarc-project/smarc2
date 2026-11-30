@@ -58,7 +58,7 @@ The other direction is `mqtt.to_ros_agents`: a list of broker agent ids (the las
 
 ## Heartbeat
 
-While the bridge has the broker it publishes `std_msgs/Empty` once a second on `/<robot_name>/waraps/bridge_heartbeat` (`Topics.WARA_PS_BRIDGE_HEARTBEAT_TOPIC`). When the broker drops, the beat stops until paho reconnects. It runs on the node clock, and needs `robot_name` like sensor discovery does. CI launches `waraps_bridge.launch` as shipped against a local mosquitto and expects it (`expect_topics`, `waraps_bridge.yaml`).
+While the bridge has the broker it publishes `std_msgs/Empty` once a second on `mqtt_bridge_heartbeat` in its own namespace, `/<robot_name>/waraps/mqtt_bridge_heartbeat` (`Topics.WARA_PS_MQTT_BRIDGE_HEARTBEAT_TOPIC`). When the broker drops, the beat stops until paho reconnects. It runs on the node clock. CI launches `waraps_bridge.launch` as shipped against a local mosquitto and expects it (`expect_topics`, `waraps_bridge.yaml`).
 
 ## Footguns
 - Be careful of quotation marks. Terminals, ROS, JSON, MQTT all have their own quirks with them...

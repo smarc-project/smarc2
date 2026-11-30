@@ -230,7 +230,7 @@ class WaraMQTTNode:
         robot_name = node.get_parameter("robot_name").value
         self._robot_root = f"/{robot_name}" if robot_name else None
         if self._robot_root is None:
-            self._log("No robot_name parameter, sensor topics under waraps/sensor will not be discovered and there is no heartbeat")
+            self._log("No robot_name parameter, sensor topics under waraps/sensor will not be discovered")
 
         self._mqtt_namespace = node.get_parameter("mqtt.namespace").value
         self._log(f"ROS to MQTT topics: {ros_to_mqtt_topics}")
@@ -255,9 +255,9 @@ class WaraMQTTNode:
         self.agents_to_ros = MqttAgentsToRos(node, self._mqtt_client, self._mqtt_namespace, to_ros_agents)
         if self._robot_root is not None:
             self._discover_timer = node.create_timer(1.0, self._discover_sensor_topics)
-            self._heartbeat_pub = node.create_publisher(Empty, f"{self._robot_root}/{Topics.WARA_PS_BRIDGE_HEARTBEAT_TOPIC}", 10)
-            # Node clock, so a paused sim pauses the beat with everything else.
-            self._heartbeat_timer = node.create_timer(HEARTBEAT_PERIOD_S, self._publish_heartbeat)
+        self._heartbeat_pub = node.create_publisher(Empty, Topics.WARA_PS_MQTT_BRIDGE_HEARTBEAT_TOPIC, 10)
+        # Node clock, so a paused sim pauses the beat with everything else.
+        self._heartbeat_timer = node.create_timer(HEARTBEAT_PERIOD_S, self._publish_heartbeat)
 
 
     def _discover_sensor_topics(self):

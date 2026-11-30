@@ -1,8 +1,8 @@
 nodes:
-  - name: "waraps/mqtt_bridge_cloud"
+  - name: "mqtt_bridge_cloud"
 
 topics:
-  - topic: "smarc_msgs.msg::Topics.WARA_PS_BRIDGE_HEARTBEAT_TOPIC"
+  - topic: "smarc_msgs.msg::Topics.WARA_PS_MQTT_BRIDGE_HEARTBEAT_TOPIC"
     type: "std_msgs/msg/Empty"
     qos:
       reliability: reliable

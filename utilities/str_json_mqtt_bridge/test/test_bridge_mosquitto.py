@@ -175,8 +175,8 @@ def test_heartbeat_only_while_the_broker_is_up(ros_graph):
     port = free_port()
     mosquitto = start_mosquitto(port)
     beats = []
-    listener = ros_graph('listener', f'/{ROBOT}')
-    listener.create_subscription(Empty, Topics.WARA_PS_BRIDGE_HEARTBEAT_TOPIC, beats.append, 10)
+    listener = ros_graph('listener', f'/{ROBOT}/waraps')     # the bridge node's own namespace
+    listener.create_subscription(Empty, Topics.WARA_PS_MQTT_BRIDGE_HEARTBEAT_TOPIC, beats.append, 10)
     try:
         with spinning_bridge(ros_graph, port, []) as (bridge, executor):
             executor.add_node(listener)
