@@ -20,7 +20,7 @@ from rclpy.node import Node
 from rclpy.publisher import Publisher
 from smarc_msgs.msg import Topics
 from smarc_utilities.topic_utils import node_string_topics_under
-from std_msgs.msg import Float32, String
+from std_msgs.msg import Float32, Int8, String
 from transforms3d.euler import quat2euler
 
 from waraps_officer.level1 import (
@@ -30,6 +30,7 @@ from waraps_officer.level1 import (
     agent_levels,
     all_finite,
     fresh,
+    health_json,
     heartbeat_json,
     position_json,
     scalar_json,
@@ -59,6 +60,8 @@ class Ros2WarapsVehicle:
         self._orientation: tuple[Quaternion, float] | None = None
         # Scalars keyed by the WARA-PS topic they go out on.
         self._readings: dict[str, Reading] = {}
+        # The latest VEHICLE_HEALTH_* value and when it arrived.
+        self._health: Reading | None = None
         self._heartbeat_pub = node.create_publisher(String, Topics.WARA_PS_HEARTBEAT_TOPIC, 10)
         self._sensor_info_pub = node.create_publisher(String, Topics.WARA_PS_SENSOR_INFO_TOPIC, 10)
         # A sensor topic is created the first time a reading qualifies, so
@@ -68,6 +71,7 @@ class Ros2WarapsVehicle:
 
         node.create_subscription(GeoPoint, Topics.POS_LATLON_TOPIC, self._store_latlon, 10)
         node.create_subscription(Odometry, Topics.ODOM_TOPIC, self._store_orientation, 10)
+        node.create_subscription(Int8, Topics.VEHICLE_HEALTH_TOPIC, lambda msg: self._store_health(msg.data), 10)
         for vehicle_topic, waraps_topic in (
             (Topics.HEADING_TOPIC, Topics.WARA_PS_SENSOR_HEADING_TOPIC),
             (Topics.COURSE_TOPIC, Topics.WARA_PS_SENSOR_COURSE_TOPIC),
@@ -103,6 +107,12 @@ class Ros2WarapsVehicle:
 
     def _store_reading(self, waraps_topic: str, value: float) -> None:
         self._readings[waraps_topic] = Reading(value, self._now_s())
+
+    def _store_health(self, health: int) -> None:
+        # An unknown value still replaces the last one, so an old 'ready' is not kept on show.
+        if health_json(health) is None:
+            self._node.get_logger().warning(f'vehicle health {health} is not a VEHICLE_HEALTH_* value; not publishing it', once=True)
+        self._health = Reading(health, self._now_s())
 
     # ---- outputs ------------------------------------------------------------
 
@@ -145,6 +155,10 @@ class Ros2WarapsVehicle:
         for topic, reading in self._readings.items():
             if self._is_fresh(reading, now) and all_finite(reading.value):
                 self._publish_sensor(topic, scalar_json(reading.value))
+
+        health_text = health_json(self._health.value) if self._is_fresh(self._health, now) else None
+        if health_text is not None:
+            self._publish_sensor(Topics.WARA_PS_SENSOR_HEALTH_TOPIC, health_text)
 
         self._sensor_info_pub.publish(String(data=sensor_info_json(self._agent, self.sensor_names(), now)))
 

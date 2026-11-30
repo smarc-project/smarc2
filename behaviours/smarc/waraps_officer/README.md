@@ -22,6 +22,7 @@ All relative to the robot namespace, all from `smarc_msgs/msg/Topics`.
 | `ALTITUDE_TOPIC` | `std_msgs/Float32` | `sensor/altitude`, height above the ground below, a JSON number |
 | `HEADING_TOPIC`, `COURSE_TOPIC`, `SPEED_TOPIC`, `DEPTH_TOPIC` | `std_msgs/Float32` | `sensor/heading`, `sensor/course`, `sensor/speed`, `sensor/depth`, each a JSON number |
 | `ODOM_TOPIC` | `nav_msgs/Odometry` | `sensor/roll`, `sensor/pitch` (radians, from the orientation quaternion) |
+| `VEHICLE_HEALTH_TOPIC` | `std_msgs/Int8` | `sensor/health`, the JSON string `"ready"`, `"waiting"` or `"error"`. A value that is not a `VEHICLE_HEALTH_*` is not published (logged once). |
 
 ### Publishes (once per pulse)
 
@@ -97,7 +98,7 @@ A `conc` starts its children together. `params.stop-on-first` cancels the others
 | `ABORT_TOPIC` | unit abort only |
 | `OFFICER_HEALTH_TOPIC` | every step and every pulse. `VEHICLE_HEALTH_READY`, `WAITING`, or `ERROR` |
 
-A goal sent to an action server is `json.dumps` of the task's `params`. `params.timeout` (seconds) cancels the goal from the client; a TST leaf without one has no client timeout, and a mission without `params.timeout` runs for 1800 s.
+A goal sent to an action server is `json.dumps` of the task's `params`, untouched. The officer sets no time limit on a task: a task's `params.timeout` goes to its server inside the goal like any other param, and that server decides what to do with it. A mission still has one: `params.timeout` on the TST root (1800 s when absent) cancels the whole mission on the officer's clock.
 
 ```json
 {"command": "start-task", "com-uuid": "c1", "task-uuid": "t1", "task": {"name": "move-to", "params": {"waypoint": {"latitude": 58.85, "longitude": 17.67}}}}

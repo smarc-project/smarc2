@@ -35,7 +35,6 @@ class StartTask:
     name: str
     params: dict
     description: str
-    timeout_s: float | None
 
 
 @dataclass(frozen=True)
@@ -63,7 +62,6 @@ class Leaf:
     name: str
     params: dict
     description: str
-    timeout_s: float | None
 
 
 @dataclass(frozen=True)
@@ -122,7 +120,6 @@ def parse_exec_command(command: dict) -> Rejection | Ping | QueryTask | SignalTa
         name=name,
         params=params,
         description=task.get('description', ''),
-        timeout_s=_timeout_s(params),
     )
 
 
@@ -182,14 +179,6 @@ def _action_name(task: dict, com_uuid: str) -> str | Rejection:
     return params['action-name']
 
 
-def _timeout_s(params: dict) -> float | None:
-    """params.timeout in seconds. A bool, a non-number, or zero and below mean no timeout."""
-    value = params.get('timeout')
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
-        return None
-    return float(value)
-
-
 def _parse_subtree(task: dict, inherited: dict, com_uuid: str) -> Leaf | Seq | Conc | Rejection:
     """A seq, a conc, or a leaf. common-params flow down; a leaf's own params win."""
     if not isinstance(task, dict) or 'name' not in task:
@@ -234,5 +223,4 @@ def _parse_subtree(task: dict, inherited: dict, com_uuid: str) -> Leaf | Seq | C
         name=action,
         params=params,
         description=task.get('description', ''),
-        timeout_s=_timeout_s(params),
     )
