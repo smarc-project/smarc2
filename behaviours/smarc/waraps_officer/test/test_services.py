@@ -29,7 +29,7 @@ class ServicesRig:
         self.responses: list[dict] = []
         self.feedback: list[dict] = []
         self.info: list[dict] = []
-        self.executing: list[list] = []
+        self.executing: list[list[str]] = []
         self.services = WarapsServices(
             caller_factory=self._make_caller,
             agent_uuid=lambda: 'agent',
@@ -40,7 +40,7 @@ class ServicesRig:
             publish_response=lambda reply: self.responses.append(_doc(reply)),
             publish_feedback=lambda message: self.feedback.append(_doc(message)),
             publish_execution_info=lambda info: self.info.append(_doc(info)),
-            publish_executing=lambda rows: self.executing.append(json.loads(dumps(rows))),
+            publish_executing=lambda names: self.executing.append(names),
         )
 
     def _make_caller(self, ros_name: str) -> FakeCaller:
@@ -160,7 +160,7 @@ def test_the_running_heartbeat_is_services_executing_until_it_stops():
     rig.services.publish_status(1.0)
     row = {'name': SERVICE_WARAPS_NAME, 'last_seen': 1.0, 'ros_name': SERVICE_ROS_NAME}
     assert rig.info[-1]['services-executing'] == [row]
-    assert rig.executing[-1] == [row]
+    assert rig.executing[-1] == [SERVICE_WARAPS_NAME]
     assert rig.info[-1]['type'] == 'ServiceExecutionInfo'
     rig.services.publish_status(1.0 + LIVELINESS_S + 0.1)
     assert rig.info[-1]['services-executing'] == []

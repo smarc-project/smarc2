@@ -4,6 +4,8 @@ Nothing here decides anything. Each subscription hands its message to the
 officer, and each output the officer has is a publisher here.
 """
 
+import json
+
 import rclpy
 from rclpy.node import Node
 from smarc_action_base.gentler_action_client import GentlerActionClient
@@ -70,7 +72,7 @@ class Ros2WarapsOfficer:
             publish_response=lambda payload: self._srv_response_pub.publish(String(data=dumps(payload))),
             publish_feedback=lambda payload: self._srv_feedback_pub.publish(String(data=dumps(payload))),
             publish_execution_info=lambda payload: self._srv_info_pub.publish(String(data=dumps(payload))),
-            publish_executing=lambda payload: self._executing_services_pub.publish(String(data=dumps(payload))),
+            publish_executing=lambda names: self._executing_services_pub.publish(String(data=json.dumps(names))),
         )
         services = self._services
         node.create_subscription(
