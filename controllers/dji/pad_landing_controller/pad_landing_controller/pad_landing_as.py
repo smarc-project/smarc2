@@ -249,20 +249,9 @@ class PadLandingAS:
             position, orientation, pose_cov, pose_rotation = self._pose_to_map(message.pose, message.header.frame_id)
 
             # Get the latest rotation from child_frame_id into map
-            # No problem in unity using forward=north
             twist_tf = self._georef.lookup_transform(self.MAP_FRAME, message.child_frame_id, timeout_sec=0.02)
             twist_rotation = rotation(twist_tf.transform.rotation)
 
-            # Unity: Temporal fix for different headings (need to check)
-            
-            # Unity local ENU -> body FLU.
-            # transformation_to_body = np.array([
-            #     [0.0, 1.0, 0.0],
-            #     [-1.0, 0.0, 0.0],
-            #     [0.0, 0.0, 1.0],
-            # ])
-            # twist_rotation = orientation @ transformation_to_body
-               
             velocity = twist_rotation @ vector3_to_numpy(message.twist.twist.linear)
             angular = twist_rotation @ vector3_to_numpy(message.twist.twist.angular)
             twist_cov = rotate_covariance(message.twist.covariance, twist_rotation)
