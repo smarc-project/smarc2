@@ -17,16 +17,15 @@ from smarc_msgs.msg import Topics as SmarcTopics
 
 
 def split_verdict(user_result: tuple[bool | None, str] | bool | None) -> tuple[bool | None, str]:
-    """(verdict, reason) from a callback that may still return a bare bool or None.
-
-    GentlerServiceServer reads on_set_received through this too, so a service
-    and an action answer the same way.
-    """
+    """(verdict, reason) from a callback that may still return a bare bool or None."""
+    # Anything else (a list, a string, a tuple holding them) is a bug in the
+    # callback. Taking its truthiness would quietly accept the goal, and a
+    # reason that is not a str would crash the reply that carries it.
     if isinstance(user_result, tuple):
         verdict, reason = user_result
+        if (verdict is not None and not isinstance(verdict, bool)) or not isinstance(reason, str):
+            raise TypeError(f"expected (bool, str), bool or None, got {user_result!r}")
         return verdict, reason
-    # Anything else (a list, a string) is a bug in the callback; taking its
-    # truthiness would quietly accept the goal.
     if user_result is not None and not isinstance(user_result, bool):
         raise TypeError(f"expected (bool, str), bool or None, got {user_result!r}")
     return user_result, ''

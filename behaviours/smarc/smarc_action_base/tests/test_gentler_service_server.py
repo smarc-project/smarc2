@@ -88,9 +88,9 @@ def test_refused_set_replies_the_callbacks_reason(ros_graph: MakeNode) -> None:
     assert service.sets == [{'enabled': True}]
 
 
-@pytest.mark.parametrize('answer', [False, (False, '')])
+@pytest.mark.parametrize('answer', [False, (False, ''), None, (None, '')])
 def test_a_refusal_without_a_reason_is_sent_as_missing(ros_graph: MakeNode,
-                                                       answer: tuple[bool, str] | bool) -> None:
+                                                       answer: tuple[bool | None, str] | bool | None) -> None:
     """The same text an action server sends, so the officer reads both the same way."""
     ScriptedService(ros_graph('server'), answer=answer)
     reply = call(ros_graph('client'), envelope('u1'))
@@ -98,7 +98,7 @@ def test_a_refusal_without_a_reason_is_sent_as_missing(ros_graph: MakeNode,
     assert reply.failure_reason == GentlerActionServer.MISSING_REASON
 
 
-@pytest.mark.parametrize('answer', ['yes', None, (None, '')])
+@pytest.mark.parametrize('answer', ['yes', ('no', ''), (False, 5)])
 def test_a_wrong_answer_type_fails_loudly_and_latches(ros_graph: MakeNode,
                                                       answer: object) -> None:
     """Taking a wrong answer's truthiness would quietly accept or refuse; it is a bug in the callback."""

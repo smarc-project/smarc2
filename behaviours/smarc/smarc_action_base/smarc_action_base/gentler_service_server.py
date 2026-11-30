@@ -114,10 +114,6 @@ class GentlerServiceServer:
         self._last_set_uuid = task['task-uuid']
         try:
             accepted, reason = split_verdict(self._on_set_received(params))
-            # None is loop_inner's "keep going"; a set has no such answer, and
-            # treating it as a refusal would hide the bug in the callback.
-            if accepted is None:
-                raise TypeError(f'expected (bool, str) or bool, got {accepted!r}')
         except Exception as e:
             # Same as GentlerActionServer: a service whose own code threw is in
             # an unknown state, so it refuses everything until someone restarts it.
@@ -131,7 +127,8 @@ class GentlerServiceServer:
             return response
         # A refusal answers with the service's own reason, which the officer
         # forwards as the WARA-PS fail-reason. An empty reason would read as
-        # no failure, so it is sent as missing, the same as an action's.
+        # no failure, so it is sent as missing. A None answer is refused the
+        # same way, as on_goal_received's is.
         if not accepted:
             self._last_set_uuid = last_accepted_uuid
             response.failure_reason = reason or GentlerActionServer.MISSING_REASON

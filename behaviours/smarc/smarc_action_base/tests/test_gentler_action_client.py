@@ -9,7 +9,7 @@ import pytest
 from rclpy.node import Node
 
 from smarc_action_base.gentler_action_client import GentlerActionClient
-from smarc_action_base.gentler_action_server import GentlerActionServer
+from smarc_action_base.gentler_action_server import GentlerActionServer, split_verdict
 from smarc_action_base.smarc_action_base import ActionClientState
 from smarc_action_base.testing import wait_for
 from smarc_msgs.action import BaseAction
@@ -695,3 +695,23 @@ def test_behaviour_leaf_ticks_to_failure(ros_graph):
     assert wait_for(failed)
     assert leaf.status == Status.FAILURE
     assert leaf.feedback_message == 'Action failed. Action Client state: ERROR'
+
+
+@pytest.mark.parametrize('answer, verdict', [
+    ((True, ''), (True, '')),
+    ((False, 'blocked'), (False, 'blocked')),
+    ((None, ''), (None, '')),
+    (True, (True, '')),
+    (False, (False, '')),
+    (None, (None, '')),
+])
+def test_split_verdict_reads_tuples_and_bare_values(answer: object,
+                                                    verdict: tuple[bool | None, str]) -> None:
+    assert split_verdict(answer) == verdict
+
+
+@pytest.mark.parametrize('answer', ['yes', [True, ''], ('no', ''), (False, 5), (1, '')])
+def test_split_verdict_refuses_anything_else(answer: object) -> None:
+    """Its truthiness would quietly accept, and a non-str reason would crash the reply."""
+    with pytest.raises(TypeError):
+        split_verdict(answer)
