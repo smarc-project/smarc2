@@ -27,6 +27,8 @@ class GentlerActionServer(SMARCActionServer):
     """
     # A failed callback means the server's own state can no longer be trusted.
     USER_FAILURE_REASON = 'A callback of this action server failed earlier. Fix it and restart the server.'
+    SHUTDOWN_REASON = 'The action server is shutting down.'
+    CANCELLED_REASON = 'Cancelled on request.'
 
     def __init__(self,
                  node: Node,
@@ -52,32 +54,35 @@ class GentlerActionServer(SMARCActionServer):
         self._loop_frequency :     float                           = loop_frequency
 
         self._user_failure = False # will be set to true if a user-given callback fails
-        # Why the goal just accepted is really refused. A ROS goal rejection carries
-        # no text, so a refusal with a reason is accepted and execution_callback
-        # aborts it at once with this in the result. The base server runs one goal
-        # at a time, so one slot is enough.
-        self._refusal_reason : str | None = None
+        # Why an accepted goal is really refused, keyed by id() of its Goal message.
+        # A ROS goal rejection carries no text, so a refusal with a reason is
+        # accepted and execution_callback aborts it at once with this in the result.
+        # Goal callbacks run on a reentrant group, so two requests can be between
+        # accept and execute at once; rclpy hands execution_callback the same Goal
+        # object as goal_callback (goal_handle.request), which keys each reason to
+        # its own goal.
+        self._refusal_reasons : dict[int, str] = {}
 
 
-    def goal_callback(self, goal_request) -> GoalResponse:
+    def goal_callback(self, goal_request: BaseAction.Goal) -> GoalResponse:
         if self._user_failure:
-            self._node.get_logger().error("User-supplied callback previously failed, rejecting new goal request. Fix your stuff first and restart!")
-            return self._refuse_with_reason(self.USER_FAILURE_REASON)
+            self._node.get_logger().error("User-supplied callback previously failed, refusing the new goal with that as the reason. Fix your stuff first and restart!")
+            return self._refuse_with_reason(goal_request, self.USER_FAILURE_REASON)
         
         try:
             user_result = self._on_goal_received(json.loads(goal_request.goal.data))
         except Exception as e:
             self._node.get_logger().error(f"Exception occurred in user-supplied goal callback while processing goal request:\n {e}")
             self._user_failure = True
-            return self._refuse_with_reason(f"on_goal_received raised: {e}")
+            return self._refuse_with_reason(goal_request, f"on_goal_received raised: {e}")
 
         if isinstance(user_result, str):
-            return self._refuse_with_reason(user_result)
+            return self._refuse_with_reason(goal_request, user_result)
         return  GoalResponse.ACCEPT if user_result else GoalResponse.REJECT
 
 
-    def _refuse_with_reason(self, reason: str) -> GoalResponse:
-        self._refusal_reason = reason
+    def _refuse_with_reason(self, goal_request: BaseAction.Goal, reason: str) -> GoalResponse:
+        self._refusal_reasons[id(goal_request)] = reason
         return GoalResponse.ACCEPT
 
 
@@ -111,15 +116,14 @@ class GentlerActionServer(SMARCActionServer):
         def stop_looping() -> ActionResult:
             # The loop also ends when ROS shuts down, and then nobody asked to cancel.
             if not goal_handle.is_cancel_requested:
-                return abort("The action server is shutting down.")
+                return abort(self.SHUTDOWN_REASON)
             result_msg.success = False
-            result_msg.failure_reason = "Cancelled on request."
+            result_msg.failure_reason = self.CANCELLED_REASON
             goal_handle.canceled()
             return result_msg
 
-        if self._refusal_reason is not None:
-            refusal_reason = self._refusal_reason
-            self._refusal_reason = None
+        refusal_reason = self._refusal_reasons.pop(id(goal_handle.request), None)
+        if refusal_reason is not None:
             return abort(refusal_reason)
 
         try:

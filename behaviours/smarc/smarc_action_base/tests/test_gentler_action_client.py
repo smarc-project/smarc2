@@ -173,6 +173,49 @@ def test_a_refused_goal_does_not_refuse_the_next_one(ros_graph):
     assert report.failure_reason is None
 
 
+def test_refusal_reasons_stay_with_their_own_goal(ros_graph):
+    """Two goal requests can both be between accept and execute, since goal
+    callbacks run on a reentrant group. The goal accepted plainly must run its
+    loop, and the refused one must get its own reason, whatever order they
+    execute in."""
+    from smarc_msgs.action import BaseAction
+
+    server = ScriptedServer(ros_graph('server'), ticks_to_finish=1, outcome=True)
+    refused_goal = BaseAction.Goal()
+    refused_goal.goal.data = json.dumps({'n': 1})
+    accepted_goal = BaseAction.Goal()
+    accepted_goal.goal.data = json.dumps({'n': 2})
+
+    server.accept_goals = 'Not this one.'
+    server.server.goal_callback(refused_goal)
+    server.accept_goals = True
+    server.server.goal_callback(accepted_goal)
+
+    def handle_for(goal):
+        calls = []
+        return SimpleNamespace(
+            request=goal,
+            is_cancel_requested=False,
+            calls=calls,
+            succeed=lambda: calls.append('succeed'),
+            abort=lambda: calls.append('abort'),
+            canceled=lambda: calls.append('canceled'),
+            publish_feedback=lambda feedback: None,
+        )
+
+    accepted_handle = handle_for(accepted_goal)
+    refused_handle = handle_for(refused_goal)
+    accepted_result = server.server.execution_callback(accepted_handle)
+    refused_result = server.server.execution_callback(refused_handle)
+
+    assert accepted_handle.calls == ['succeed']
+    assert accepted_result.success is True
+    assert accepted_result.failure_reason == ''
+    assert refused_handle.calls == ['abort']
+    assert refused_result.failure_reason == 'Not this one.'
+    assert server.ticks == 1                    # only the accepted goal looped
+
+
 def test_loop_failure_reason_reaches_the_client(ros_graph):
     ScriptedServer(ros_graph('server'), ticks_to_finish=2, outcome='Lost the buoy.')
     client = GentlerActionClient(ros_graph('client'), ACTION)
@@ -215,7 +258,7 @@ def test_cancel_mid_run(ros_graph):
     report = client.poll()
     assert report.state is ActionClientState.CANCELLED
     assert report.cancel_refused is False
-    assert report.failure_reason == 'Cancelled on request.'
+    assert report.failure_reason == GentlerActionServer.CANCELLED_REASON
     assert server.cancels == 1
 
 

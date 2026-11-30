@@ -63,6 +63,7 @@ void GentlerActionServer::request_shutdown() {
   if (goal_handle && goal_handle->is_active() && rclcpp::ok()) {
     auto result = std::make_shared<BaseAction::Result>();
     result->success = false;
+    result->failure_reason = SHUTDOWN_REASON;
     try {
       goal_handle->abort(result);
       RCLCPP_INFO(node_->get_logger(),
@@ -209,6 +210,7 @@ void GentlerActionServer::execute(
             return;
           }
           result->success = false;
+          result->failure_reason = PREEMPTED_REASON;
           if (goal_handle->is_active()) {
             goal_handle->abort(result);
           }
@@ -220,6 +222,7 @@ void GentlerActionServer::execute(
 
       if (goal_handle->is_canceling()) {
         result->success = false;
+        result->failure_reason = CANCELLED_REASON;
         goal_handle->canceled(result);
         {
           std::lock_guard<std::mutex> lock(goal_mutex_);
@@ -267,10 +270,12 @@ void GentlerActionServer::execute(
   } catch (const std::exception &error) {
     RCLCPP_ERROR(node_->get_logger(), "Goal for <%s> aborted; exception: %s",
                  action_name_.c_str(), error.what());
+    result->failure_reason = std::string("A callback threw: ") + error.what();
   } catch (...) {
     RCLCPP_ERROR(node_->get_logger(),
                  "Goal for <%s> aborted; unknown exception.",
                  action_name_.c_str());
+    result->failure_reason = "A callback threw an unknown exception.";
   }
 
   result->success = false;
