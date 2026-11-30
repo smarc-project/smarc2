@@ -221,23 +221,20 @@ class MoveToDampedAction():
             time.sleep(0.5)
         return False
 
-    def _load_identified_pendulum_params(self) -> "tuple[float, float]|None":
+    def _load_identified_pendulum_params(self) -> tuple[tuple[float, float] | None, str]:
+        """(L, xi) and '', or None and why the goal can't use them."""
         if not self._wait_for_pendulum_params():
-            self._node.get_logger().error(
-                f'No {self._params_topic} after 30s - rejecting the goal rather '
-                'than guessing L/xi.'
-            )
-            return None
+            # Refuse rather than guess L/xi.
+            return None, f'No {self._params_topic} after 30s.'
 
         L, xi = self._pendulum_params
         if not (L > 0.0):
-            self._node.get_logger().error(f'Received non-positive rope length {L} - rejecting the goal')
-            return None
+            return None, f'Received non-positive rope length {L}.'
         if not (0.0 < xi < 1.0):
             self.log(f'Identified xi={xi} outside (0,1), clamping for the controllers')
             xi = min(max(xi, 1e-3), 0.99)
         self.log(f'Using pendulum params from {self._params_topic}: L={L:.3f}m, xi={xi:.4f}')
-        return L, xi
+        return (L, xi), ''
 
     def _create_subscriptions(self):
         qos_best_effort10 = QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT,
@@ -383,9 +380,10 @@ class MoveToDampedAction():
                     f'leg first, no sway control.'
                 )
 
-            identified = self._load_identified_pendulum_params()
+            identified, problem = self._load_identified_pendulum_params()
             if identified is None:
-                return False, ''
+                self._node.get_logger().error(f'{problem} Rejecting the goal.')
+                return False, problem
             L, xi = identified
             self._mission_L, self._mission_xi = L, xi
 

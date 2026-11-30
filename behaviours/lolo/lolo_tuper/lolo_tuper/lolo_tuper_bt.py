@@ -284,21 +284,19 @@ class LoloTuperBT:
             return json.loads(jp) if isinstance(jp, str) else jp
         return goal_request
 
-    def _validate_goal(self, req: dict) -> bool:
+    def _goal_problem(self, req: dict) -> str | None:
+        """What is wrong with the goal request, or None when it is usable."""
         if not isinstance(req, dict):
-            self.log("Goal request is not a dict, rejecting.")
-            return False
+            return "Goal request is not a dict."
         missing = self._goal_template.keys() - req.keys()
         if missing:
-            self.log(f"Goal request missing required fields: {missing}")
-            return False
+            return f"Goal request missing required fields: {missing}"
         for key in ("start_position", "initial_setpoint"):
             sub = req.get(key)
             if not isinstance(sub, dict) or not ({"latitude", "longitude"} <= sub.keys()):
-                self.log(f"Goal field '{key}' must be a geopoint with "
-                         "latitude and longitude (altitude optional).")
-                return False
-        return True
+                return (f"Goal field '{key}' must be a geopoint with "
+                        "latitude and longitude (altitude optional).")
+        return None
 
     @staticmethod
     def _to_geopoint(wp: dict) -> GeoPoint:
@@ -356,8 +354,10 @@ class LoloTuperBT:
 
         try:
             req = self._unwrap_goal(goal_request)
-            if not self._validate_goal(req):
-                return False, ''
+            problem = self._goal_problem(req)
+            if problem is not None:
+                self.log(problem)
+                return False, problem
             self._goal_obj = self._parse_goal(req)
         except Exception as e:  # noqa: BLE001
             self.log(f"Exception while parsing goal request: {e}")
