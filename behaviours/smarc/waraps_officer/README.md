@@ -22,6 +22,7 @@ All relative to the robot namespace, all from `smarc_msgs/msg/Topics`.
 | `ALTITUDE_TOPIC` | `std_msgs/Float32` | `sensor/altitude`, height above the ground below, a JSON number |
 | `HEADING_TOPIC`, `COURSE_TOPIC`, `SPEED_TOPIC`, `DEPTH_TOPIC` | `std_msgs/Float32` | `sensor/heading`, `sensor/course`, `sensor/speed`, `sensor/depth`, each a JSON number |
 | `ODOM_TOPIC` | `nav_msgs/Odometry` | `sensor/roll`, `sensor/pitch` (radians, from the orientation quaternion) |
+| `VEHICLE_HEALTH_TOPIC` | `std_msgs/Int8` | `sensor/health`, the JSON string `"ready"`, `"waiting"` or `"error"`. A value that is not a `VEHICLE_HEALTH_*` is not published (logged once). |
 
 ### Publishes (once per pulse)
 

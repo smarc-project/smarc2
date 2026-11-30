@@ -10,7 +10,7 @@ from nav_msgs.msg import Odometry
 from rclpy.parameter import Parameter
 from smarc_msgs.msg import Topics
 from smarc_utilities.testing import wait_for
-from std_msgs.msg import Float32, String
+from std_msgs.msg import Float32, Int8, String
 from transforms3d.euler import euler2quat
 
 from waraps_officer.waraps_vehicle import Ros2WarapsVehicle
@@ -165,3 +165,38 @@ def test_nan_and_stale_readings_are_not_published(ros_graph, vehicle):
     time.sleep(0.5)
     assert heard.count[Topics.WARA_PS_SENSOR_POSITION_TOPIC] == position_count
     assert heard.count[Topics.WARA_PS_HEARTBEAT_TOPIC] > hb_count                 # heartbeat never stops
+
+
+def test_health_is_a_sensor_while_fresh(ros_graph, vehicle):
+    heard = Listener(ros_graph('listener', ROOT), [
+        Topics.WARA_PS_HEARTBEAT_TOPIC, Topics.WARA_PS_SENSOR_INFO_TOPIC, Topics.WARA_PS_SENSOR_HEALTH_TOPIC])
+    # No health node: no health sensor.
+    assert wait_for(lambda: heard.count[Topics.WARA_PS_SENSOR_INFO_TOPIC] >= 3)
+    assert heard.last[Topics.WARA_PS_SENSOR_INFO_TOPIC]['sensor-data-provided'] == []
+    assert heard.count[Topics.WARA_PS_SENSOR_HEALTH_TOPIC] == 0
+
+    captain = ros_graph('captain', ROOT)
+    health_pub = captain.create_publisher(Int8, Topics.VEHICLE_HEALTH_TOPIC, 10)
+    health = {'value': Topics.VEHICLE_HEALTH_WAITING}
+    timer = captain.create_timer(0.05, lambda: health_pub.publish(Int8(data=health['value'])))
+    assert wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_HEALTH_TOPIC) == 'waiting')
+    assert wait_for(lambda: heard.last[Topics.WARA_PS_SENSOR_INFO_TOPIC]['sensor-data-provided'] == ['health'])
+
+    health['value'] = Topics.VEHICLE_HEALTH_ERROR
+    assert wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_HEALTH_TOPIC) == 'error')
+
+    # A value smarc_msgs does not define replaces the last one and is not published.
+    health['value'] = 7
+    time.sleep(0.3)
+    unknown_count = heard.count[Topics.WARA_PS_SENSOR_HEALTH_TOPIC]
+    time.sleep(0.5)
+    assert heard.count[Topics.WARA_PS_SENSOR_HEALTH_TOPIC] == unknown_count
+
+    health['value'] = Topics.VEHICLE_HEALTH_READY
+    assert wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_HEALTH_TOPIC) == 'ready')
+
+    timer.cancel()
+    time.sleep(0.8)                                   # stale_after_s is 0.5
+    stale_count = heard.count[Topics.WARA_PS_SENSOR_HEALTH_TOPIC]
+    time.sleep(0.5)
+    assert heard.count[Topics.WARA_PS_SENSOR_HEALTH_TOPIC] == stale_count
