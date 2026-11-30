@@ -1,6 +1,7 @@
 """Every rejection string the parser can hand back, and what a parsed TST looks like."""
 
 from waraps_officer.commands import (
+    CallService,
     Conc,
     Leaf,
     Mission,
@@ -11,8 +12,10 @@ from waraps_officer.commands import (
     SignalTask,
     SignalUnit,
     StartTask,
+    json_object,
     leaves,
     parse_exec_command,
+    parse_service_command,
     parse_tst,
 )
 
@@ -104,3 +107,27 @@ def test_a_tst_with_an_empty_seq_or_conc_anywhere_is_refused():
         {'name': 'conc', 'params': {'stop-on-first': True}, 'children': [{'name': 'seq', 'children': []}, wait]},
     ):
         assert mission(tst) == Rejection('c', '', 'empty seq or conc in mission')
+
+
+def test_a_service_command_is_a_start_tasks_shape_and_sends_its_whole_task():
+    called = parse_service_command({
+        'com-uuid': 'c', 'task-uuid': 't',
+        'task': {'name': 'fence-keeper', 'agents': ['/sam0'], 'params': {'on': True}},
+    })
+    assert called == CallService('c', 't', 'fence-keeper',
+                                 {'name': 'fence-keeper', 'agents': ['/sam0'], 'params': {'on': True}, 'task-uuid': 't'})
+
+
+def test_service_command_rejections_carry_its_uuids():
+    needs = "a service command needs 'task-uuid' and a 'task' with a 'name'"
+    assert parse_service_command({}) == Rejection('', '', needs)
+    assert parse_service_command({'com-uuid': 'c', 'task': {'name': 'x'}}) == Rejection('c', '', needs)
+    assert parse_service_command({'com-uuid': 'c', 'task-uuid': 't', 'task': {}}) == Rejection('c', 't', needs)
+    assert parse_service_command({'com-uuid': 'c', 'task-uuid': 't', 'task': 'x'}) == Rejection('c', 't', needs)
+
+
+def test_json_object_is_empty_for_anything_but_an_object():
+    assert json_object('{"a": 1}') == {'a': 1}
+    assert json_object('[1]') == {}
+    assert json_object('nope') == {}
+    assert json_object(None) == {}

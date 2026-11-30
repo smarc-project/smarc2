@@ -8,10 +8,12 @@ import rclpy
 from rclpy.node import Node
 from smarc_action_base.gentler_action_client import GentlerActionClient
 from smarc_msgs.msg import Topics
+from smarc_msgs.srv import BaseService
 from std_msgs.msg import Empty, Int8, String
 
 from waraps_officer.replies import dumps
 from waraps_officer.officer import WarapsOfficer
+from waraps_officer.services import ServiceAnswer, ServiceCaller, WarapsServices
 
 
 class Ros2WarapsOfficer:
@@ -23,6 +25,7 @@ class Ros2WarapsOfficer:
         liveliness_s = node.declare_parameter('task_liveliness_timeout', 10.0).get_parameter_value().double_value
         health_timeout_s = node.declare_parameter('health_timeout_s', 10.0).get_parameter_value().double_value
         tick_rate = node.declare_parameter('tick_rate', 10.0).get_parameter_value().double_value
+        answer_timeout_s = node.declare_parameter('service_answer_timeout_s', 5.0).get_parameter_value().double_value
         self._node = node
 
         self._direct_info_pub = node.create_publisher(String, Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC, 10)
@@ -34,6 +37,10 @@ class Ros2WarapsOfficer:
         self._executing_tasks_pub = node.create_publisher(String, Topics.WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC, 10)
         self._abort_pub = node.create_publisher(Empty, Topics.ABORT_TOPIC, 10)
         self._health_pub = node.create_publisher(Int8, Topics.OFFICER_HEALTH_TOPIC, 10)
+        self._srv_info_pub = node.create_publisher(String, Topics.WARA_PS_SRV_EXECUTION_INFO_TOPIC, 10)
+        self._srv_response_pub = node.create_publisher(String, Topics.WARA_PS_SRV_RESPONSE_TOPIC, 10)
+        self._srv_feedback_pub = node.create_publisher(String, Topics.WARA_PS_SRV_FEEDBACK_TOPIC, 10)
+        self._executing_services_pub = node.create_publisher(String, Topics.WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC, 10)
 
         self._officer = WarapsOfficer(
             client_factory=lambda ros_name: GentlerActionClient(node, ros_name),
@@ -53,6 +60,19 @@ class Ros2WarapsOfficer:
         )
 
         officer = self._officer
+        self._services = WarapsServices(
+            caller_factory=self._service_caller,
+            agent_uuid=lambda: officer.agent_uuid,
+            name=robot_name,
+            rate_hz=pulse_rate,
+            liveliness_s=liveliness_s,
+            answer_timeout_s=answer_timeout_s,
+            publish_response=lambda payload: self._srv_response_pub.publish(String(data=dumps(payload))),
+            publish_feedback=lambda payload: self._srv_feedback_pub.publish(String(data=dumps(payload))),
+            publish_execution_info=lambda payload: self._srv_info_pub.publish(String(data=dumps(payload))),
+            publish_executing=lambda payload: self._executing_services_pub.publish(String(data=dumps(payload))),
+        )
+        services = self._services
         node.create_subscription(
             String,
             Topics.WARA_PS_EXEC_COMMAND_TOPIC,
@@ -83,18 +103,62 @@ class Ros2WarapsOfficer:
             lambda msg: officer.update_vehicle_health(msg.data, self._now_s()),
             10,
         )
+        node.create_subscription(
+            String,
+            Topics.WARA_PS_SERVICE_HB_TOPIC,
+            lambda msg: services.track_service(msg.data, self._now_s()),
+            10,
+        )
+        node.create_subscription(
+            String,
+            Topics.WARA_PS_SERVICE_RUNNING_HB_TOPIC,
+            lambda msg: services.track_running(msg.data, self._now_s()),
+            10,
+        )
+        node.create_subscription(
+            String,
+            Topics.WARA_PS_SERVICE_FEEDBACK_TOPIC,
+            lambda msg: services.forward_feedback(msg.data),
+            10,
+        )
+        node.create_subscription(
+            String,
+            Topics.WARA_PS_SRV_COMMAND_TOPIC,
+            lambda msg: services.handle_command(msg.data, self._now_s()),
+            10,
+        )
         self._level1_sub = node.create_subscription(
             String,
             Topics.WARA_PS_HEARTBEAT_TOPIC,
             self._learn_agent_uuid_once,
             10,
         )
-        node.create_timer(1.0 / pulse_rate, lambda: officer.publish_status(self._now_s()))
-        node.create_timer(1.0 / tick_rate, lambda: officer.advance_tasks(self._now_s()))
+        node.create_timer(1.0 / pulse_rate, self._pulse)
+        node.create_timer(1.0 / tick_rate, self._tick)
         node.get_logger().info(f"waraps_officer '{robot_name}', pulse {pulse_rate} Hz")
 
     def _now_s(self) -> float:
         return self._node.get_clock().now().nanoseconds * 1e-9
+
+    def _pulse(self) -> None:
+        now_s = self._now_s()
+        self._officer.publish_status(now_s)
+        self._services.publish_status(now_s)
+
+    def _tick(self) -> None:
+        now_s = self._now_s()
+        self._officer.advance_tasks(now_s)
+        self._services.finish_calls(now_s)
+
+    def _service_caller(self, ros_name: str) -> ServiceCaller:
+        """An async client on one service. The answer arrives in the future's callback, never by waiting."""
+        client = self._node.create_client(BaseService, ros_name)
+
+        def call(envelope: str, on_answer: ServiceAnswer) -> None:
+            future = client.call_async(BaseService.Request(envelope=String(data=envelope)))
+            future.add_done_callback(lambda done: on_answer(done.result().accepted, done.result().failure_reason))
+
+        return call
 
     def _learn_agent_uuid_once(self, msg: String) -> None:
         """The agent uuid never changes, so stop listening once the officer has it."""
