@@ -1,5 +1,7 @@
 #!/usr/bin/python3
 
+import sys
+
 from enum import Enum
 import rclpy
 
@@ -32,11 +34,18 @@ class GeofenceNode():
     def __init__(self, node: Node):
         self._node = node
 
+        # No default: the frame is the vehicle's (<robot>/map on a drone, <robot>/odom on lolo and
+        # evolo), and a wrong one gives empty polygons forever. Every bringup sets it. Checked
+        # before anything is created, so a refusal leaves nothing running; main() reports it.
+        self._node.declare_parameter('map_frame', '')
+        self._map_frame : str = self._node.get_parameter('map_frame').get_parameter_value().string_value
+        if not self._map_frame:
+            raise ValueError("map_frame is not set; give the frame the polygons are published in, e.g. -p map_frame:=<robot_name>/odom")
+
         self._geopoint_sub = self._node.create_subscription(GeoPoint, SmarcTopics.POS_LATLON_TOPIC, self.pos_latlon_cb, 10)
         self._geofence_status_pub = self._node.create_publisher(GeofenceStatusStamped, SmarcTopics.GEOFENCE_STATUS_TOPIC, 10)
 
         self._geofence_polygons_pub = self._node.create_publisher(GeofencePolygonsStamped, SmarcTopics.GEOFENCE_POLYGONS_TOPIC, 10)
-        self._geofence_polygons_msg = GeofencePolygonsStamped()
         self._rviz_pub = self._node.create_publisher(MarkerArray, SmarcTopics.GEOFENCE_POLYGONS_TOPIC+'/rviz', 10)
 
         self._start_as = GentlerActionServer(
@@ -75,14 +84,6 @@ class GeofenceNode():
         self._ceiling_altitude : float | None = None
         self._floor_altitude : float | None = None # aka depth for underwater vehicles
         self._fence_start_time : TimeMsg | None = None
-
-        # No default: the frame is the vehicle's (<robot>/map on a drone, <robot>/odom on lolo and
-        # evolo), and a wrong one gives empty polygons forever. Every bringup sets it. Checked
-        # before GeorefUtils starts, so a refusal leaves nothing running.
-        self._node.declare_parameter('map_frame', '')
-        self._map_frame : str = self._node.get_parameter('map_frame').get_parameter_value().string_value
-        if not self._map_frame:
-            raise ValueError("map_frame is not set; give the frame the polygons are published in, e.g. -p map_frame:=<robot_name>/odom")
 
         self._georef = GeorefUtils(node=self._node)
         self._logged_utm_frame = False
@@ -146,8 +147,11 @@ class GeofenceNode():
 
     
     def _publish_geofence_polygons(self):
-        self._geofence_polygons_msg.header.stamp = self._node.get_clock().now().to_msg()
-        self._geofence_polygons_msg.header.frame_id = self._map_frame
+        # A fresh message each call: the polygon timer and a geofence set run in different
+        # callback groups and can both be in here at once.
+        polygons_msg = GeofencePolygonsStamped()
+        polygons_msg.header.stamp = self._node.get_clock().now().to_msg()
+        polygons_msg.header.frame_id = self._map_frame
 
         def geopoint_poly_to_map(poly: list[GeoPoint]) -> list[tuple[float, float, float]]:
             transformed_poly = []
@@ -175,10 +179,10 @@ class GeofenceNode():
             polygon_msg.points = [Point32(x=point[0], y=point[1], z=point[2]) for point in map_poly]
             return polygon_msg
         
-        self._geofence_polygons_msg.geofence = [map_poly_to_polygon_msg(fence) for fence in map_fences]
-        self._geofence_polygons_msg.islands = [map_poly_to_polygon_msg(island) for island in map_islands]
+        polygons_msg.geofence = [map_poly_to_polygon_msg(fence) for fence in map_fences]
+        polygons_msg.islands = [map_poly_to_polygon_msg(island) for island in map_islands]
 
-        self._geofence_polygons_pub.publish(self._geofence_polygons_msg)
+        self._geofence_polygons_pub.publish(polygons_msg)
 
         def map_poly_to_marker_msg(poly: list[tuple[float, float, float]], marker_id: int, color: tuple[float, float, float, float]) -> Marker:
             marker = Marker()
@@ -372,7 +376,14 @@ def is_point_inside_polygon(point: GeoPoint, vertices: list[GeoPoint]) -> bool:
 def main():
     rclpy.init()
     node = Node("geofence_node")
-    geofence_node = GeofenceNode(node)
+    try:
+        geofence_node = GeofenceNode(node)
+    except ValueError as e:
+        # A missing setting is the launcher's mistake: say what to pass, not a traceback.
+        node.get_logger().fatal(str(e))
+        node.destroy_node()
+        rclpy.shutdown()
+        sys.exit(1)
     executor = MultiThreadedExecutor()
     executor.add_node(node)
     try:

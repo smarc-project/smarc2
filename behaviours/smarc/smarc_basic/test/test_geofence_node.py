@@ -1,5 +1,8 @@
 """Geofence node fixes that need no running graph: the status message and the map frame."""
 
+import subprocess
+import sys
+
 from collections.abc import Iterator
 
 import pytest
@@ -58,3 +61,15 @@ def test_no_map_frame_is_refused_at_start(ros_context: None) -> None:
     finally:
         node.destroy_node()
 
+
+
+def test_no_map_frame_exits_with_a_fatal_log_and_no_traceback() -> None:
+    # Run the way a bringup does, so main() is what reports it.
+    done = subprocess.run([sys.executable, '-m', 'smarc_basic.geofence_node'],
+                          capture_output=True,
+                          text=True,
+                          timeout=30)
+    output = done.stdout + done.stderr
+    assert done.returncode == 1, output
+    assert 'FATAL' in output and 'map_frame is not set' in output, output
+    assert 'Traceback' not in output, output
