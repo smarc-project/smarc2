@@ -355,6 +355,9 @@ class SMARCActionClient(abc.ABC):
         self._action_name = action_name
         self._goal_handle: ClientGoalHandle | None = None
         self._state: ActionClientState = ActionClientState.DISCONNECTED
+        # The goal response runs as an executor task with no callback group, so under a
+        # MultiThreadedExecutor it can run beside the feedback callback or a cancel_goal() call.
+        self._state_lock = threading.Lock()
         # self._setup(num_iters=num_iters)
 
     @property
@@ -419,7 +422,8 @@ class SMARCActionClient(abc.ABC):
     def _wrap_feedback_callback(self, feedback):
         """Simplifies feedback callback by extracting values from future."""
         # setting state to running whenever feedback is being received
-        self.state = ActionClientState.RUNNING
+        with self._state_lock:
+            self.state = ActionClientState.RUNNING
         feedback: ActionFeedback = feedback.feedback
         self.feedback_callback(feedback)
 
@@ -460,8 +464,9 @@ class SMARCActionClient(abc.ABC):
             # Feedback can arrive before this response and set RUNNING, and a
             # cancel can start as soon as the handle is set above. ACCEPTED is
             # only news while the goal is still SENT; a later state stays.
-            if self.state is ActionClientState.SENT:
-                self.state = ActionClientState.ACCEPTED
+            with self._state_lock:
+                if self.state is ActionClientState.SENT:
+                    self.state = ActionClientState.ACCEPTED
             self._get_result()
         else:
             self.state = ActionClientState.REJECTED
@@ -549,7 +554,8 @@ class SMARCActionClient(abc.ABC):
         """
         if self._goal_handle is not None:
             self._loginfo("Cancelling goal in smarc_action_base.")
-            self.state = ActionClientState.CANCELLING
+            with self._state_lock:
+                self.state = ActionClientState.CANCELLING
             future = self._goal_handle.cancel_goal_async()
             func = partial(self._wrap_cancel_callback, usr_callback)
             future.add_done_callback(func)
