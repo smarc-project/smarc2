@@ -97,6 +97,23 @@ def test_goal_runs_to_done_with_feedback(ros_graph):
     assert server.goals == [{'seconds': 1}]
 
 
+def test_malformed_goal_is_refused_and_the_next_goal_runs(ros_graph):
+    server = ScriptedServer(ros_graph('server'), ticks_to_finish=2, outcome=True)
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    for bad_goal in ['{not json', '42']:
+        client.get_ready()
+        assert client.send(bad_goal)
+        assert wait_for(lambda: finished(client))
+        assert client.poll().state is ActionClientState.REJECTED
+
+    client.get_ready()
+    assert client.send(json.dumps({'n': 1}))
+    assert wait_for(lambda: finished(client))
+    assert client.poll().succeeded
+    assert server.goals == [{'n': 1}]
+
+
 def test_failed_goal_is_error(ros_graph):
     ScriptedServer(ros_graph('server'), ticks_to_finish=2, outcome=False)
     client = GentlerActionClient(ros_graph('client'), ACTION)
