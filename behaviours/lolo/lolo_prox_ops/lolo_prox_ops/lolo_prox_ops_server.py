@@ -120,9 +120,21 @@ class LoloProxOpsAction():
         while not self.set_map_cli.wait_for_service(timeout_sec=1.0):
             self._node.get_logger().info('Waiting for set map service...')
 
+        # Prox-ops' own topics belong to this subsystem, not to every lolo node,
+        # so they are node params (relative names, under the robot's namespace)
+        # instead of lolo_msgs Topics constants.
+        def topic_param(name: str, default: str) -> str:
+            return self._node.declare_parameter(name, default).get_parameter_value().string_value
+        map_topic = topic_param('map_topic', 'proxops/map')
+        path_topic = topic_param('path_topic', 'proxops/path')
+        target_topic = topic_param('target_topic', 'proxops/target')
+        done_topic = topic_param('done_topic', 'proxops/done')
+        yawrate_request_topic = topic_param('yawrate_request_topic', 'proxops/yawrate_request')
+        rpm_request_topic = topic_param('rpm_request_topic', 'proxops/rpm_request')
+
         # Publishers
-        self.map_pub = self._node.create_publisher(OccupancyGrid, 'proxops/map',10, callback_group=self.publisher_callback_group)
-        self.path_pub = self._node.create_publisher(Path, 'proxops/path',10, callback_group=self.publisher_callback_group)
+        self.map_pub = self._node.create_publisher(OccupancyGrid, map_topic,10, callback_group=self.publisher_callback_group)
+        self.path_pub = self._node.create_publisher(Path, path_topic,10, callback_group=self.publisher_callback_group)
         self.rpm_pub = self._node.create_publisher(Float32, loloTopics.RPM_SETPOINT, 10, callback_group=self.publisher_callback_group)
         self.yaw_pub = self._node.create_publisher(Float32, loloTopics.YAW_SETPOINT, 10, callback_group=self.publisher_callback_group)
         self.yawrate_pub = self._node.create_publisher(Float32, loloTopics.YAW_RATE_SETPOINT, 10, callback_group=self.publisher_callback_group)
@@ -131,11 +143,11 @@ class LoloProxOpsAction():
 
         # Subscribers
         self.altitude_sub = self._node.create_subscription(Float32, smarcTopics.ALTITUDE_TOPIC, self.altitude_callback,10, callback_group=self.subscriber_callback_group)
-        self.target_sub = self._node.create_subscription(PoseStamped, 'proxops/target', self.target_callback,10, callback_group=self.subscriber_callback_group2)
+        self.target_sub = self._node.create_subscription(PoseStamped, target_topic, self.target_callback,10, callback_group=self.subscriber_callback_group2)
         self.robot_sub = self._node.create_subscription(Odometry, smarcTopics.ODOM_TOPIC, self.robot_odom_callback,10, callback_group=self.subscriber_callback_group)
-        self.done_sub = self._node.create_subscription(Empty, 'proxops/done', self.done_callback,10, callback_group=self.subscriber_callback_group)
-        self.done_sub = self._node.create_subscription(Float32, 'proxops/yawrate_request', self.yawrate_callback,10, callback_group=self.subscriber_callback_group)
-        self.done_sub = self._node.create_subscription(Float32, 'proxops/rpm_request', self.rpm_callback,10, callback_group=self.subscriber_callback_group)
+        self.done_sub = self._node.create_subscription(Empty, done_topic, self.done_callback,10, callback_group=self.subscriber_callback_group)
+        self.done_sub = self._node.create_subscription(Float32, yawrate_request_topic, self.yawrate_callback,10, callback_group=self.subscriber_callback_group)
+        self.done_sub = self._node.create_subscription(Float32, rpm_request_topic, self.rpm_callback,10, callback_group=self.subscriber_callback_group)
 
         self._node.get_logger().info("Action server started")
 
