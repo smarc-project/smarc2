@@ -94,6 +94,7 @@ class WarapsOfficer:
         self.executing: list[ExecutingTask] = []
         self._mission: Mission | None = None
         self._run: MissionRun | None = None
+        self._mission_started_s: float | None = None
         self._health_value: int | None = None
         self._health_stamp_s: float | None = None
 
@@ -158,6 +159,8 @@ class WarapsOfficer:
         if not self._health_ready(now_s) and self.executing:
             word = health_label(self._health_value, fresh(self._health_stamp_s, now_s, self._health_timeout_s))
             self._stop_all(WaraPSTaskStates.ABORTED, unit=False, text=f'vehicle health {word}')
+        if self._mission_expired(now_s):
+            self._stop_all(WaraPSTaskStates.ABORTED, unit=False, text='mission timeout exceeded')
         for task in list(self.executing):
             self._advance_task(task, now_s)
         self._publish_health(self.health())
@@ -237,6 +240,7 @@ class WarapsOfficer:
                 return
             seen.add(ros_name)
         self._mission = mission
+        self._mission_started_s = now_s
         self._run = run
         self._publish_tst_response(ExecReply(self.agent_uuid, mission.com_uuid, 'accepted'))
         if first_steps.done:
@@ -329,7 +333,7 @@ class WarapsOfficer:
         report = task.client.poll()
         state = report.state
         # The server refused the cancel and keeps the goal running. Report that once and
-        # treat the task as running again; only a new stop (vehicle health, $abort, $enough) asks again.
+        # treat the task as running again; only a new stop (vehicle health, mission timeout, $abort, $enough) asks again.
         if report.cancel_refused and not task.cancel_refused:
             if task.status != WaraPSTaskStates.PAUSED:
                 task.status = WaraPSTaskStates.RUNNING
@@ -493,6 +497,11 @@ class WarapsOfficer:
                  if now_s - task.last_seen > self._liveliness_s and ros_name not in busy]
         for ros_name in stale:
             self.available.pop(ros_name, None)
+
+    def _mission_expired(self, now_s: float) -> bool:
+        if self._mission is None or self._mission_started_s is None:
+            return False
+        return now_s - self._mission_started_s > self._mission.timeout_s
 
     def _health_ready(self, now_s: float) -> bool:
         return health_is_ready(self._health_value, self._health_stamp_s, now_s, self._health_timeout_s)

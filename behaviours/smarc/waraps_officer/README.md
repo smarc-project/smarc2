@@ -97,7 +97,7 @@ A `conc` starts its children together. `params.stop-on-first` cancels the others
 | `ABORT_TOPIC` | unit abort only |
 | `OFFICER_HEALTH_TOPIC` | every step and every pulse. `VEHICLE_HEALTH_READY`, `WAITING`, or `ERROR` |
 
-A goal sent to an action server is `json.dumps` of the task's `params`, untouched. The officer sets no time limit on a task or a mission. A task's `params.timeout` goes to its server inside the goal like any other param, and that server decides what to do with it; a `params.timeout` on the TST root is ignored. A task runs until its server ends it or one of the cancels above stops it.
+A goal sent to an action server is `json.dumps` of the task's `params`, untouched. The officer sets no time limit on a task: a task's `params.timeout` goes to its server inside the goal like any other param, and that server decides what to do with it. A mission still has one: `params.timeout` on the TST root (1800 s when absent) cancels the whole mission on the officer's clock.
 
 ```json
 {"command": "start-task", "com-uuid": "c1", "task-uuid": "t1", "task": {"name": "move-to", "params": {"waypoint": {"latitude": 58.85, "longitude": 17.67}}}}

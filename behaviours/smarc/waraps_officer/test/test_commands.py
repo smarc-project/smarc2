@@ -61,12 +61,15 @@ def test_tst_flat_seq_merges_common_params_and_rejects_the_rest():
     })
     assert isinstance(mission, Mission)
     assert isinstance(mission.root, Seq)
+    assert mission.timeout_s == 1800.0
     assert mission.root.children[0].name == 'move-to'
     assert mission.root.children[0].params['rpm'] == 100   # the leaf wins over common-params
     assert mission.root.children[1].params == {'rpm': 300}
 
     assert parse_tst({'command': 'start-tst', 'com-uuid': 'c'}).reason == 'task not found'
     assert parse_tst({'command': 'start-tst', 'com-uuid': 'c', 'tst': {'name': 'seq', 'children': [{}]}}).reason == 'Rejected: malformed task in mission'
+    bad_timeout = {'command': 'start-tst', 'com-uuid': 'c', 'tst': {'name': 'seq', 'params': {'timeout': 'soon'}, 'children': []}}
+    assert parse_tst(bad_timeout).reason == 'Rejected: Mission timeout value should be a float representing seconds'
 
 
 def test_a_bad_leaf_deep_in_a_mission_rejects_it_with_the_commands_com_uuid():
