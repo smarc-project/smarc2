@@ -19,7 +19,7 @@ from smarc_msgs.msg import Topics as SmarcTopics
 def split_verdict(user_result: tuple[bool | None, str] | bool | None) -> tuple[bool | None, str]:
     """(verdict, reason) from a callback that may still return a bare bool or None."""
     # Anything else (a list, a string, a tuple holding them) is a bug in the
-    # callback. Taking its truthiness would quietly accept the goal, and a
+    # callback. Taking its truthiness would quietly accept it, and a
     # reason that is not a str would crash the reply that carries it.
     if isinstance(user_result, tuple):
         verdict, reason = user_result
