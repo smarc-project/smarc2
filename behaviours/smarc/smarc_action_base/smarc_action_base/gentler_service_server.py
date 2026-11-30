@@ -29,7 +29,7 @@ class GentlerServiceServer:
     """
 
     HEARTBEAT_PERIOD_S = 1.0
-    FAILED_REASON = 'a callback of this service threw, restart it'
+    FAILED_REASON = 'A callback of this service failed earlier. Fix it and restart the service.'
 
     def __init__(self,
                  node: Node,
@@ -90,22 +90,22 @@ class GentlerServiceServer:
                       response: BaseService.Response) -> BaseService.Response:
         response.accepted = False
         if self._user_failure:
-            response.failure_reason = f'Refused: {self.FAILED_REASON}'
+            response.failure_reason = self.FAILED_REASON
             return response
 
         try:
             task = json.loads(request.envelope.data)
         except json.JSONDecodeError as e:
-            response.failure_reason = f'Refused: envelope is not JSON: {e}'
+            response.failure_reason = f'Envelope is not valid JSON: {e}'
             return response
         # The envelope follows the task spec, so the uuid is what feedback
         # reports back. A set without one could not be told apart from the last.
         if not isinstance(task, dict) or 'task-uuid' not in task:
-            response.failure_reason = 'Refused: envelope has no task-uuid'
+            response.failure_reason = 'Envelope has no task-uuid.'
             return response
         params = task.get('params', {})
         if not isinstance(params, dict):
-            response.failure_reason = 'Refused: params is not a JSON object'
+            response.failure_reason = 'Params must be a JSON object.'
             return response
 
         # Feedback the service sends while taking this set is about this set, so the uuid
@@ -123,7 +123,7 @@ class GentlerServiceServer:
             self.send_feedback(self.FAILED_REASON)
             # The running heartbeat is left alone: the service may still be doing its
             # thing (a geofence still enforcing), and FAILED_REASON already went out.
-            response.failure_reason = f'Refused: the service failed on this request: {e}'
+            response.failure_reason = f'on_set_received raised: {e}'
             return response
         # A refusal answers with the service's own reason, which the officer
         # forwards as the WARA-PS fail-reason. An empty reason would read as

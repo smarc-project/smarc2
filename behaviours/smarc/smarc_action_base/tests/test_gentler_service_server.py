@@ -111,7 +111,7 @@ def test_a_wrong_answer_type_fails_loudly_and_latches(ros_graph: MakeNode,
     service.answer = (True, '')
     reply = call(client, envelope('u2'))
     assert reply.accepted is False
-    assert reply.failure_reason == f'Refused: {GentlerServiceServer.FAILED_REASON}'
+    assert reply.failure_reason == GentlerServiceServer.FAILED_REASON
 
 
 def test_bad_json_is_refused_without_calling_back(ros_graph: MakeNode) -> None:
@@ -119,8 +119,8 @@ def test_bad_json_is_refused_without_calling_back(ros_graph: MakeNode) -> None:
     client = ros_graph('client')
     reply = call(client, '{not json')
     assert reply.accepted is False
-    assert 'not JSON' in reply.failure_reason
-    assert call(client, json.dumps({'params': {}})).failure_reason == 'Refused: envelope has no task-uuid'
+    assert reply.failure_reason.startswith('Envelope is not valid JSON: ')
+    assert call(client, json.dumps({'params': {}})).failure_reason == 'Envelope has no task-uuid.'
     assert call(client, json.dumps({'task-uuid': 'u1', 'params': [1]})).accepted is False
     assert service.sets == []
     assert call(client, envelope('u2', enabled=False)).accepted is True
@@ -135,13 +135,13 @@ def test_a_callback_exception_latches_and_says_so_once(ros_graph: MakeNode) -> N
     assert wait_for(lambda: client.count_publishers(SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC) > 0)
     reply = call(client, envelope('u1'))
     assert reply.accepted is False
-    assert 'boom' in reply.failure_reason
+    assert reply.failure_reason == 'on_set_received raised: boom'
 
     service.throw = False
     for uuid in ('u2', 'u3'):
         reply = call(client, envelope(uuid, enabled=True))
         assert reply.accepted is False
-        assert reply.failure_reason == f'Refused: {GentlerServiceServer.FAILED_REASON}'
+        assert reply.failure_reason == GentlerServiceServer.FAILED_REASON
     assert service.sets == []
 
     beats_at_latch = len(heartbeats)
