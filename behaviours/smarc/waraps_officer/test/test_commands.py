@@ -12,9 +12,9 @@ from waraps_officer.commands import (
     SignalTask,
     SignalUnit,
     StartTask,
-    json_object,
     leaves,
     parse_exec_command,
+    parse_json_object,
     parse_service_command,
     parse_tst,
 )
@@ -126,8 +126,8 @@ def test_service_command_rejections_carry_its_uuids():
     assert parse_service_command({'com-uuid': 'c', 'task-uuid': 't', 'task': 'x'}) == Rejection('c', 't', needs)
 
 
-def test_json_object_is_empty_for_anything_but_an_object():
-    assert json_object('{"a": 1}') == {'a': 1}
-    assert json_object('[1]') == {}
-    assert json_object('nope') == {}
-    assert json_object(None) == {}
+def test_parse_json_object_is_empty_for_anything_but_an_object():
+    assert parse_json_object('{"a": 1}') == {'a': 1}
+    assert parse_json_object('[1]') == {}
+    assert parse_json_object('nope') == {}
+    assert parse_json_object(None) == {}

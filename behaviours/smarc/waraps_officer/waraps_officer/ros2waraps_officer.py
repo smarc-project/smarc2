@@ -112,7 +112,7 @@ class Ros2WarapsOfficer:
         node.create_subscription(
             String,
             Topics.WARA_PS_SERVICE_RUNNING_HB_TOPIC,
-            lambda msg: services.track_running(msg.data, self._now_s()),
+            lambda msg: services.track_running_service(msg.data, self._now_s()),
             10,
         )
         node.create_subscription(
@@ -148,7 +148,7 @@ class Ros2WarapsOfficer:
     def _tick(self) -> None:
         now_s = self._now_s()
         self._officer.advance_tasks(now_s)
-        self._services.finish_calls(now_s)
+        self._services.reply_to_calls(now_s)
 
     def _service_caller(self, ros_name: str) -> ServiceCaller:
         """An async client on one service. The answer arrives in the future's callback, never by waiting."""
