@@ -34,7 +34,8 @@ class SuperSimple():
         self._node.get_logger().info(f"Received goal request: {goal_request}")
         # Here you would typically validate the goal request
         # Return (True, '') to accept the goal, or (False, why) to reject it.
-        # The reason reaches the client, so say why when you can.
+        # The reason reaches the client, so say why. A refusal without one
+        # (or a bare False) reaches it as 'missing reason'.
         return True, ''
     
     def _on_cancel_received(self) -> bool:

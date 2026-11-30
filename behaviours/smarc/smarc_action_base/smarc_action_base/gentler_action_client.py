@@ -31,8 +31,9 @@ class ClientReport:
     elapsed_s: float
     timed_out: bool
     cancel_refused: bool = False
-    # What the server said went wrong. None when it gave no reason: a plain ROS
-    # rejection, a server that only returns bools, or the goal is not over yet.
+    # What the server said went wrong. None when there is none to tell: a plain
+    # ROS rejection (a busy server), an older server that leaves it empty, or
+    # the goal is not over yet.
     failure_reason: str | None = None
 
     @property

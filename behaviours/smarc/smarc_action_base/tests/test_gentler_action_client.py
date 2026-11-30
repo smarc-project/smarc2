@@ -146,37 +146,6 @@ def test_failed_goal_is_error(ros_graph):
     assert client.poll().state is ActionClientState.ERROR
 
 
-def test_rejected_goal_is_rejected(ros_graph):
-    ScriptedServer(ros_graph('server'), accept_goals=False)
-    client = GentlerActionClient(ros_graph('client'), ACTION)
-    assert client.server_alive()
-    assert client.send('{}')
-    assert wait_for(lambda: finished(client))
-    assert client.poll().state is ActionClientState.REJECTED
-
-
-def test_failure_with_an_empty_reason_gives_none(ros_graph):
-    ScriptedServer(ros_graph('server'), ticks_to_finish=2, outcome=False, failure_reason='')
-    client = GentlerActionClient(ros_graph('client'), ACTION)
-    assert client.server_alive()
-    assert client.send('{}')
-    assert wait_for(lambda: finished(client))
-    report = client.poll()
-    assert report.state is ActionClientState.ERROR
-    assert report.failure_reason is None
-
-
-def test_refusal_with_an_empty_reason_is_a_plain_rejection(ros_graph):
-    ScriptedServer(ros_graph('server'), accept_goals=False, refusal_reason='')
-    client = GentlerActionClient(ros_graph('client'), ACTION)
-    assert client.server_alive()
-    assert client.send('{}')
-    assert wait_for(lambda: finished(client))
-    report = client.poll()
-    assert report.state is ActionClientState.REJECTED
-    assert report.failure_reason is None
-
-
 def test_refusal_with_a_reason_reaches_the_client(ros_graph):
     """ROS goal rejection carries no text, so the server accepts and aborts at once."""
     server = ScriptedServer(ros_graph('server'),
@@ -303,22 +272,85 @@ def test_a_loop_returning_none_keeps_looping(ros_graph):
     assert wait_for(lambda: finished(client))
 
 
-def test_a_callback_returning_a_bare_bool_fails_where_the_caller_sees_it(ros_graph):
-    """A server not moved to (bool, reason) refuses with the unpack error."""
-    GentlerActionServer(ros_graph('server'),
-                        ACTION,
-                        lambda goal: True,
-                        lambda: True,
-                        lambda: None,
-                        lambda: (True, ''),
-                        lambda: '')
+def test_refusal_with_an_empty_reason_says_missing_reason(ros_graph):
+    """A missing reason still shows on the wire, so this is no plain ROS rejection."""
+    ScriptedServer(ros_graph('server'), accept_goals=False, refusal_reason='')
     client = GentlerActionClient(ros_graph('client'), ACTION)
     assert client.server_alive()
     assert client.send('{}')
     assert wait_for(lambda: finished(client))
     report = client.poll()
     assert report.state is ActionClientState.ERROR
-    assert report.failure_reason.startswith('on_goal_received raised:')
+    assert report.failure_reason == GentlerActionServer.MISSING_REASON
+
+
+def test_failure_with_an_empty_reason_says_missing_reason(ros_graph):
+    ScriptedServer(ros_graph('server'), ticks_to_finish=2, outcome=False, failure_reason='')
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    report = client.poll()
+    assert report.state is ActionClientState.ERROR
+    assert report.failure_reason == GentlerActionServer.MISSING_REASON
+
+
+def bare_server(node: Node, accept: bool, loop_results: list[bool | None]) -> list[int]:
+    """A server whose callbacks return bare bools and None, the way unswept ones do.
+
+    The loop returns ``loop_results`` one by one, then repeats the last.
+    Returns a list holding the tick count, so a test can watch it.
+    """
+    ticks = [0]
+
+    def loop() -> bool | None:
+        ticks[0] += 1
+        return loop_results[min(ticks[0], len(loop_results)) - 1]
+
+    GentlerActionServer(node,
+                        ACTION,
+                        lambda goal: accept,
+                        lambda: True,
+                        lambda: None,
+                        loop,
+                        lambda: f'tick {ticks[0]}',
+                        loop_frequency=20.0)
+    return ticks
+
+
+def test_bare_true_accepts_bare_none_keeps_looping_and_bare_true_succeeds(ros_graph):
+    ticks = bare_server(ros_graph('server'), accept=True, loop_results=[None, None, None, True])
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    report = client.poll()
+    assert report.succeeded
+    assert report.failure_reason is None
+    assert ticks[0] == 4
+
+
+def test_bare_false_refusal_says_missing_reason(ros_graph):
+    ticks = bare_server(ros_graph('server'), accept=False, loop_results=[True])
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    report = client.poll()
+    assert report.state is ActionClientState.ERROR
+    assert report.failure_reason == GentlerActionServer.MISSING_REASON
+    assert ticks[0] == 0
+
+
+def test_bare_false_from_the_loop_says_missing_reason(ros_graph):
+    bare_server(ros_graph('server'), accept=True, loop_results=[None, False])
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    report = client.poll()
+    assert report.state is ActionClientState.ERROR
+    assert report.failure_reason == GentlerActionServer.MISSING_REASON
 
 
 def test_cancel_mid_run(ros_graph):
