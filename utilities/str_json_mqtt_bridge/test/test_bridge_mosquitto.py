@@ -10,10 +10,12 @@ import socket
 import subprocess
 import threading
 import time
+from typing import Callable, Iterator
 
 import paho.mqtt.client as mqtt
 import pytest
-import rclpy
+from rclpy.executors import SingleThreadedExecutor
+from rclpy.node import Node
 from rclpy.parameter import Parameter
 from smarc_msgs.msg import Topics
 from std_msgs.msg import Empty, String
@@ -41,13 +43,14 @@ def start_mosquitto(port: int) -> subprocess.Popen:
     while time.monotonic() < deadline:
         try:
             socket.create_connection(('127.0.0.1', port), timeout=0.2).close()
-            break
+            return proc
         except OSError:
             time.sleep(0.05)
-    return proc
+    stop_mosquitto(proc)
+    raise RuntimeError(f'mosquitto not accepting on {port} after 5 s')
 
 
-def stop_mosquitto(proc: subprocess.Popen):
+def stop_mosquitto(proc: subprocess.Popen) -> None:
     proc.terminate()
     proc.wait(timeout=5)
 
@@ -80,7 +83,9 @@ def wait_for(predicate, timeout_s=10.0):
 
 
 @contextlib.contextmanager
-def spinning_bridge(ros_graph, port: int, extra_params: list[Parameter]):
+def spinning_bridge(ros_graph: Callable[..., Node],
+                    port: int,
+                    extra_params: list[Parameter]) -> Iterator[tuple[WaraMQTTNode, SingleThreadedExecutor]]:
     """WaraMQTTNode on /sam0/waraps talking to the broker on ``port``, with its
     MQTT loop and a ROS executor running. Yields (bridge, executor); a test adds
     its own listener nodes to the executor."""
@@ -99,7 +104,7 @@ def spinning_bridge(ros_graph, port: int, extra_params: list[Parameter]):
                             parameter_overrides=overrides)
     bridge = WaraMQTTNode(bridge_node)
     bridge._mqtt_client.loop_start()
-    executor = rclpy.executors.SingleThreadedExecutor()
+    executor = SingleThreadedExecutor()
     executor.add_node(bridge_node)
     spinner = threading.Thread(target=executor.spin, daemon=True)
     spinner.start()
@@ -162,7 +167,7 @@ def test_heartbeat_only_while_the_broker_is_up(ros_graph):
     mosquitto = start_mosquitto(port)
     beats = []
     listener = ros_graph('listener', f'/{ROBOT}')
-    listener.create_subscription(Empty, Topics.WARA_PS_BRIDGE_HEARTBEAT_TOPIC, lambda msg: beats.append(msg), 10)
+    listener.create_subscription(Empty, Topics.WARA_PS_BRIDGE_HEARTBEAT_TOPIC, beats.append, 10)
     try:
         with spinning_bridge(ros_graph, port, []) as (bridge, executor):
             executor.add_node(listener)
