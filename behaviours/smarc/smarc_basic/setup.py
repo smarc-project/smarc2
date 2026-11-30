@@ -17,7 +17,7 @@ setup(
     maintainer_email='ozero@kth.se',
     description='Pile of basic actions',
     license='MIT',
-    tests_require=['pytest'],
+    extras_require={'test': ['pytest']},
     entry_points={
         'console_scripts': [
             'geofence_node = smarc_basic.geofence_node:main',
