@@ -34,6 +34,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/GeofenceStatusStamped.msg"
   "msg/GeofencePolygonsStamped.msg"
   "action/BaseAction.action"
+  "srv/BaseService.srv"
   DEPENDENCIES geometry_msgs geographic_msgs nav_msgs sensor_msgs std_msgs builtin_interfaces
 )
 

@@ -60,3 +60,6 @@ string WARA_PS_ABORT_TOPIC = 'waraps/abort'
 
 # Action Server Heartbeat
 string WARA_PS_ACTION_SERVER_HB_TOPIC = 'waraps/action_server_heartbeat'
+
+# Service Heartbeat
+string WARA_PS_SERVICE_HB_TOPIC = 'waraps/service_heartbeat'

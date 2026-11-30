@@ -293,6 +293,7 @@
 -  WARA_PS_TST_FEEDBACK_TOPIC :  'waraps/tst/feedback'
 -  WARA_PS_ABORT_TOPIC :  'waraps/abort'
 -  WARA_PS_ACTION_SERVER_HB_TOPIC :  'waraps/action_server_heartbeat'
+-  WARA_PS_SERVICE_HB_TOPIC :  'waraps/service_heartbeat'
 ## Topics in file: [messages/dji_msgs/msg/Topics.msg](messages/dji_msgs/msg/Topics.msg)
 
 -  MOVE_TO_SETPOINT_TOPIC :  'move_to_setpoint'

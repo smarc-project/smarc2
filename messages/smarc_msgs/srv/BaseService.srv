@@ -1,0 +1,6 @@
+# request message: the task envelope as JSON (task-uuid, name, agents, params)
+std_msgs/String request
+---
+# response message
+bool accepted
+string message

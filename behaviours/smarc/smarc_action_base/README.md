@@ -35,6 +35,23 @@ client.get_ready()                # forget this goal, allow the next send()
 
 `A_ActionClient` in `bt_action_client_action.py` wraps this client as a py_trees behaviour for the trees that still use one.
 
+## GentlerServiceServer
+
+A task that any node can start, and that keeps running if whoever started it goes away. An action server takes one client at a time; this is a plain ROS service of type `smarc_msgs/srv/BaseService` (request: JSON string, reply: `accepted` and a `message`).
+
+```python
+from smarc_action_base.gentler_service_server import GentlerServiceServer
+
+server = GentlerServiceServer(node, 'geofence', on_set_received, give_state)
+```
+
+- The service is `<service_name>/set` (`GentlerServiceServer.SET_SERVICE`), under the node's namespace. The request is a task envelope, `{"task-uuid": ..., "name": ..., "agents": [...], "params": {...}}`.
+- `on_set_received(params: dict) -> bool` gets the `params` and says whether it took them. What the params mean (enable, disable, anything else) is up to the service.
+- The reply's `message` is `give_state()` after the call. Bad JSON, a missing `task-uuid`, or params that are not an object are refused with the reason instead.
+- If `on_set_received` or `give_state` throws, the server refuses every later set until it is restarted, the same as `GentlerActionServer`.
+- Once a second it publishes `{"name": "/<ns>/<service_name>", "state": give_state(), "last-set-uuid": ...}` on `Topics.WARA_PS_SERVICE_HB_TOPIC`. `last-set-uuid` is the `task-uuid` of the last accepted set, or `null`.
+- The service and the heartbeat share one callback group, so your two callbacks never run at the same time.
+
 Tests live in `tests/` and run against a real server on a private `ROS_DOMAIN_ID`: `python3 -m pytest` from this directory, or `colcon test --packages-select smarc_action_base`.
 
 # Library that enforces ROS2 action-client interfaces be implemented using Python Abstract Base Class.
