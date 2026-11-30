@@ -14,53 +14,79 @@ from smarc_msgs.srv import BaseService
 class GentlerServiceServer:
     """A task without the one-client limit of an action server.
 
-    Any node can call `<service_name>/set` with a task envelope as JSON
-    (task-uuid, name, agents, params), and the service keeps running whatever
-    happens to the node that called it. What the params mean is the service's
-    business: `on_set_received` gets them and returns None when it took them,
-    or the reason it refused them, which goes back to the caller as the reply's
-    failure_reason (the officer forwards it as the WARA-PS fail-reason).
-    The service's state is only on the heartbeat.
+    Any node can call the service `<ns>/<service_name>` with a task envelope as
+    JSON (task-uuid, name, agents, params), and the service keeps running
+    whatever happens to the node that called it. What the params mean is the
+    service's business: `on_set_received` gets them and returns None when it
+    took them, or the reason it refused them, which goes back to the caller as
+    the reply's failure_reason (the officer forwards it as the WARA-PS fail-reason).
+
+    It heartbeats its name the same way an action server does, a second
+    heartbeat while the service says it is running, and feedback when asked.
     """
 
-    SET_SERVICE = 'set'
     HEARTBEAT_PERIOD_S = 1.0
-    FAILED_STATE = 'failed: a callback of this service threw, restart it'
+    FAILED_REASON = 'a callback of this service threw, restart it'
 
     def __init__(self,
                  node: Node,
                  service_name: str,
-                 on_set_received: Callable[[dict], str | None],
-                 give_state: Callable[[], str]) -> None:
+                 on_set_received: Callable[[dict], str | None]) -> None:
         self._node: Node = node
-        self._namespaced_name: str = combine_ns_and_action(node.get_namespace(), service_name)
+        # The same string an action server heartbeats, and the name a caller calls.
+        self._heartbeat_msg = String(data=combine_ns_and_action(node.get_namespace(), service_name))
         self._on_set_received: Callable[[dict], str | None] = on_set_received
-        self._give_state: Callable[[], str] = give_state
 
-        self._user_failure: bool = False  # set when a user-given callback threw; stays until restart
+        self._user_failure: bool = False  # set when on_set_received threw; stays until restart
         self._last_set_uuid: str | None = None
 
-        # One group for the service and the heartbeat, so on_set_received and
-        # give_state never run at the same time and the user needs no lock.
-        # Two clients calling at once are answered one after the other.
+        # One group for the service and the timers, so a set is never answered
+        # halfway through a heartbeat. Two clients calling at once are answered
+        # one after the other.
         callback_group = MutuallyExclusiveCallbackGroup()
         self._service = node.create_service(
             BaseService,
-            f'{service_name}/{self.SET_SERVICE}',
+            service_name,
             self._set_callback,
             callback_group=callback_group)
+
         self._hb_pub = node.create_publisher(String, SmarcTopics.WARA_PS_SERVICE_HB_TOPIC, 5)
         self._hb_timer = node.create_timer(
             self.HEARTBEAT_PERIOD_S,
-            self._publish_heartbeat,
+            lambda: self._hb_pub.publish(self._heartbeat_msg),
             callback_group=callback_group)
+
+        self._running_hb_pub = node.create_publisher(String, SmarcTopics.WARA_PS_SERVICE_RUNNING_HB_TOPIC, 5)
+        self._running_hb_timer = node.create_timer(
+            self.HEARTBEAT_PERIOD_S,
+            lambda: self._running_hb_pub.publish(self._heartbeat_msg),
+            callback_group=callback_group)
+        # A service is not running until it says so.
+        self._running_hb_timer.cancel()
+
+        self._feedback_pub = node.create_publisher(String, SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC, 5)
+
+    def set_running(self, running: bool) -> None:
+        """Start or stop the running heartbeat. The service decides what running means."""
+        if running:
+            self._running_hb_timer.reset()
+        else:
+            self._running_hb_timer.cancel()
+
+    def send_feedback(self, feedback: str) -> None:
+        """Publish feedback for the last accepted set."""
+        self._feedback_pub.publish(String(data=json.dumps({
+            'service': self._heartbeat_msg.data,
+            'task-uuid': self._last_set_uuid,
+            'feedback': feedback,
+        })))
 
     def _set_callback(self,
                       request: BaseService.Request,
                       response: BaseService.Response) -> BaseService.Response:
         response.accepted = False
         if self._user_failure:
-            response.failure_reason = f'Refused: {self.FAILED_STATE}'
+            response.failure_reason = f'Refused: {self.FAILED_REASON}'
             return response
 
         try:
@@ -68,7 +94,7 @@ class GentlerServiceServer:
         except json.JSONDecodeError as e:
             response.failure_reason = f'Refused: envelope is not JSON: {e}'
             return response
-        # The envelope follows the task spec, so the uuid is what the heartbeat
+        # The envelope follows the task spec, so the uuid is what feedback
         # reports back. A set without one could not be told apart from the last.
         if not isinstance(task, dict) or 'task-uuid' not in task:
             response.failure_reason = 'Refused: envelope has no task-uuid'
@@ -83,13 +109,15 @@ class GentlerServiceServer:
         except Exception as e:
             # Same as GentlerActionServer: a service whose own code threw is in
             # an unknown state, so it refuses everything until someone restarts it.
-            self._node.get_logger().error(f'Exception in on_set_received of {self._namespaced_name}:\n {e}')
+            # Feedback says so once; the heartbeat keeps going because the node is alive.
+            self._node.get_logger().error(f'Exception in on_set_received of {self._heartbeat_msg.data}:\n {e}')
             self._user_failure = True
+            self.send_feedback(self.FAILED_REASON)
             response.failure_reason = f'Refused: the service failed on this request: {e}'
             return response
         # A refusal answers with the service's own reason, which the officer
-        # forwards as the WARA-PS fail-reason.
-        # An empty reason would read as no failure, so it gets one.
+        # forwards as the WARA-PS fail-reason. An empty reason would read as
+        # no failure, so it gets one.
         if refusal is not None:
             response.failure_reason = refusal or 'Refused: no reason given'
             return response
@@ -97,22 +125,3 @@ class GentlerServiceServer:
         self._last_set_uuid = task['task-uuid']
         response.accepted = True
         return response
-
-    def _publish_heartbeat(self) -> None:
-        # After a callback threw, give_state is not trusted any more, and asking
-        # it every second would log the same error every second.
-        state = self.FAILED_STATE
-        if not self._user_failure:
-            try:
-                state = self._give_state()
-            except Exception as e:
-                self._node.get_logger().error(f'Exception in give_state of {self._namespaced_name}:\n {e}')
-                self._user_failure = True
-        self._hb_pub.publish(String(data=json.dumps({
-            'name': self._namespaced_name,
-            # The resolved name, so a caller calls exactly this and never joins
-            # the name and the set suffix itself.
-            'set-service': self._service.service_name,
-            'state': state,
-            'last-set-uuid': self._last_set_uuid,
-        })))

@@ -42,15 +42,19 @@ A task that any node can start, and that keeps running if whoever started it goe
 ```python
 from smarc_action_base.gentler_service_server import GentlerServiceServer
 
-server = GentlerServiceServer(node, 'geofence', on_set_received, give_state)
+server = GentlerServiceServer(node, 'geofence', on_set_received)
+server.set_running(True)              # while the geofence is up
+server.send_feedback('inside the fence')
 ```
 
-- The service is `<service_name>/set` under the node's namespace. The envelope is `{"task-uuid": ..., "name": ..., "agents": [...], "params": {...}}`.
+- The service is `<ns>/<service_name>`. The envelope is `{"task-uuid": ..., "name": ..., "agents": [...], "params": {...}}`.
 - `on_set_received(params: dict) -> str | None` gets the `params` and returns `None` when it took them, or the reason it refused them. What the params mean (enable, disable, anything else) is up to the service.
-- A refusal's reason comes back in `failure_reason`, so the caller can pass it on (the officer sends it as the WARA-PS `fail-reason`). Bad JSON, a missing `task-uuid`, params that are not an object, and a server that failed earlier are refused the same way, with the server's own reason.
-- The reply never carries the state. The state is on the heartbeat: once a second it publishes `{"name": "/<ns>/<service_name>", "set-service": "/<ns>/<service_name>/set", "state": give_state(), "last-set-uuid": ...}` on `Topics.WARA_PS_SERVICE_HB_TOPIC`. `set-service` is the resolved name to call as it is. `last-set-uuid` is the `task-uuid` of the last accepted set, or `null`.
-- If `on_set_received` or `give_state` throws, the server refuses every later set until it is restarted, the same as `GentlerActionServer`, and the heartbeat stops asking `give_state` and reports `GentlerServiceServer.FAILED_STATE`.
-- The service and the heartbeat share one callback group, so your two callbacks never run at the same time.
+- A refusal's reason comes back in `failure_reason`, so the caller can pass it on (the officer sends it as the WARA-PS `fail-reason`). An empty reason becomes `Refused: no reason given`. Bad JSON, a missing `task-uuid` and params that are not an object are refused the same way, with the server's own reason.
+- Once a second it publishes the namespaced service name (`/<ns>/<service_name>`) as a String on `Topics.WARA_PS_SERVICE_HB_TOPIC`, the same way an action server heartbeats. That string is the name to call.
+- `set_running(True)` starts a second heartbeat with the same string on `Topics.WARA_PS_SERVICE_RUNNING_HB_TOPIC`, and `set_running(False)` stops it. The service decides what running means; it starts out not running.
+- `send_feedback(text)` publishes `{"service": "/<ns>/<service_name>", "task-uuid": <uuid of the last accepted set>, "feedback": text}` on `Topics.WARA_PS_SERVICE_FEEDBACK_TOPIC`.
+- If `on_set_received` throws, the server refuses every later set with `Refused: <GentlerServiceServer.FAILED_REASON>` until it is restarted, the same as `GentlerActionServer`, and sends `FAILED_REASON` once as feedback. The heartbeat keeps going.
+- The service and the heartbeats share one callback group, so a set is never answered in the middle of a heartbeat.
 
 Tests live in `tests/` and run against a real server on a private `ROS_DOMAIN_ID`: `python3 -m pytest` from this directory, or `colcon test --packages-select smarc_action_base`.
 
