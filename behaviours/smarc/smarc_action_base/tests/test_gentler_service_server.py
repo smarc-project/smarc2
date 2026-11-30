@@ -3,13 +3,11 @@
 import json
 import time
 
-from collections.abc import Callable
-
 from rclpy.node import Node
 from std_msgs.msg import String
 
 from smarc_action_base.gentler_service_server import GentlerServiceServer
-from smarc_action_base.testing import MakeNode
+from smarc_action_base.testing import MakeNode, wait_for
 from smarc_msgs.msg import Topics as SmarcTopics
 from smarc_msgs.srv import BaseService
 
@@ -41,18 +39,6 @@ class ScriptedService:
             raise RuntimeError('boom')
         self.sets.append(params)
         return self.refusal
-
-
-def wait_for(predicate: Callable[[], object],
-             timeout_s: float = 5.0,
-             period_s: float = 0.02) -> object:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        result = predicate()
-        if result:
-            return result
-        time.sleep(period_s)
-    return predicate()
 
 
 def envelope(uuid: str, **params: object) -> str:

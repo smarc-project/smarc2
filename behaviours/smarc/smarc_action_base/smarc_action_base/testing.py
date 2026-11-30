@@ -6,6 +6,7 @@ thread polls. Installed with the package because test directories are not."""
 import os
 import random
 import threading
+import time
 
 from collections.abc import Callable, Iterator
 
@@ -17,6 +18,20 @@ from rclpy.node import Node
 
 # What ros_graph yields: makes a node on the test's private domain, spun by the test's executor.
 MakeNode = Callable[..., Node]
+
+
+def wait_for(predicate: Callable[[], object],
+             timeout_s: float = 5.0,
+             period_s: float = 0.02) -> object:
+    """Poll predicate until it is truthy or timeout_s passes, and return its last value.
+    Wall clock on purpose: this is the test not hanging, not the robot's time."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(period_s)
+    return predicate()
 
 
 @pytest.fixture

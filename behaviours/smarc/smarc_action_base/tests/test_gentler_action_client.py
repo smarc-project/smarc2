@@ -9,6 +9,7 @@ import pytest
 from smarc_action_base.gentler_action_client import GentlerActionClient
 from smarc_action_base.gentler_action_server import GentlerActionServer
 from smarc_action_base.smarc_action_base import ActionClientState
+from smarc_action_base.testing import wait_for
 
 ACTION = 'wait'
 
@@ -57,16 +58,6 @@ class ScriptedServer:
 
     def feedback(self):
         return f'tick {self.ticks}'
-
-
-def wait_for(predicate, timeout_s=5.0, period_s=0.02):
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        result = predicate()
-        if result:
-            return result
-        time.sleep(period_s)
-    return predicate()
 
 
 def finished(client):
