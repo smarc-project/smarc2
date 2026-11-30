@@ -154,7 +154,7 @@ The officer calls the service with the `task` object as the envelope, the comman
 | `WARA_PS_SRV_RESPONSE_TOPIC` | one per command |
 | `WARA_PS_SRV_FEEDBACK_TOPIC` | each service feedback, as `{agent-uuid, task-uuid, name, feedback}` |
 | `WARA_PS_SRV_EXECUTION_INFO_TOPIC` | every pulse. `{name, rate, type: ServiceExecutionInfo, stamp, services-available, services-executing}`, each row `{name, last_seen, ros_name}` |
-| `WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC` | every pulse. The `services-executing` rows: services whose running heartbeat is fresh. |
+| `WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC` | every pulse. A JSON list of the names in `services-executing`, e.g. `["fence-keeper"]`: services whose running heartbeat is fresh. |
 
 ## waraps_agents_to_ros
 
