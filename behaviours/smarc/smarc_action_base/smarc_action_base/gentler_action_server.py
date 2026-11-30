@@ -29,6 +29,7 @@ class GentlerActionServer(SMARCActionServer):
     USER_FAILURE_REASON = 'A callback of this action server failed earlier. Fix it and restart the server.'
     SHUTDOWN_REASON = 'The action server is shutting down.'
     CANCELLED_REASON = 'Cancelled on request.'
+    NOT_A_JSON_OBJECT_REASON = 'Goal data must be a JSON object.'
 
     def __init__(self,
                  node: Node,
@@ -75,11 +76,11 @@ class GentlerActionServer(SMARCActionServer):
         try:
             goal = json.loads(goal_request.goal.data)
         except json.JSONDecodeError as e:
-            self._node.get_logger().warning(f"Rejecting goal request, its data is not valid JSON:\n {e}")
-            return GoalResponse.REJECT
+            self._node.get_logger().warning(f"Refusing goal request with a reason, its data is not valid JSON:\n {e}")
+            return self._refuse_with_reason(goal_request, f"Goal data is not valid JSON: {e}")
         if not isinstance(goal, dict):
-            self._node.get_logger().warning(f"Rejecting goal request, its data is not a JSON object: {goal_request.goal.data}")
-            return GoalResponse.REJECT
+            self._node.get_logger().warning(f"Refusing goal request with a reason, its data is not a JSON object: {goal_request.goal.data}")
+            return self._refuse_with_reason(goal_request, self.NOT_A_JSON_OBJECT_REASON)
 
         try:
             user_result = self._on_goal_received(goal)

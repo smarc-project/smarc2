@@ -106,11 +106,18 @@ def test_malformed_goal_is_refused_and_the_next_goal_runs(ros_graph):
     server = ScriptedServer(ros_graph('server'), ticks_to_finish=2, outcome=True)
     client = GentlerActionClient(ros_graph('client'), ACTION)
     assert client.server_alive()
-    for bad_goal in ['{not json', '42']:
+    expected_reasons = {
+        '{not json': 'Goal data is not valid JSON: ',
+        '42': GentlerActionServer.NOT_A_JSON_OBJECT_REASON,
+    }
+    for bad_goal, expected_reason in expected_reasons.items():
         client.get_ready()
         assert client.send(bad_goal)
         assert wait_for(lambda: finished(client))
-        assert client.poll().state is ActionClientState.REJECTED
+        report = client.poll()
+        # Refused with a reason, so accepted and aborted at once: ERROR, not REJECTED.
+        assert report.state is ActionClientState.ERROR
+        assert report.failure_reason.startswith(expected_reason)
 
     client.get_ready()
     assert client.send(json.dumps({'n': 1}))

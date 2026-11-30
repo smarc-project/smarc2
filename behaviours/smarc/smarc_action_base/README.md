@@ -9,7 +9,7 @@ Both sides of `smarc_msgs/action/BaseAction` (goal: JSON string, feedback: strin
 
 `GentlerActionServer` takes your callbacks (`on_goal_received`, `on_cancel_received`, `prepare_loop`, `loop_inner`, `give_feedback`) and runs the goal loop for you. See `behaviours/evolo/evolo_deploy_at` for a server.
 
-To say why a goal failed, return a string instead of `False`. From `on_goal_received` that refuses the goal with that reason, and from `loop_inner` it fails the goal with that reason. ROS can't put text on a goal rejection, so a refusal with a reason is accepted and aborted right away, and the client sees `ERROR` with the reason instead of `REJECTED`. Plain `True`/`False`/`None` work as before. Cancels, crashed callbacks and shutdown fill the reason on their own.
+To say why a goal failed, return a string instead of `False`. From `on_goal_received` that refuses the goal with that reason, and from `loop_inner` it fails the goal with that reason. ROS can't put text on a goal rejection, so a refusal with a reason is accepted and aborted right away, and the client sees `ERROR` with the reason instead of `REJECTED`. Plain `True`/`False`/`None` work as before. Goal data that is not a JSON object, cancels, crashed callbacks and shutdown fill the reason on their own.
 
 `GentlerActionClient` is the client you poll from your own loop:
 
