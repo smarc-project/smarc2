@@ -834,3 +834,14 @@ def test_a_finished_task_ends_with_finished_not_the_servers_last_progress_line()
     officer.advance_tasks(1.2)
     assert published.exec_feedback[0].status == 'finished'
     assert published.exec_feedback[0].feedback == 'finished'
+
+
+def test_a_server_that_gave_no_reason_is_forwarded_as_it_said() -> None:
+    officer, client, published = officer_with()
+    start(officer, published)
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.ERROR
+    client.failure_reason = 'missing reason'          # GentlerActionServer.MISSING_REASON
+    published.clear()
+    officer.advance_tasks(1.2)
+    assert assert_failed(published.exec_response[0], 'c', 't1') == 'missing reason'

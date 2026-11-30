@@ -179,3 +179,48 @@ def test_a_tasks_timeout_param_reaches_the_server_and_the_task_runs_past_it(ros_
     assert (wait_for(ended, timeout_s=8.0) or {}).get('status') == 'finished'
     assert goals == [{'timeout': 0.5}]
     assert ticks >= 30
+
+
+def test_a_failed_action_reaches_the_response_with_the_servers_reason(ros_graph):
+    server = ros_graph('wait_server', ROOT)
+    GentlerActionServer(server,
+                        'wait',
+                        lambda goal: (True, ''),
+                        lambda: True,
+                        lambda: None,
+                        lambda: (False, 'waypoint is on land'),
+                        lambda: 'working',
+                        20.0)
+    _officer(ros_graph)
+
+    captain = ros_graph('captain', ROOT)
+    health = captain.create_publisher(Int8, Topics.VEHICLE_HEALTH_TOPIC, 10)
+    heartbeats = captain.create_publisher(String, Topics.WARA_PS_ACTION_SERVER_HB_TOPIC, 10)
+    command = captain.create_publisher(String, Topics.WARA_PS_EXEC_COMMAND_TOPIC, 10)
+    heard = Heard(ros_graph('listener', ROOT), [
+        Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC,
+        Topics.WARA_PS_EXEC_RESPONSE_TOPIC,
+    ])
+
+    def advertise() -> bool:
+        health.publish(Int8(data=Topics.VEHICLE_HEALTH_READY))
+        heartbeats.publish(String(data='/sam0/wait'))
+        info = heard.last.get(Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC) or {}
+        return any(task['name'] == 'wait' for task in info.get('tasks-available', []))
+
+    wait_for(advertise)
+    health.publish(Int8(data=Topics.VEHICLE_HEALTH_READY))
+    command.publish(String(data=json.dumps({
+        'command': 'start-task', 'com-uuid': 'c', 'task-uuid': 't',
+        'task': {'name': 'wait', 'params': {}},
+    })))
+
+    def failed() -> dict | None:
+        health.publish(Int8(data=Topics.VEHICLE_HEALTH_READY))
+        response = heard.last.get(Topics.WARA_PS_EXEC_RESPONSE_TOPIC) or {}
+        return response if response.get('response') == 'failed' else None
+
+    response = wait_for(failed, timeout_s=8.0)
+    assert response['fail-reason'] == 'waypoint is on land'
+    assert response['response-to'] == 'c'
+    assert response['task-uuid'] == 't'
