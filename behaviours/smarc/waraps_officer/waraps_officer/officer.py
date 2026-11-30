@@ -28,7 +28,7 @@ from waraps_officer.commands import (
     parse_tst,
 )
 from waraps_officer.health import health_is_ready, health_label, officer_health
-from waraps_officer.mission_run import MissionRun, NextSteps, next_after_leaf, start_run
+from waraps_officer.mission_run import MissionRun, NextSteps, Phase, next_after_leaf, start_run
 from waraps_officer.replies import (
     ExecReply,
     ExecutingRow,
@@ -95,6 +95,7 @@ class WarapsOfficer:
         self._mission: Mission | None = None
         self._run: MissionRun | None = None
         self._mission_started_s: float | None = None
+        self._mission_fail_reason: str | None = None
         self._health_value: int | None = None
         self._health_stamp_s: float | None = None
 
@@ -250,8 +251,7 @@ class WarapsOfficer:
             response=TaskResponse.RUNNING,
         ))
         if first_steps.done:
-            self._mission = None
-            self._run = None
+            self._end_mission(TaskResponse.FINISHED, '')
             return
         for leaf in first_steps.start:
             self._start_leaf(leaf, now_s)
@@ -285,8 +285,8 @@ class WarapsOfficer:
             task.status = _status_after_continue(task)
         elif signal.signal in _STOP_STATUS:
             task.cancel_refused = False
-            self._mission = None
-            self._run = None
+            # Stopping one leaf stops its whole mission: the rest of the TST assumed that leaf ran.
+            self._end_mission(_response_after_stop(signal.signal), f'{signal.signal} on {task.name}')
             self._mark_stopping(task, _STOP_STATUS[signal.signal], reason=None)
         self._publish_exec_response(ExecReply(self.agent_uuid, signal.com_uuid, 'ok'))
 
@@ -331,8 +331,8 @@ class WarapsOfficer:
             self._mark_stopping(task, status, text)
             if text is not None:
                 self._send_feedback(task, f'cancelling: {text}')
-        self._mission = None
-        self._run = None
+        mission_response = TaskResponse.FINISHED if status == WaraPSTaskStates.ENOUGH else TaskResponse.FAILED
+        self._end_mission(mission_response, text or 'aborted')
 
     # ---- one executing task -------------------------------------------------
 
@@ -412,6 +412,7 @@ class WarapsOfficer:
             self._send_response(task, TaskResponse.FINISHED, '')
         else:
             self._send_response(task, TaskResponse.FAILED, text)
+            self._note_mission_failure(task.uuid, task.name, text)
         self._remove_from_executing(task)
         self._continue_mission_after(task, now_s)
 
@@ -425,8 +426,32 @@ class WarapsOfficer:
         for leaf in step.start:
             self._start_leaf(leaf, now_s)
         if step.done:
-            self._mission = None
-            self._run = None
+            succeeded = self._run.root.phase is Phase.DONE
+            response = TaskResponse.FINISHED if succeeded else TaskResponse.FAILED
+            self._end_mission(response, self._mission_fail_reason or 'mission failed')
+
+    def _note_mission_failure(self, task_uuid: str, task_name: str, reason: str) -> None:
+        """The first leaf that fails is why its mission failed, if the mission fails."""
+        if self._run is None or task_uuid not in self._run.by_uuid or self._mission_fail_reason is not None:
+            return
+        self._mission_fail_reason = f'{task_name}: {reason}'
+
+    def _end_mission(self, response: TaskResponse, fail_reason: str) -> None:
+        """The TST's final response on its tst-uuid. A finished mission carries no fail-reason."""
+        mission = self._mission
+        self._mission = None
+        self._run = None
+        self._mission_fail_reason = None
+        if mission is None:
+            return
+        reason = fail_reason if response is TaskResponse.FAILED else ''
+        self._publish_tst_response(TaskReply(
+            agent_uuid=self.agent_uuid,
+            com_uuid=mission.com_uuid,
+            task_uuid=mission.tst_uuid,
+            response=response,
+            fail_reason=reason,
+        ))
 
     def _cancel_siblings(self, uuids: list[str]) -> None:
         """Ask those tasks to cancel, and wait. Same path as any other cancel."""
@@ -446,25 +471,25 @@ class WarapsOfficer:
         _cancel(task)
 
     def _start_leaf(self, leaf: Leaf, now_s: float) -> None:
+        """Only called while a mission runs: _end_mission clears the run that hands out leaves."""
         mission = self._mission
-        server = self._server_for(leaf.name) if mission is not None else None
+        server = self._server_for(leaf.name)
         busy = None if server is None else self._task_on_server(server.ros_name)
         if server is None or busy is not None:
             reason = 'task not available' if busy is None else f'task already executing on {busy.name}'
-            tst = None if mission is None else mission.tst_uuid
-            com_uuid = '' if mission is None else mission.com_uuid
             self._publish_tst_feedback(Feedback(
                 agent_uuid=self.agent_uuid,
                 task_uuid=leaf.task_uuid,
                 feedback=reason,
                 status=WaraPSTaskStates.ERROR,
-                tst_uuid=tst,
+                tst_uuid=mission.tst_uuid,
             ))
-            self._publish_tst_response(self._failed_reply(com_uuid, leaf.task_uuid, reason))
+            self._publish_tst_response(self._failed_reply(mission.com_uuid, leaf.task_uuid, reason))
+            self._note_mission_failure(leaf.task_uuid, leaf.name, reason)
             if self._run is not None and leaf.task_uuid in self._run.by_uuid:
                 self._apply_mission_step(next_after_leaf(self._run, leaf.task_uuid, WaraPSTaskStates.ERROR), now_s)
             return
-        self.executing.append(ExecutingTask(
+        task = ExecutingTask(
             uuid=leaf.task_uuid,
             name=leaf.name,
             ros_name=server.ros_name,
@@ -474,7 +499,10 @@ class WarapsOfficer:
             client=self.clients[server.ros_name],
             com_uuid=mission.com_uuid,
             tst_uuid=mission.tst_uuid,
-        ))
+        )
+        self.executing.append(task)
+        # Each leaf answers running when it starts, so its finished or failed answers a task the commander saw start.
+        self._send_response(task, TaskResponse.RUNNING, '')
 
     def _remove_from_executing(self, task: ExecutingTask) -> None:
         if task in self.executing:
@@ -551,6 +579,11 @@ def _status_after_continue(task: ExecutingTask) -> WaraPSTaskStates:
     if task.client.state is SMARCActionClient.States.RUNNING:
         return WaraPSTaskStates.RUNNING
     return WaraPSTaskStates.RESUMED
+
+
+def _response_after_stop(signal: str) -> TaskResponse:
+    """WARA-PS: $enough ends a task finished, $abort ends it failed."""
+    return TaskResponse.FINISHED if signal == WaraPSCommandSignals.ENOUGH else TaskResponse.FAILED
 
 
 def _failure_reason(report: ClientReport) -> str:

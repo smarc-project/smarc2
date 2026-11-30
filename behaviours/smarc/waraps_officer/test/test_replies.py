@@ -25,7 +25,7 @@ def test_replies_and_feedback_documents():
 def test_task_replies_are_the_wara_ps_task_response():
     running = json.loads(dumps(TaskReply('a', 'c', 't', TaskResponse.RUNNING)))
     assert running == {'agent-uuid': 'a', 'com-uuid': 'c', 'task-uuid': 't', 'response': 'running'}
-    finished = json.loads(dumps(TaskReply('a', 'c', 't', TaskResponse.FINISHED, 'ignored')))
+    finished = json.loads(dumps(TaskReply('a', 'c', 't', TaskResponse.FINISHED)))
     assert finished == {'agent-uuid': 'a', 'com-uuid': 'c', 'task-uuid': 't', 'response': 'finished'}
     failed = json.loads(dumps(TaskReply('a', 'c', 't', TaskResponse.FAILED, 'busy')))
     assert failed == {'agent-uuid': 'a', 'com-uuid': 'c', 'task-uuid': 't', 'response': 'failed',

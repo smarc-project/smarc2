@@ -617,7 +617,7 @@ def test_each_start_tst_refusal_is_failed_with_the_tst_uuid() -> None:
         published.clear()
         officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
             'name': 'seq', 'tst-uuid': 'm', 'children': children}}), now)
-        return published.tst_response[-1]
+        return published.tst_response[0]
 
     leaf = {'name': NAME, 'task-uuid': 'a', 'params': {}}
     assert assert_failed(mission([{'name': 'seq', 'children': []}]), 'c', 'm') == 'empty seq or conc in mission'
@@ -689,20 +689,57 @@ def test_a_mission_timeout_ends_the_leaf_failed_on_the_tst_topic() -> None:
         ]}}), 1.0)
     officer.update_vehicle_health(Topics.VEHICLE_HEALTH_READY, 6.1)
     officer.advance_tasks(6.1)
+    assert assert_failed(published.tst_response[-1], 'c', 'm') == 'mission timeout exceeded'
     client.state = ActionClientState.CANCELLED
     published.clear()
     officer.advance_tasks(6.2)
     assert published.exec_response == []
     assert assert_failed(published.tst_response[0], 'c', 'a') == 'cancelled: mission timeout exceeded'
+    assert len(published.tst_response) == 1
 
 
 def test_a_tst_leaf_that_finishes_responds_finished_on_the_tst_topic() -> None:
     officer, client, published = officer_with()
+    published.clear()
     officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
         'name': 'seq', 'tst-uuid': 'm', 'children': [{'name': NAME, 'task-uuid': 'a', 'params': {}}]}}), 1.0)
+    assert [document(reply) for reply in published.tst_response] == [
+        {'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'm', 'response': 'running'},
+        {'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'a', 'response': 'running'},
+    ]
     officer.advance_tasks(1.1)
     client.state = ActionClientState.DONE
     published.clear()
     officer.advance_tasks(1.2)
+    assert [document(reply) for reply in published.tst_response] == [
+        {'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'a', 'response': 'finished'},
+        {'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'm', 'response': 'finished'},
+    ]
+
+
+def test_a_failed_leaf_fails_its_mission_with_the_leafs_reason() -> None:
+    officer, client, published = officer_with()
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'children': [
+            {'name': NAME, 'task-uuid': 'a', 'params': {}},
+            {'name': NAME, 'task-uuid': 'b', 'params': {}},
+        ]}}), 1.0)
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.ERROR
+    client.failure_reason = 'waypoint is on land'
+    published.clear()
+    officer.advance_tasks(1.2)
+    assert officer.executing == []
+    assert assert_failed(published.tst_response[0], 'c', 'a') == 'waypoint is on land'
+    assert assert_failed(published.tst_response[1], 'c', 'm') == 'move-to: waypoint is on land'
+    assert len(published.tst_response) == 2
+
+
+def test_enough_on_a_leaf_ends_its_mission_finished() -> None:
+    officer, _, published = officer_with()
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'children': [{'name': NAME, 'task-uuid': 'a', 'params': {}}]}}), 1.0)
+    published.clear()
+    officer.handle_exec_command(json.dumps({'command': 'signal-task', 'com-uuid': 's', 'task-uuid': 'a', 'signal': '$enough'}), 1.1)
     assert document(published.tst_response[0]) == {
-        'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'a', 'response': 'finished'}
+        'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'm', 'response': 'finished'}
