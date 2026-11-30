@@ -22,6 +22,8 @@ on:
     - '**/*.action'
     - '**/*.idl'
     - '.github/workflows/smarc2-humble.yaml'
+    - 'utilities/str_json_mqtt_bridge/**'
+    - 'utilities/expect_topics/**'
   pull_request:
     branches: [humble, smarc_gh_workflow_testing]
     paths:
@@ -41,6 +43,8 @@ on:
     - '**/*.action'
     - '**/*.idl'
     - '.github/workflows/smarc2-humble.yaml'
+    - 'utilities/str_json_mqtt_bridge/**'
+    - 'utilities/expect_topics/**'
 
 jobs:
   build-and-test:
@@ -117,4 +121,14 @@ jobs:
         run: |
           source /opt/ros/humble/setup.bash
           colcon build --symlink-install
-          
+
+
+      - name: str_json_mqtt_bridge lives
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          # The launch's own broker address, localhost:1889, and the stock config as shipped.
+          mosquitto -d -p 1889
+          ros2 launch str_json_mqtt_bridge waraps_bridge.launch > bridge.log 2>&1 &
+          ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=waraps_bridge.yaml -r __ns:=/sam0 || { cat bridge.log; exit 1; }
