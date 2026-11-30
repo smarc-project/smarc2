@@ -34,7 +34,8 @@ class GentlerServiceServer:
                  on_set_received: Callable[[dict], str | None]) -> None:
         self._node: Node = node
         # The same string an action server heartbeats, and the name a caller calls.
-        self._heartbeat_msg = String(data=combine_ns_and_action(node.get_namespace(), service_name))
+        self._service_name: str = combine_ns_and_action(node.get_namespace(), service_name)
+        self._heartbeat_msg = String(data=self._service_name)
         self._on_set_received: Callable[[dict], str | None] = on_set_received
 
         self._user_failure: bool = False  # set when on_set_received threw; stays until restart
@@ -76,7 +77,7 @@ class GentlerServiceServer:
     def send_feedback(self, feedback: str) -> None:
         """Publish feedback for the last accepted set."""
         self._feedback_pub.publish(String(data=json.dumps({
-            'service': self._heartbeat_msg.data,
+            'service': self._service_name,
             'task-uuid': self._last_set_uuid,
             'feedback': feedback,
         })))
@@ -110,9 +111,11 @@ class GentlerServiceServer:
             # Same as GentlerActionServer: a service whose own code threw is in
             # an unknown state, so it refuses everything until someone restarts it.
             # Feedback says so once; the heartbeat keeps going because the node is alive.
-            self._node.get_logger().error(f'Exception in on_set_received of {self._heartbeat_msg.data}:\n {e}')
+            self._node.get_logger().error(f'Exception in on_set_received of {self._service_name}:\n {e}')
             self._user_failure = True
             self.send_feedback(self.FAILED_REASON)
+            # The running heartbeat is left alone: the service may still be doing its
+            # thing (a geofence still enforcing), and FAILED_REASON already went out.
             response.failure_reason = f'Refused: the service failed on this request: {e}'
             return response
         # A refusal answers with the service's own reason, which the officer

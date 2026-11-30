@@ -123,7 +123,8 @@ def test_a_callback_exception_latches_and_says_so_once(ros_graph: MakeNode) -> N
     client = ros_graph('client')
     feedback = listen(client, SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC)
     heartbeats = listen(client, SmarcTopics.WARA_PS_SERVICE_HB_TOPIC)
-    time.sleep(0.3)  # let the subscriptions match before the one feedback goes out
+    # The one feedback goes out once; a subscriber that has not matched yet would miss it.
+    assert wait_for(lambda: client.count_publishers(SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC) > 0)
     reply = call(client, envelope('u1'))
     assert reply.accepted is False
     assert 'boom' in reply.failure_reason
@@ -164,7 +165,10 @@ def test_heartbeat_is_once_a_second(ros_graph: MakeNode) -> None:
 
 def test_running_heartbeat_only_between_set_running_true_and_false(ros_graph: MakeNode) -> None:
     service = ScriptedService(ros_graph('server', namespace='/sam0'))
-    running = listen(ros_graph('listener', namespace='/sam0'), SmarcTopics.WARA_PS_SERVICE_RUNNING_HB_TOPIC)
+    listener = ros_graph('listener', namespace='/sam0')
+    running = listen(listener, SmarcTopics.WARA_PS_SERVICE_RUNNING_HB_TOPIC)
+    # Matched first, so hearing nothing means nothing was sent.
+    assert wait_for(lambda: listener.count_publishers(SmarcTopics.WARA_PS_SERVICE_RUNNING_HB_TOPIC) > 0)
     time.sleep(GentlerServiceServer.HEARTBEAT_PERIOD_S * 2.5)
     assert running == []
 
@@ -173,17 +177,17 @@ def test_running_heartbeat_only_between_set_running_true_and_false(ros_graph: Ma
     assert all(data == '/sam0/fence' for _, data in running)
 
     service.server.set_running(False)
-    time.sleep(0.2)  # one beat may already be on the wire
     count = len(running)
     time.sleep(GentlerServiceServer.HEARTBEAT_PERIOD_S * 2.5)
-    assert len(running) == count
+    # A beat already being published when the timer stopped may still land; no more after it.
+    assert len(running) <= count + 1
 
 
 def test_feedback_carries_the_last_accepted_sets_uuid(ros_graph: MakeNode) -> None:
     service = ScriptedService(ros_graph('server', namespace='/sam0'))
     client = ros_graph('client', namespace='/sam0')
     feedback = listen(client, SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC)
-    time.sleep(0.3)  # let the subscription match before publishing
+    assert wait_for(lambda: client.count_publishers(SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC) > 0)
     assert call(client, envelope('u1')).accepted
     service.refusal = 'no'
     assert call(client, envelope('u2')).accepted is False
