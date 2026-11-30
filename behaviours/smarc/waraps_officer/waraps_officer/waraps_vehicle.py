@@ -112,7 +112,7 @@ class Ros2WarapsVehicle:
         # An unknown value still replaces the last one, so an old 'ready' is not kept on show.
         if health_json(health) is None:
             self._node.get_logger().warning(f'vehicle health {health} is not a VEHICLE_HEALTH_* value; not publishing it', once=True)
-        self._health = Reading(health, self._node.get_clock().now().nanoseconds * 1e-9)
+        self._health = Reading(health, self._now_s())
 
     # ---- outputs ------------------------------------------------------------
 
