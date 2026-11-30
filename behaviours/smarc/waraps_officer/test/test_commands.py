@@ -39,12 +39,12 @@ def test_exec_rejections():
     assert parse_exec_command({'command': 'signal-unit', 'com-uuid': 'c', 'signal': '$cancel_abort'}).reason == 'invalid signal'
 
 
-def test_start_task_resolves_custom_task_and_timeout():
+def test_start_task_resolves_custom_task_and_keeps_its_params():
     started = parse_exec_command({
         'command': 'start-task', 'com-uuid': 'c', 'task-uuid': 't',
         'task': {'name': 'custom-task', 'description': 'look', 'params': {'action-name': 'move-to', 'timeout': 12}},
     })
-    assert started == StartTask('c', 't', 'move-to', {'action-name': 'move-to', 'timeout': 12}, 'look', 12.0)
+    assert started == StartTask('c', 't', 'move-to', {'action-name': 'move-to', 'timeout': 12}, 'look')
 
 
 def test_tst_flat_seq_merges_common_params_and_rejects_the_rest():
@@ -65,7 +65,6 @@ def test_tst_flat_seq_merges_common_params_and_rejects_the_rest():
     assert mission.root.children[0].name == 'move-to'
     assert mission.root.children[0].params['rpm'] == 100   # the leaf wins over common-params
     assert mission.root.children[1].params == {'rpm': 300}
-    assert mission.root.children[1].timeout_s is None
 
     assert parse_tst({'command': 'start-tst', 'com-uuid': 'c'}).reason == 'task not found'
     assert parse_tst({'command': 'start-tst', 'com-uuid': 'c', 'tst': {'name': 'seq', 'children': [{}]}}).reason == 'Rejected: malformed task in mission'
@@ -85,9 +84,9 @@ def test_a_bad_leaf_deep_in_a_mission_rejects_it_with_the_commands_com_uuid():
 
 
 def test_leaves_walks_the_tree_in_order():
-    a = Leaf('a', 'wait', {}, '', None)
-    b = Leaf('b', 'wait', {}, '', None)
-    c = Leaf('c', 'wait', {}, '', None)
+    a = Leaf('a', 'wait', {}, '')
+    b = Leaf('b', 'wait', {}, '')
+    c = Leaf('c', 'wait', {}, '')
     tree = Seq((a, Conc((b, c), stop_on_first=False)))
     assert list(leaves(tree)) == [a, b, c]
 

@@ -15,7 +15,7 @@ from waraps_officer.tasks import AvailableTask
 
 
 def test_replies_and_feedback_documents():
-    task = StartTask('c', 't', 'wait', {}, '', None)
+    task = StartTask('c', 't', 'wait', {}, '')
     assert start_response('agent', 'c', task).status == 'started'
     assert json.loads(dumps(ExecReply('a', 'c', 'ok')))['response-to'] == 'c'
     with_tst = json.loads(dumps(Feedback('agent', 't', 'hi', 'running', 'm')))
