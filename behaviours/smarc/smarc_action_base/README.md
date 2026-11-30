@@ -50,12 +50,12 @@ server.send_feedback('inside the fence')
 ```
 
 - The service is `<ns>/<service_name>`. The envelope is `{"task-uuid": ..., "name": ..., "agents": [...], "params": {...}}`.
-- `on_set_received(params: dict) -> str | None` gets the `params` and returns `None` when it took them, or the reason it refused them. What the params mean (enable, disable, anything else) is up to the service.
-- A refusal's reason comes back in `failure_reason`, so the caller can pass it on (the officer sends it as the WARA-PS `fail-reason`). An empty reason becomes `Refused: no reason given`. Bad JSON, a missing `task-uuid` and params that are not an object are refused the same way, with the server's own reason.
+- `on_set_received(params: dict)` gets the `params` and answers like `on_goal_received` does: `(accepted, reason)` or a bare bool. What the params mean (enable, disable, anything else) is up to the service.
+- A refusal's reason comes back in `failure_reason`, so the caller can pass it on (the officer sends it as the WARA-PS `fail-reason`). A refusal without a reason, bare `False` or `(False, '')`, comes back as `missing reason` (`GentlerActionServer.MISSING_REASON`), the same as an action's. Any other answer is a bug in the callback and counts as a crash (below). Bad JSON, a missing `task-uuid` and params that are not an object are refused with the server's own reason.
 - Once a second it publishes the namespaced service name (`/<ns>/<service_name>`) as a String on `Topics.WARA_PS_SERVICE_HB_TOPIC`, the same way an action server heartbeats. That string is the name to call.
 - `set_running(True)` starts a second heartbeat with the same string on `Topics.WARA_PS_SERVICE_RUNNING_HB_TOPIC`, and `set_running(False)` stops it. The service decides what running means; it starts out not running.
 - `send_feedback(text)` publishes `{"service": "/<ns>/<service_name>", "task-uuid": <uuid>, "feedback": text}` on `Topics.WARA_PS_SERVICE_FEEDBACK_TOPIC`. The uuid is the set being taken when called from `on_set_received`, otherwise the last accepted set.
-- If `on_set_received` throws, the server refuses every later set with `Refused: <GentlerServiceServer.FAILED_REASON>` until it is restarted, the same as `GentlerActionServer`, and sends `FAILED_REASON` once as feedback. The heartbeat keeps going.
+- If `on_set_received` throws or answers with the wrong type, the server refuses every later set with `Refused: <GentlerServiceServer.FAILED_REASON>` until it is restarted, the same as `GentlerActionServer`, and sends `FAILED_REASON` once as feedback. The heartbeat keeps going.
 - The service and the heartbeats share one callback group, so a set is never answered in the middle of a heartbeat.
 
 Tests live in `tests/` and run against a real server on a private `ROS_DOMAIN_ID`: `python3 -m pytest` from this directory, or `colcon test --packages-select smarc_action_base`. The `ros_graph` fixture that gives each test that private graph is `smarc_action_base.testing`; another package's tests use it with `from smarc_action_base.testing import ros_graph` in their `conftest.py`.

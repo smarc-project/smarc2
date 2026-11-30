@@ -3,9 +3,11 @@
 import json
 import time
 
+import pytest
 from rclpy.node import Node
 from std_msgs.msg import String
 
+from smarc_action_base.gentler_action_server import GentlerActionServer
 from smarc_action_base.gentler_service_server import GentlerServiceServer
 from smarc_action_base.testing import MakeNode, wait_for
 from smarc_msgs.msg import Topics as SmarcTopics
@@ -14,19 +16,19 @@ from smarc_msgs.srv import BaseService
 SERVICE = 'fence'
 
 
-
 class ScriptedService:
     """A GentlerServiceServer whose on_set_received follows a script.
 
-    ``refusal`` is what on_set_received returns (None accepts); ``throw`` makes it raise.
+    ``answer`` is what on_set_received returns, typed ``object`` so a test can
+    hand back a wrong type too; ``throw`` makes it raise.
     ``sets`` holds the params it was given, so a test can see what arrived.
     """
 
     def __init__(self,
                  node: Node,
-                 refusal: str | None = None,
+                 answer: object = (True, ''),
                  throw: bool = False) -> None:
-        self.refusal: str | None = refusal
+        self.answer: object = answer
         self.throw: bool = throw
         self.sets: list[dict] = []
         self.server = GentlerServiceServer(
@@ -34,11 +36,11 @@ class ScriptedService:
             SERVICE,
             self.on_set)
 
-    def on_set(self, params: dict) -> str | None:
+    def on_set(self, params: dict) -> object:
         if self.throw:
             raise RuntimeError('boom')
         self.sets.append(params)
-        return self.refusal
+        return self.answer
 
 
 def envelope(uuid: str, **params: object) -> str:
@@ -68,8 +70,10 @@ def listen(node: Node,
     return heard
 
 
-def test_accepted_set_reaches_the_callback_with_no_reason(ros_graph: MakeNode) -> None:
-    service = ScriptedService(ros_graph('server'))
+@pytest.mark.parametrize('answer', [(True, ''), True])
+def test_accepted_set_reaches_the_callback_with_no_reason(ros_graph: MakeNode,
+                                                          answer: tuple[bool, str] | bool) -> None:
+    service = ScriptedService(ros_graph('server'), answer=answer)
     reply = call(ros_graph('client'), envelope('u1', enabled=True, ceiling=5))
     assert reply.accepted is True
     assert reply.failure_reason == ''
@@ -77,18 +81,37 @@ def test_accepted_set_reaches_the_callback_with_no_reason(ros_graph: MakeNode) -
 
 
 def test_refused_set_replies_the_callbacks_reason(ros_graph: MakeNode) -> None:
-    service = ScriptedService(ros_graph('server'), refusal='ceiling below floor')
+    service = ScriptedService(ros_graph('server'), answer=(False, 'ceiling below floor'))
     reply = call(ros_graph('client'), envelope('u1', enabled=True))
     assert reply.accepted is False
     assert reply.failure_reason == 'ceiling below floor'
     assert service.sets == [{'enabled': True}]
 
 
-def test_an_empty_refusal_still_has_a_reason(ros_graph: MakeNode) -> None:
-    ScriptedService(ros_graph('server'), refusal='')
+@pytest.mark.parametrize('answer', [False, (False, '')])
+def test_a_refusal_without_a_reason_is_sent_as_missing(ros_graph: MakeNode,
+                                                       answer: tuple[bool, str] | bool) -> None:
+    """The same text an action server sends, so the officer reads both the same way."""
+    ScriptedService(ros_graph('server'), answer=answer)
     reply = call(ros_graph('client'), envelope('u1'))
     assert reply.accepted is False
-    assert reply.failure_reason == 'Refused: no reason given'
+    assert reply.failure_reason == GentlerActionServer.MISSING_REASON
+
+
+@pytest.mark.parametrize('answer', ['yes', None, (None, '')])
+def test_a_wrong_answer_type_fails_loudly_and_latches(ros_graph: MakeNode,
+                                                      answer: object) -> None:
+    """Taking a wrong answer's truthiness would quietly accept or refuse; it is a bug in the callback."""
+    service = ScriptedService(ros_graph('server'), answer=answer)
+    client = ros_graph('client')
+    reply = call(client, envelope('u1'))
+    assert reply.accepted is False
+    assert 'expected' in reply.failure_reason
+
+    service.answer = (True, '')
+    reply = call(client, envelope('u2'))
+    assert reply.accepted is False
+    assert reply.failure_reason == f'Refused: {GentlerServiceServer.FAILED_REASON}'
 
 
 def test_bad_json_is_refused_without_calling_back(ros_graph: MakeNode) -> None:
@@ -174,7 +197,7 @@ def test_feedback_carries_the_last_accepted_sets_uuid(ros_graph: MakeNode) -> No
     feedback = listen(client, SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC)
     assert wait_for(lambda: client.count_publishers(SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC) > 0)
     assert call(client, envelope('u1')).accepted
-    service.refusal = 'no'
+    service.answer = (False, 'no')
     assert call(client, envelope('u2')).accepted is False
 
     service.server.send_feedback('fence is up')
@@ -201,9 +224,9 @@ def test_feedback_sent_while_taking_a_set_carries_that_sets_uuid(ros_graph: Make
     server_node = ros_graph('server', namespace='/sam0')
     server: GentlerServiceServer | None = None
 
-    def report_on_set(params: dict) -> str | None:
+    def report_on_set(params: dict) -> tuple[bool, str]:
         server.send_feedback('fence is up')
-        return None
+        return True, ''
 
     server = GentlerServiceServer(server_node, SERVICE, report_on_set)
     client = ros_graph('client', namespace='/sam0')

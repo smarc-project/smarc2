@@ -16,6 +16,22 @@ from smarc_msgs.action import BaseAction
 from smarc_msgs.msg import Topics as SmarcTopics
 
 
+def split_verdict(user_result: tuple[bool | None, str] | bool | None) -> tuple[bool | None, str]:
+    """(verdict, reason) from a callback that may still return a bare bool or None.
+
+    GentlerServiceServer reads on_set_received through this too, so a service
+    and an action answer the same way.
+    """
+    if isinstance(user_result, tuple):
+        verdict, reason = user_result
+        return verdict, reason
+    # Anything else (a list, a string) is a bug in the callback; taking its
+    # truthiness would quietly accept the goal.
+    if user_result is not None and not isinstance(user_result, bool):
+        raise TypeError(f"expected (bool, str), bool or None, got {user_result!r}")
+    return user_result, ''
+
+
 class GentlerActionServer(SMARCActionServer):
     """Action server that wraps the BaseAction for gentler interactions.
 
@@ -90,7 +106,7 @@ class GentlerActionServer(SMARCActionServer):
             return self._refuse_with_reason(goal_request, self.NOT_A_JSON_OBJECT_REASON)
 
         try:
-            accepted, reason = self._split_verdict(self._on_goal_received(goal))
+            accepted, reason = split_verdict(self._on_goal_received(goal))
         except Exception as e:
             self._node.get_logger().error(f"Exception occurred in user-supplied goal callback while processing goal request:\n {e}")
             self._user_failure = True
@@ -101,19 +117,6 @@ class GentlerActionServer(SMARCActionServer):
         # Every refusal travels with a reason, even a missing one, so that it
         # shows on the wire; a plain ROS rejection would carry no text at all.
         return self._refuse_with_reason(goal_request, reason or self.MISSING_REASON)
-
-
-    @staticmethod
-    def _split_verdict(user_result: tuple[bool | None, str] | bool | None) -> tuple[bool | None, str]:
-        """(verdict, reason) from a callback that may still return a bare bool or None."""
-        if isinstance(user_result, tuple):
-            verdict, reason = user_result
-            return verdict, reason
-        # Anything else (a list, a string) is a bug in the callback; taking its
-        # truthiness would quietly accept the goal.
-        if user_result is not None and not isinstance(user_result, bool):
-            raise TypeError(f"expected (bool, str), bool or None, got {user_result!r}")
-        return user_result, ''
 
 
     def _refuse_with_reason(self, goal_request: BaseAction.Goal, reason: str) -> GoalResponse:
@@ -175,7 +178,7 @@ class GentlerActionServer(SMARCActionServer):
 
         while rclpy.ok() and not goal_handle.is_cancel_requested:
             try:
-                loop_status, reason = self._split_verdict(self._loop_inner())
+                loop_status, reason = split_verdict(self._loop_inner())
             except Exception as e:
                 self._node.get_logger().error(f"Exception occurred in user-supplied loop inner callback:\n {e}")
                 return abort_goal_forever(f"loop_inner raised: {e}")
