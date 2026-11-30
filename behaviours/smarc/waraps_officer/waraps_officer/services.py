@@ -42,7 +42,7 @@ class WarapsServices:
         publish_response: Callable[[TaskReply], None],
         publish_feedback: Callable[[ServiceFeedback], None],
         publish_execution_info: Callable[[ServiceExecutionInfo], None],
-        publish_executing: Callable[[list[ServiceRow]], None],
+        publish_executing: Callable[[list[str]], None],
     ) -> None:
         self._caller_factory = caller_factory
         self._agent_uuid = agent_uuid
@@ -118,15 +118,16 @@ class WarapsServices:
     def publish_status(self, now_s: float) -> None:
         forget_silent(self.available, now_s, self._liveliness_s)
         forget_silent(self.running, now_s, self._liveliness_s)
-        executing = [_service_row(service) for service in self.running.values()]
+        executing = tuple(_service_row(service) for service in self.running.values())
         self._publish_execution_info(ServiceExecutionInfo(
             name=self._name,
             rate=self._rate_hz,
             stamp=now_s,
             available=tuple(_service_row(service) for service in self.available.values()),
-            executing=tuple(executing),
+            executing=executing,
         ))
-        self._publish_executing(executing)
+        # The sensor value is just the names; the rows with ros_name and last_seen are in the info.
+        self._publish_executing([row.name for row in executing])
 
     def reply_to_calls(self, now_s: float) -> None:
         """Reply to each call its service answered, and fail the ones that waited past the timeout.

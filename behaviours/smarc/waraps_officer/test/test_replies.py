@@ -50,6 +50,5 @@ def test_service_info_and_feedback_documents():
     assert info == {'name': 'sam0', 'rate': 1.0, 'type': 'ServiceExecutionInfo', 'stamp': 4.0,
                     'services-available': [{'name': 'fence-keeper', 'last_seen': 3.0, 'ros_name': '/sam0/fence_keeper'}],
                     'services-executing': []}
-    assert json.loads(dumps([row])) == [row.document()]
     feedback = json.loads(dumps(ServiceFeedback('a', None, 'fence-keeper', 'up')))
     assert feedback == {'agent-uuid': 'a', 'task-uuid': None, 'name': 'fence-keeper', 'feedback': 'up'}

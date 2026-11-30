@@ -217,7 +217,7 @@ def _executing_row(task: ExecutingTask) -> ExecutingRow:
 
 def dumps(
     payload: ExecReply | TaskReply | Feedback | ExecutionInfo | ServiceExecutionInfo | ServiceFeedback
-    | list[ExecutingRow] | list[ServiceRow],
+    | list[ExecutingRow],
 ) -> str:
     """The JSON document for one published record. The executing-tasks and executing-services topics carry a bare list of rows."""
     if isinstance(payload, list):

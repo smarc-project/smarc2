@@ -330,7 +330,7 @@ def test_a_running_service_is_in_services_executing_and_its_feedback_is_forwarde
         'agent-uuid': '', 'task-uuid': 't', 'name': SERVICE_WARAPS_NAME, 'feedback': 'fence up'}
 
     def executing() -> list:
-        return [row['name'] for row in rig.heard.last.get(Topics.WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC) or []]
+        return rig.heard.last.get(Topics.WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC) or []
 
     assert wait_for(lambda: executing() == [SERVICE_WARAPS_NAME])
     info = rig.heard.last[Topics.WARA_PS_SRV_EXECUTION_INFO_TOPIC]
