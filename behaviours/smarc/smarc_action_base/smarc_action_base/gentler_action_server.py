@@ -102,22 +102,22 @@ class GentlerActionServer(SMARCActionServer):
         result_msg = BaseAction.Result()
         feedback_msg = BaseAction.Feedback()
 
-        def abort(failure_reason: str) -> ActionResult:
+        def abort_goal(failure_reason: str) -> ActionResult:
             result_msg.success = False
             result_msg.failure_reason = failure_reason
             goal_handle.abort()
             return result_msg
 
-        def abort_forever(failure_reason: str) -> ActionResult:
+        def abort_goal_forever(failure_reason: str) -> ActionResult:
             # A callback crashed. Abort, since cancel is only valid after a cancel
             # request, and refuse every goal after this one.
             self._user_failure = True
-            return abort(failure_reason)
+            return abort_goal(failure_reason)
 
-        def stop_looping() -> ActionResult:
+        def end_stopped_goal() -> ActionResult:
             # The loop also ends when ROS shuts down, and then nobody asked to cancel.
             if not goal_handle.is_cancel_requested:
-                return abort(self.SHUTDOWN_REASON)
+                return abort_goal(self.SHUTDOWN_REASON)
             result_msg.success = False
             result_msg.failure_reason = self.CANCELLED_REASON
             goal_handle.canceled()
@@ -125,26 +125,26 @@ class GentlerActionServer(SMARCActionServer):
 
         refusal_reason = self._refusal_reasons.pop(id(goal_handle.request), None)
         if refusal_reason is not None:
-            return abort(refusal_reason)
+            return abort_goal(refusal_reason)
 
         try:
             self._prepare_loop()
         except Exception as e:
             self._node.get_logger().error(f"Exception occurred in user-supplied prepare_loop callback while preparing for goal execution:\n {e}")
-            return abort_forever(f"prepare_loop raised: {e}")
+            return abort_goal_forever(f"prepare_loop raised: {e}")
 
         try:
             rate = self._node.create_rate(self._loop_frequency)
         except:
             self._node.get_logger().error(f"Exception occurred while creating rate, user-supplied loop_frequency: {self._loop_frequency}")
-            return abort_forever(f"Could not loop at {self._loop_frequency} Hz.")
+            return abort_goal_forever(f"Could not loop at {self._loop_frequency} Hz.")
 
         while rclpy.ok() and not goal_handle.is_cancel_requested:
             try:
                 loop_status : bool | str | None = self._loop_inner()
             except Exception as e:
                 self._node.get_logger().error(f"Exception occurred in user-supplied loop inner callback:\n {e}")
-                return abort_forever(f"loop_inner raised: {e}")
+                return abort_goal_forever(f"loop_inner raised: {e}")
             
             if loop_status is None:
                 # loop continues, not successful or failed yet
@@ -153,10 +153,10 @@ class GentlerActionServer(SMARCActionServer):
                     goal_handle.publish_feedback(feedback_msg)
                 except Exception as e:
                     self._node.get_logger().error(f"Exception occurred in user-supplied give_feedback callback:\n {e}")
-                    return abort_forever(f"give_feedback raised: {e}")
+                    return abort_goal_forever(f"give_feedback raised: {e}")
             elif isinstance(loop_status, str):
                 rate.destroy()
-                return abort(loop_status)
+                return abort_goal(loop_status)
             else:
                 result_msg.success = bool(loop_status)
                 rate.destroy()
@@ -168,4 +168,4 @@ class GentlerActionServer(SMARCActionServer):
             
             rate.sleep()
         
-        return stop_looping()
+        return end_stopped_goal()
