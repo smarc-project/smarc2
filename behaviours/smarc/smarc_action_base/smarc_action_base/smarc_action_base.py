@@ -439,11 +439,12 @@ class SMARCActionClient(abc.ABC):
         result: ActionResult = raw_result.result
         status: GoalStatus = raw_result.status
         response = self.result_callback(result, status)
-        if response in (ActionClientState.DONE, ActionClientState.ERROR, ActionClientState.CANCELLED):
+        allowed = (ActionClientState.DONE, ActionClientState.ERROR, ActionClientState.CANCELLED)
+        if response in allowed:
             self.state = response
         else:
-            err_str = "Provided return value from result callback must be either "
-            err_str += f"{ActionClientState.DONE} or {ActionClientState.ERROR} or {ActionClientState.CANCELLED}.\n"
+            err_str = "Provided return value from result callback must be one of "
+            err_str += f"{', '.join(str(state) for state in allowed)}.\n"
             err_str += f"Provided value is {response}"
             raise ValueError(err_str)
 
@@ -493,7 +494,7 @@ class SMARCActionClient(abc.ABC):
         """Implement callback to parse out the result of an action server task.
 
         Returns:
-            Must return ActionClientState.DONE ActionClientState.ERROR for higher level state management
+            Must return ActionClientState.DONE, ERROR or CANCELLED for higher level state management
             **Values can be accessed via `self.get_goal_success()` and `self.get_goal_error()`**
             Return values are checked at runtime.
         """
