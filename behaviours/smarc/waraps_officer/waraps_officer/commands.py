@@ -9,12 +9,22 @@ a ``Mission``, or a ``Rejection`` carrying the fail-reason. Signals
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 from waraps_officer.tasks import TASK_SIGNALS
 
 DEFAULT_MISSION_TIMEOUT_S = 1800.0
+
+
+def json_object(text: str) -> dict:
+    """The JSON object a String carried, or {} when it is not one: a command parser then rejects it with a reason."""
+    try:
+        payload = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 @dataclass(frozen=True)
@@ -37,6 +47,16 @@ class StartTask:
     name: str
     params: dict
     description: str
+
+
+@dataclass(frozen=True)
+class CallService:
+    """A service command: call the service with this envelope. The envelope is the
+    command's task object as sent, with the command's task-uuid in it."""
+    com_uuid: str
+    task_uuid: str
+    name: str
+    envelope: dict
 
 
 @dataclass(frozen=True)
@@ -124,6 +144,20 @@ def parse_exec_command(command: dict) -> Rejection | Ping | QueryTask | SignalTa
         params=params,
         description=task.get('description', ''),
     )
+
+
+def parse_service_command(command: dict) -> Rejection | CallService:
+    """A service command has a start-task's shape on its own topic, so it needs no 'command' word.
+
+    The task object goes to the service whole (name, agents, params, whatever the
+    sender put in), because what it means is the service's business.
+    """
+    com_uuid = command.get('com-uuid', '')
+    task_uuid = command.get('task-uuid', '')
+    task = command.get('task')
+    if not isinstance(task, dict) or not task.get('name') or 'task-uuid' not in command:
+        return Rejection(com_uuid, task_uuid, "a service command needs 'task-uuid' and a 'task' with a 'name'")
+    return CallService(com_uuid, task_uuid, task['name'], {**task, 'task-uuid': task_uuid})
 
 
 def parse_tst(command: dict) -> Rejection | SignalUnit | Mission:

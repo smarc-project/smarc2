@@ -6,6 +6,9 @@ from waraps_officer.replies import (
     ExecReply,
     ExecutionInfoKind,
     Feedback,
+    ServiceExecutionInfo,
+    ServiceFeedback,
+    ServiceRow,
     TaskReply,
     TaskResponse,
     dumps,
@@ -39,3 +42,14 @@ def test_execution_info_type_is_the_wara_ps_word():
     assert direct['type'] == 'DirectExecutionInfo'
     assert tst['type'] == 'TSTExecutionInfo'
     assert tst['tasks-available'] == direct['tasks-available']
+
+
+def test_service_info_and_feedback_documents():
+    row = ServiceRow('fence-keeper', 3.0, '/sam0/fence_keeper')
+    info = json.loads(dumps(ServiceExecutionInfo('sam0', 1.0, 4.0, (row,), ())))
+    assert info == {'name': 'sam0', 'rate': 1.0, 'type': 'ServiceExecutionInfo', 'stamp': 4.0,
+                    'services-available': [{'name': 'fence-keeper', 'last_seen': 3.0, 'ros_name': '/sam0/fence_keeper'}],
+                    'services-executing': []}
+    assert json.loads(dumps([row])) == [row.document()]
+    feedback = json.loads(dumps(ServiceFeedback('a', None, 'fence-keeper', 'up')))
+    assert feedback == {'agent-uuid': 'a', 'task-uuid': None, 'name': 'fence-keeper', 'feedback': 'up'}

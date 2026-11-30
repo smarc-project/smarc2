@@ -126,11 +126,35 @@ A goal sent to an action server is `json.dumps` of the task's `params`, untouche
 | `robot_name` | required | `name` in the execution info; the node refuses to start without it |
 | `pulse_rate` | `1.0` | Hz; execution info, feedback, `tasks-executing` |
 | `tick_rate` | `10.0` | Hz; `advance_tasks()` polls the action clients |
-| `task_liveliness_timeout` | `10.0` | seconds without an action-server heartbeat before it is forgotten |
+| `task_liveliness_timeout` | `10.0` | seconds without an action-server or service heartbeat before it is forgotten, and without a running heartbeat before a service leaves `services-executing` |
 | `health_timeout_s` | `10.0` | a health sample older than this means the vehicle is not ready |
+| `service_answer_timeout_s` | `5.0` | seconds a service call may go unanswered before it answers `failed` with `service did not answer` |
 | `use_sim_time` | | stamps follow the ROS clock |
 
-`officer.py` (`WarapsOfficer`, the logic), `commands.py` (parsing exec and TST commands), `mission_run.py` (the running TST), `replies.py` (the published records and their JSON) and `health.py` create no nodes, topics or timers; the health numbers they compare are `Topics.VEHICLE_HEALTH_*`. `ros2waraps_officer.py` (`Ros2WarapsOfficer`) is the node: it gives the officer one publish function per output topic. `WarapsOfficer.advance_tasks` is run against a fake client. The live tests run on a private ROS domain: one rejects a start while health is `ERROR`, one drives a `GentlerActionServer` through `start-task` until `tasks-executing` is empty.
+`officer.py` (`WarapsOfficer`, the logic), `services.py` (`WarapsServices`, the services), `commands.py` (parsing exec, TST and service commands), `mission_run.py` (the running TST), `replies.py` (the published records and their JSON) and `health.py` create no nodes, topics or timers; the health numbers they compare are `Topics.VEHICLE_HEALTH_*`. `ros2waraps_officer.py` (`Ros2WarapsOfficer`) is the node: it gives the officer one publish function per output topic. `WarapsOfficer.advance_tasks` is run against a fake client. The live tests run on a private ROS domain: one rejects a start while health is `ERROR`, one drives a `GentlerActionServer` through `start-task` until `tasks-executing` is empty. `WarapsServices` is run against a fake caller, and the live service tests call a real `GentlerServiceServer` through the node.
+
+### Services
+
+A service is a `GentlerServiceServer` (`smarc_action_base`): a task without the one-client limit of an action server, and without signals. WARA-PS has no services, so they have their own topics and never show up in `tasks-available`. Same idea as tasks otherwise: a service that heartbeats on `WARA_PS_SERVICE_HB_TOPIC` is listed, and one that goes quiet for `task_liveliness_timeout` is forgotten. The name is the last segment of the ROS service name, `_` written as `-`.
+
+A service command on `WARA_PS_SRV_COMMAND_TOPIC` has a `start-task`'s shape, without the `command` word:
+
+```json
+{"com-uuid": "c1", "task-uuid": "t1", "task": {"name": "fence-keeper", "params": {"polygon": []}}}
+```
+
+The officer calls the service with the `task` object as the envelope, the command's `task-uuid` added, and does not wait for it: the answer is picked up on the next tick. It answers on `WARA_PS_SRV_RESPONSE_TOPIC` in the task response shape. An accepted call answers `finished`, since a service answers once and never again; whether it keeps doing something is on its running heartbeat. A refusal answers `failed` with the service's `failure_reason` as `fail-reason` (`missing reason` from a service that gave none). An unknown name answers `failed`, `service not available`, and a call left unanswered for `service_answer_timeout_s` answers `failed`, `service did not answer`; an answer after that is dropped. Vehicle health does not gate services: anyone on the ROS graph can call them anyway.
+
+| Constant | |
+|---|---|
+| `WARA_PS_SERVICE_HB_TOPIC` | subscribed. The ROS service name, 1 Hz. |
+| `WARA_PS_SERVICE_RUNNING_HB_TOPIC` | subscribed. The ROS service name while the service says it is running. |
+| `WARA_PS_SERVICE_FEEDBACK_TOPIC` | subscribed. `{service, task-uuid, feedback}`, from `send_feedback` |
+| `WARA_PS_SRV_COMMAND_TOPIC` | subscribed. The service command above. |
+| `WARA_PS_SRV_RESPONSE_TOPIC` | one per command |
+| `WARA_PS_SRV_FEEDBACK_TOPIC` | each service feedback, as `{agent-uuid, task-uuid, name, feedback}` |
+| `WARA_PS_SRV_EXECUTION_INFO_TOPIC` | every pulse. `{name, rate, type: ServiceExecutionInfo, stamp, services-available, services-executing}`, each row `{name, last_seen, ros_name}` |
+| `WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC` | every pulse. The `services-executing` rows: services whose running heartbeat is fresh. |
 
 ## waraps_agents_to_ros
 
