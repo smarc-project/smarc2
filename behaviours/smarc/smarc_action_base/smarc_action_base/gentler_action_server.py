@@ -70,8 +70,19 @@ class GentlerActionServer(SMARCActionServer):
             self._node.get_logger().error("User-supplied callback previously failed, refusing the new goal with that as the reason. Fix your stuff first and restart!")
             return self._refuse_with_reason(goal_request, self.USER_FAILURE_REASON)
         
+        # A malformed goal is the sender's fault, not the user callback's,
+        # so it must not set _user_failure and lock out every later goal.
         try:
-            user_result = self._on_goal_received(json.loads(goal_request.goal.data))
+            goal = json.loads(goal_request.goal.data)
+        except json.JSONDecodeError as e:
+            self._node.get_logger().warning(f"Rejecting goal request, its data is not valid JSON:\n {e}")
+            return GoalResponse.REJECT
+        if not isinstance(goal, dict):
+            self._node.get_logger().warning(f"Rejecting goal request, its data is not a JSON object: {goal_request.goal.data}")
+            return GoalResponse.REJECT
+
+        try:
+            user_result = self._on_goal_received(goal)
         except Exception as e:
             self._node.get_logger().error(f"Exception occurred in user-supplied goal callback while processing goal request:\n {e}")
             self._user_failure = True
