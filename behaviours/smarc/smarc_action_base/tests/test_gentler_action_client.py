@@ -5,11 +5,11 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from rclpy.node import Node
 
 from smarc_action_base.gentler_action_client import GentlerActionClient
 from smarc_action_base.gentler_action_server import GentlerActionServer
 from smarc_action_base.smarc_action_base import ActionClientState
-from rclpy.node import Node
 from smarc_msgs.action import BaseAction
 
 ACTION = 'wait'
@@ -55,11 +55,11 @@ class ScriptedServer:
         self.goals.append(goal)
         return self.accept_goals, self.refusal_reason
 
-    def on_cancel(self):
+    def on_cancel(self) -> bool:
         self.cancels += 1
         return self.accept_cancels
 
-    def prepare(self):
+    def prepare(self) -> None:
         self.ticks = 0
 
     def loop(self) -> tuple[bool | None, str]:
@@ -70,7 +70,7 @@ class ScriptedServer:
             raise self.outcome
         return self.outcome, self.failure_reason
 
-    def feedback(self):
+    def feedback(self) -> str:
         return f'tick {self.ticks}'
 
 
