@@ -53,12 +53,12 @@ class GentlerActionServer(SMARCActionServer):
             ActionType(BaseAction),
             SmarcTopics.WARA_PS_ACTION_SERVER_HB_TOPIC)
         
-        self._on_goal_received :   Callable[[dict], tuple[bool, str] | bool] = on_goal_received
-        self._on_cancel_received : Callable[[], bool]                      = on_cancel_received
-        self._prepare_loop :       Callable[[], None]                      = prepare_loop
-        self._loop_inner :         Callable[[], tuple[bool | None, str] | bool | None] = loop_inner
-        self._give_feedback :      Callable[[], str]                       = give_feedback
-        self._loop_frequency :     float                                   = loop_frequency
+        self._on_goal_received: Callable[[dict], tuple[bool, str] | bool] = on_goal_received
+        self._on_cancel_received: Callable[[], bool] = on_cancel_received
+        self._prepare_loop: Callable[[], None] = prepare_loop
+        self._loop_inner: Callable[[], tuple[bool | None, str] | bool | None] = loop_inner
+        self._give_feedback: Callable[[], str] = give_feedback
+        self._loop_frequency: float = loop_frequency
 
         self._user_failure = False # will be set to true if a user-given callback fails
         # Why an accepted goal is really refused, keyed by id() of its Goal message.
@@ -109,6 +109,10 @@ class GentlerActionServer(SMARCActionServer):
         if isinstance(user_result, tuple):
             verdict, reason = user_result
             return verdict, reason
+        # Anything else (a list, a string) is a bug in the callback; taking its
+        # truthiness would quietly accept the goal.
+        if user_result is not None and not isinstance(user_result, bool):
+            raise TypeError(f"expected (bool, str), bool or None, got {user_result!r}")
         return user_result, ''
 
 

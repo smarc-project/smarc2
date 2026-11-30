@@ -1,6 +1,7 @@
 """GentlerActionClient against a real GentlerActionServer on a private domain."""
 
 import json
+from collections.abc import Callable
 import time
 from types import SimpleNamespace
 
@@ -295,17 +296,21 @@ def test_failure_with_an_empty_reason_says_missing_reason(ros_graph):
     assert report.failure_reason == GentlerActionServer.MISSING_REASON
 
 
-def bare_server(node: Node, accept: bool, loop_results: list[bool | None]) -> list[int]:
+def bare_server(node: Node, accept: bool, loop_results: list[bool | None]) -> Callable[[], int]:
     """A server whose callbacks return bare bools and None, the way unswept ones do.
 
     The loop returns ``loop_results`` one by one, then repeats the last.
-    Returns a list holding the tick count, so a test can watch it.
+    Returns a function giving the tick count, so a test can watch it.
     """
-    ticks = [0]
+    ticks = 0
 
     def loop() -> bool | None:
-        ticks[0] += 1
-        return loop_results[min(ticks[0], len(loop_results)) - 1]
+        nonlocal ticks
+        ticks += 1
+        return loop_results[min(ticks, len(loop_results)) - 1]
+
+    def ticks_so_far() -> int:
+        return ticks
 
     GentlerActionServer(node,
                         ACTION,
@@ -313,9 +318,9 @@ def bare_server(node: Node, accept: bool, loop_results: list[bool | None]) -> li
                         lambda: True,
                         lambda: None,
                         loop,
-                        lambda: f'tick {ticks[0]}',
+                        lambda: f'tick {ticks}',
                         loop_frequency=20.0)
-    return ticks
+    return ticks_so_far
 
 
 def test_bare_true_accepts_bare_none_keeps_looping_and_bare_true_succeeds(ros_graph):
@@ -327,7 +332,7 @@ def test_bare_true_accepts_bare_none_keeps_looping_and_bare_true_succeeds(ros_gr
     report = client.poll()
     assert report.succeeded
     assert report.failure_reason is None
-    assert ticks[0] == 4
+    assert ticks() == 4
 
 
 def test_bare_false_refusal_says_missing_reason(ros_graph):
@@ -339,7 +344,7 @@ def test_bare_false_refusal_says_missing_reason(ros_graph):
     report = client.poll()
     assert report.state is ActionClientState.ERROR
     assert report.failure_reason == GentlerActionServer.MISSING_REASON
-    assert ticks[0] == 0
+    assert ticks() == 0
 
 
 def test_bare_false_from_the_loop_says_missing_reason(ros_graph):
@@ -351,6 +356,40 @@ def test_bare_false_from_the_loop_says_missing_reason(ros_graph):
     report = client.poll()
     assert report.state is ActionClientState.ERROR
     assert report.failure_reason == GentlerActionServer.MISSING_REASON
+
+
+def test_a_busy_server_still_rejects_plainly(ros_graph):
+    """The one refusal with no reason: a second goal while one is running."""
+    ScriptedServer(ros_graph('server'), outcome=None)
+    first = GentlerActionClient(ros_graph('first'), ACTION)
+    second = GentlerActionClient(ros_graph('second'), ACTION)
+    assert first.server_alive() and second.server_alive()
+    assert first.send('{}')
+    assert wait_for(lambda: first.poll().state is ActionClientState.RUNNING)
+    assert second.send('{}')
+    assert wait_for(lambda: finished(second))
+    report = second.poll()
+    assert report.state is ActionClientState.REJECTED
+    assert report.failure_reason is None
+    first.cancel()
+    assert wait_for(lambda: finished(first))
+
+
+def test_a_callback_returning_something_else_fails_where_the_caller_sees_it(ros_graph):
+    GentlerActionServer(ros_graph('server'),
+                        ACTION,
+                        lambda goal: [False, 'a list, not a tuple'],
+                        lambda: True,
+                        lambda: None,
+                        lambda: (True, ''),
+                        lambda: '')
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    report = client.poll()
+    assert report.state is ActionClientState.ERROR
+    assert report.failure_reason.startswith('on_goal_received raised: expected (bool, str), bool or None')
 
 
 def test_cancel_mid_run(ros_graph):
