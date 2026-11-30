@@ -61,7 +61,7 @@
               ]
             # Other agents whose sensor/* strings are republished on /<agent>/waraps/sensor/<name>.
             # Agent ids are the last segment of their mqtt namespace, e.g. kkalem_sam.
-            # "#" means every agent in this unit. Left out means none: an empty list
-            # has no parameter type, and the node, which declares its parameters from
-            # this file, would die with PARAMETER_NOT_SET.
+            # "#" means every agent in this unit. Left out means none. Don't write an
+            # empty list: it has no parameter type, so the node, which declares its
+            # parameters from this file, can neither declare nor read it and dies.
             # to_ros_agents: ["#"]
