@@ -95,8 +95,6 @@ def spinning_bridge(ros_graph: Callable[..., Node],
         Parameter('mqtt.connection.host', value='127.0.0.1'),
         Parameter('mqtt.connection.port', value=port),
         Parameter('mqtt.connection.keepalive', value=30),
-        Parameter('mqtt.to_mqtt', value=['heartbeat']),
-        Parameter('mqtt.to_ros', value=['exec/command']),
     ] + extra_params
     bridge_node = ros_graph('waraps_bridge', f'/{ROBOT}/waraps',
                             allow_undeclared_parameters=True,
@@ -120,8 +118,12 @@ def spinning_bridge(ros_graph: Callable[..., Node],
 def test_sensor_goes_to_broker_and_agent_comes_back(ros_graph, broker):
     vehicle = ros_graph('vehicle', f'/{ROBOT}')
     reader = ros_graph('reader', '/')
-    agents = [Parameter('mqtt.to_ros_agents', value=['kkalem_sam'])]
-    with spinning_bridge(ros_graph, broker, agents) as (bridge, executor):
+    lists = [
+        Parameter('mqtt.to_mqtt', value=['heartbeat']),
+        Parameter('mqtt.to_ros', value=['exec/command']),
+        Parameter('mqtt.to_ros_agents', value=['kkalem_sam']),
+    ]
+    with spinning_bridge(ros_graph, broker, lists) as (bridge, executor):
         executor.add_node(reader)
         bridge_node = bridge.node
 
@@ -160,6 +162,13 @@ def test_sensor_goes_to_broker_and_agent_comes_back(ros_graph, broker):
 
         cloud.loop_stop()
         cloud.disconnect()
+
+
+def test_lists_left_out_of_the_yaml_read_as_empty(ros_graph, broker):
+    with spinning_bridge(ros_graph, broker, []) as (bridge, executor):
+        assert bridge.ros_to_mqtt_bridges == []
+        assert bridge.mqtt_to_ros_bridges == []
+        assert bridge.agents_to_ros.filters == []
 
 
 def test_heartbeat_only_while_the_broker_is_up(ros_graph):

@@ -223,18 +223,9 @@ class WaraMQTTNode:
         self._mqtt_client.on_connect = self._on_connect
         self._mqtt_client.on_disconnect = self._on_disconnect
 
-        try:
-            ros_to_mqtt_topics = node.get_parameter("mqtt.to_mqtt").value
-        except:
-            self._log("No mqtt.to_mqtt parameter found, defaulting to empty list")
-            ros_to_mqtt_topics = []
-        try:
-            mqtt_to_ros_topics = node.get_parameter("mqtt.to_ros").value
-        except:
-            self._log("No mqtt.to_ros parameter found, defaulting to empty list")
-            mqtt_to_ros_topics = []
-
-        # with allow_undeclared_parameters, a parameter that was never set reads as None
+        # with allow_undeclared_parameters, a parameter that was never set reads as None, it does not raise
+        ros_to_mqtt_topics = node.get_parameter("mqtt.to_mqtt").value or []
+        mqtt_to_ros_topics = node.get_parameter("mqtt.to_ros").value or []
         to_ros_agents = node.get_parameter("mqtt.to_ros_agents").value or []
         robot_name = node.get_parameter("robot_name").value
         self._robot_root = f"/{robot_name}" if robot_name else None
