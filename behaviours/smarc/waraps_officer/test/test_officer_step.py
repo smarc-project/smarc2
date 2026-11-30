@@ -688,14 +688,15 @@ def test_a_mission_timeout_ends_the_leaf_failed_on_the_tst_topic() -> None:
             {'name': NAME, 'task-uuid': 'a', 'params': {}},
         ]}}), 1.0)
     officer.update_vehicle_health(Topics.VEHICLE_HEALTH_READY, 6.1)
-    officer.advance_tasks(6.1)
-    assert assert_failed(published.tst_response[-1], 'c', 'm') == 'mission timeout exceeded'
-    client.state = ActionClientState.CANCELLED
     published.clear()
+    officer.advance_tasks(6.1)
+    assert published.tst_response == []                       # the cancel is only asked for
+    client.state = ActionClientState.CANCELLED
     officer.advance_tasks(6.2)
     assert published.exec_response == []
     assert assert_failed(published.tst_response[0], 'c', 'a') == 'cancelled: mission timeout exceeded'
-    assert len(published.tst_response) == 1
+    assert assert_failed(published.tst_response[1], 'c', 'm') == 'mission timeout exceeded'
+    assert len(published.tst_response) == 2
 
 
 def test_a_tst_leaf_that_finishes_responds_finished_on_the_tst_topic() -> None:
@@ -735,11 +736,38 @@ def test_a_failed_leaf_fails_its_mission_with_the_leafs_reason() -> None:
     assert len(published.tst_response) == 2
 
 
-def test_enough_on_a_leaf_ends_its_mission_finished() -> None:
-    officer, _, published = officer_with()
+def test_enough_on_a_leaf_ends_its_mission_finished_once_the_cancel_lands() -> None:
+    officer, client, published = officer_with()
     officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
         'name': 'seq', 'tst-uuid': 'm', 'children': [{'name': NAME, 'task-uuid': 'a', 'params': {}}]}}), 1.0)
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.RUNNING
     published.clear()
-    officer.handle_exec_command(json.dumps({'command': 'signal-task', 'com-uuid': 's', 'task-uuid': 'a', 'signal': '$enough'}), 1.1)
-    assert document(published.tst_response[0]) == {
-        'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'm', 'response': 'finished'}
+    officer.handle_exec_command(json.dumps({'command': 'signal-task', 'com-uuid': 's', 'task-uuid': 'a', 'signal': '$enough'}), 1.2)
+    officer.advance_tasks(1.3)
+    assert published.tst_response == []
+    client.state = ActionClientState.CANCELLED
+    officer.advance_tasks(1.4)
+    assert [document(reply) for reply in published.tst_response] == [
+        {'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'a', 'response': 'finished'},
+        {'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'm', 'response': 'finished'},
+    ]
+
+
+def test_aborting_a_direct_task_leaves_a_mission_beside_it_alone() -> None:
+    officer, clients, published = officer_with_clients([ROS, '/sam0/wait'])
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'children': [{'name': 'wait', 'task-uuid': 'a', 'params': {}}]}}), 1.0)
+    start(officer, published, now=1.1, task_uuid='t1')
+    officer.advance_tasks(1.2)
+    clients[ROS].state = ActionClientState.RUNNING
+    published.clear()
+    officer.handle_exec_command(json.dumps({'command': 'signal-task', 'com-uuid': 's', 'task-uuid': 't1', 'signal': '$abort'}), 1.3)
+    clients[ROS].state = ActionClientState.CANCELLED
+    officer.advance_tasks(1.4)
+    assert published.tst_response == []
+    assert [task.uuid for task in officer.executing] == ['a']
+    clients['/sam0/wait'].state = ActionClientState.DONE
+    officer.advance_tasks(1.5)
+    assert document(published.tst_response[-1])['task-uuid'] == 'm'
+    assert document(published.tst_response[-1])['response'] == 'finished'
