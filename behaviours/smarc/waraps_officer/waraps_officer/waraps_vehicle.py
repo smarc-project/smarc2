@@ -46,8 +46,9 @@ class Ros2WarapsVehicle:
             raise ValueError('robot_name parameter is required; it is the agent name on the broker')
         agent_uuid = node.declare_parameter('agent_uuid', '').get_parameter_value().string_value or str(uuid.uuid4())
         pulse_rate = node.declare_parameter('pulse_rate', 1.0).get_parameter_value().double_value
+        agent_type = node.declare_parameter('agent_type', 'air').get_parameter_value().string_value
         self._agent = Agent(
-            agent_type=node.declare_parameter('agent_type', 'air').get_parameter_value().string_value,
+            agent_type=agent_type,
             agent_uuid=agent_uuid,
             name=robot_name,
             rate_hz=pulse_rate,

@@ -20,9 +20,9 @@ class Ros2WarapsOfficer:
         if not robot_name:
             raise ValueError('robot_name parameter is required')
         pulse_rate = node.declare_parameter('pulse_rate', 1.0).get_parameter_value().double_value
-        tick_rate = node.declare_parameter('tick_rate', 10.0).get_parameter_value().double_value
         liveliness_s = node.declare_parameter('task_liveliness_timeout', 10.0).get_parameter_value().double_value
         health_timeout_s = node.declare_parameter('health_timeout_s', 10.0).get_parameter_value().double_value
+        tick_rate = node.declare_parameter('tick_rate', 10.0).get_parameter_value().double_value
         self._node = node
 
         self._direct_info_pub = node.create_publisher(String, Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC, 10)
