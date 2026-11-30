@@ -1,8 +1,8 @@
 """GentlerActionClient against a real GentlerActionServer on a private domain."""
 
 import json
-from collections.abc import Callable
 import time
+from collections.abc import Callable
 from types import SimpleNamespace
 
 import pytest
@@ -309,9 +309,6 @@ def bare_server(node: Node, accept: bool, loop_results: list[bool | None]) -> Ca
         ticks += 1
         return loop_results[min(ticks, len(loop_results)) - 1]
 
-    def ticks_so_far() -> int:
-        return ticks
-
     GentlerActionServer(node,
                         ACTION,
                         lambda goal: accept,
@@ -320,7 +317,7 @@ def bare_server(node: Node, accept: bool, loop_results: list[bool | None]) -> Ca
                         loop,
                         lambda: f'tick {ticks}',
                         loop_frequency=20.0)
-    return ticks_so_far
+    return lambda: ticks
 
 
 def test_bare_true_accepts_bare_none_keeps_looping_and_bare_true_succeeds(ros_graph):
