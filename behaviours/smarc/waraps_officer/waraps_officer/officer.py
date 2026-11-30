@@ -11,7 +11,7 @@ import json
 from collections.abc import Callable
 from dataclasses import replace
 
-from smarc_action_base.gentler_action_client import ClientReport
+from smarc_action_base.gentler_action_client import ClientReport, GentlerActionClient
 from smarc_action_base.smarc_action_base import SMARCActionClient
 
 from waraps_officer.commands import (
@@ -59,7 +59,7 @@ _STOP_STATUS = {
 class WarapsOfficer:
     def __init__(
         self,
-        client_factory: Callable[[str], object],
+        client_factory: Callable[[str], GentlerActionClient],
         name: str,
         rate_hz: float,
         liveliness_s: float,
@@ -329,7 +329,7 @@ class WarapsOfficer:
         report = task.client.poll()
         state = report.state
         # The server refused the cancel and keeps the goal running. Report that once and
-        # treat the task as running again; only a new stop (health, abort, enough) asks again.
+        # treat the task as running again; only a new stop (vehicle health, $abort, $enough) asks again.
         if report.cancel_refused and not task.cancel_refused:
             if task.status != WaraPSTaskStates.PAUSED:
                 task.status = WaraPSTaskStates.RUNNING

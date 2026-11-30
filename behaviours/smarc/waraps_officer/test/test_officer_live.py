@@ -60,11 +60,12 @@ def test_health_error_rejects_the_start(ros_graph):
 
 
 def test_a_task_runs_and_the_executing_list_empties(ros_graph):
-    ticks = {'n': 0}
+    ticks = 0
 
     def loop():
-        ticks['n'] += 1
-        return True if ticks['n'] >= 3 else None
+        nonlocal ticks
+        ticks += 1
+        return True if ticks >= 3 else None
 
     server = ros_graph('wait_server', ROOT)
     GentlerActionServer(server, 'wait', lambda goal: True, lambda: True, lambda: None, loop, lambda: 'working', 20.0)
@@ -106,11 +107,12 @@ def test_a_task_runs_and_the_executing_list_empties(ros_graph):
 
 def test_a_tasks_timeout_param_reaches_the_server_and_the_task_runs_past_it(ros_graph):
     goals = []
-    ticks = {'n': 0}
+    ticks = 0
 
     def loop() -> bool | None:
-        ticks['n'] += 1
-        return True if ticks['n'] >= 30 else None
+        nonlocal ticks
+        ticks += 1
+        return True if ticks >= 30 else None
 
     def take_goal(goal: dict) -> bool:
         goals.append(goal)
@@ -157,4 +159,4 @@ def test_a_tasks_timeout_param_reaches_the_server_and_the_task_runs_past_it(ros_
 
     assert (wait_for(ended, timeout_s=8.0) or {}).get('status') == 'finished'
     assert goals == [{'timeout': 0.5}]
-    assert ticks['n'] >= 30
+    assert ticks >= 30
