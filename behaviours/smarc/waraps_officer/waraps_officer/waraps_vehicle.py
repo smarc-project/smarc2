@@ -35,7 +35,6 @@ from waraps_officer.level1 import (
     scalar_json,
     sensor_info_json,
 )
-from waraps_officer.ros_clock import now_s
 
 
 class Ros2WarapsVehicle:
@@ -89,13 +88,18 @@ class Ros2WarapsVehicle:
     # ---- inputs -------------------------------------------------------------
 
     def _store_latlon(self, msg: GeoPoint) -> None:
-        self._latlon = LatLon(msg.latitude, msg.longitude, msg.altitude, now_s(self._node))
+        self._latlon = LatLon(
+            msg.latitude,
+            msg.longitude,
+            msg.altitude,
+            self._node.get_clock().now().nanoseconds * 1e-9,
+        )
 
     def _store_orientation(self, msg: Odometry) -> None:
-        self._orientation = (msg.pose.pose.orientation, now_s(self._node))
+        self._orientation = (msg.pose.pose.orientation, self._node.get_clock().now().nanoseconds * 1e-9)
 
     def _store_reading(self, waraps_topic: str, value: float) -> None:
-        self._readings[waraps_topic] = Reading(value, now_s(self._node))
+        self._readings[waraps_topic] = Reading(value, self._node.get_clock().now().nanoseconds * 1e-9)
 
     # ---- outputs ------------------------------------------------------------
 
@@ -118,7 +122,7 @@ class Ros2WarapsVehicle:
         return [t.name for t in found]
 
     def publish_pulse(self) -> None:
-        now = now_s(self._node)
+        now = self._node.get_clock().now().nanoseconds * 1e-9
         self._heartbeat_pub.publish(String(data=heartbeat_json(self._agent, self.current_levels(), now)))
 
         latlon = self._latlon

@@ -11,7 +11,6 @@ from std_msgs.msg import Empty, Int8, String
 
 from waraps_officer.commands import dumps
 from waraps_officer.officer import WarapsOfficer
-from waraps_officer.ros_clock import now_s
 
 
 class Ros2WarapsOfficer:
@@ -56,31 +55,31 @@ class Ros2WarapsOfficer:
         node.create_subscription(
             String,
             Topics.WARA_PS_EXEC_COMMAND_TOPIC,
-            lambda msg: officer.handle_exec_command(msg.data, now_s(node)),
+            lambda msg: officer.handle_exec_command(msg.data, node.get_clock().now().nanoseconds * 1e-9),
             10,
         )
         node.create_subscription(
             String,
             Topics.WARA_PS_TST_COMMAND_TOPIC,
-            lambda msg: officer.handle_tst_command(msg.data, now_s(node)),
+            lambda msg: officer.handle_tst_command(msg.data, node.get_clock().now().nanoseconds * 1e-9),
             10,
         )
         node.create_subscription(
             String,
             Topics.WARA_PS_ABORT_TOPIC,
-            lambda msg: officer.abort_all(now_s(node)),
+            lambda msg: officer.abort_all(node.get_clock().now().nanoseconds * 1e-9),
             10,
         )
         node.create_subscription(
             String,
             Topics.WARA_PS_ACTION_SERVER_HB_TOPIC,
-            lambda msg: officer.track_action_server(msg.data, now_s(node)),
+            lambda msg: officer.track_action_server(msg.data, node.get_clock().now().nanoseconds * 1e-9),
             10,
         )
         node.create_subscription(
             Int8,
             Topics.VEHICLE_HEALTH_TOPIC,
-            lambda msg: officer.update_vehicle_health(msg.data, now_s(node)),
+            lambda msg: officer.update_vehicle_health(msg.data, node.get_clock().now().nanoseconds * 1e-9),
             10,
         )
         self._level1_sub = node.create_subscription(
@@ -89,8 +88,8 @@ class Ros2WarapsOfficer:
             self._learn_agent_uuid_once,
             10,
         )
-        node.create_timer(1.0 / pulse_rate, lambda: officer.publish_status(now_s(node)))
-        node.create_timer(1.0 / tick_rate, lambda: officer.advance_tasks(now_s(node)))
+        node.create_timer(1.0 / pulse_rate, lambda: officer.publish_status(node.get_clock().now().nanoseconds * 1e-9))
+        node.create_timer(1.0 / tick_rate, lambda: officer.advance_tasks(node.get_clock().now().nanoseconds * 1e-9))
         node.get_logger().info(f"waraps_officer '{robot_name}', pulse {pulse_rate} Hz")
 
     def _learn_agent_uuid_once(self, msg: String) -> None:
