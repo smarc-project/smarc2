@@ -9,7 +9,7 @@ from smarc_action_base.gentler_action_server import GentlerActionServer
 from geodesy import utm
 from geographic_msgs.msg import GeoPoint
 from tf2_geometry_msgs import do_transform_pose_stamped
-from tf_transformations import euler_from_quaternion
+from transforms3d.euler import euler2quat, quat2euler
 from rclpy.time import Duration, Time
 from nav_msgs.srv import SetMap
 from nav_msgs.msg import OccupancyGrid
@@ -28,7 +28,6 @@ import time
 import math
 import json
 
-import tf_transformations
 
 from enum import Enum
 
@@ -461,8 +460,9 @@ class LoloProxOpsAction():
     
     def get_yaw_from_posestamped(self, ps:PoseStamped) -> float: 
         orientation_q = ps.pose.orientation
-        orientation_list = [orientation_q.x, orientation_q.y, orientation_q.z, orientation_q.w]
-        (roll, pitch, yaw) = euler_from_quaternion (orientation_list)
+        # transforms3d puts w first.
+        orientation_list = [orientation_q.w, orientation_q.x, orientation_q.y, orientation_q.z]
+        (roll, pitch, yaw) = quat2euler(orientation_list)
         #self._node.get_logger().error("roll pitch yaw: " +str(math.degrees(roll)) +", "+str(math.degrees(pitch))+", "+str(math.degrees(yaw)))
         return yaw
 
@@ -575,11 +575,12 @@ class LoloProxOpsAction():
         pose_stamp.header.frame_id = f"utm_{zone}_{band}"
 
         #Add yaw
-        quaternion_values = tf_transformations.quaternion_from_euler(0,0,yaw)
-        pose_stamp.pose.orientation.x = quaternion_values[0]
-        pose_stamp.pose.orientation.y = quaternion_values[1]
-        pose_stamp.pose.orientation.z = quaternion_values[2]
-        pose_stamp.pose.orientation.w = quaternion_values[3]
+        # euler2quat returns (w, x, y, z).
+        quaternion_values = euler2quat(0,0,yaw)
+        pose_stamp.pose.orientation.x = quaternion_values[1]
+        pose_stamp.pose.orientation.y = quaternion_values[2]
+        pose_stamp.pose.orientation.z = quaternion_values[3]
+        pose_stamp.pose.orientation.w = quaternion_values[0]
 
         t = self._tf_buffer.lookup_transform(
                 target_frame=self.frame_id,
@@ -633,15 +634,15 @@ class LoloProxOpsAction():
         robot_yaw_rad = 1
         robot_pitch_rad = 0
         robot_roll_rad = 0
-        pose_quaternion_values = tf_transformations.quaternion_from_euler(robot_roll_rad,
-                                                                          robot_pitch_rad,
-                                                                          robot_yaw_rad)
+        pose_quaternion_values = euler2quat(robot_roll_rad,
+                                            robot_pitch_rad,
+                                            robot_yaw_rad)
         self.robot_position.header.frame_id = 'map'
         self.robot_position.header.stamp = self._node.get_clock().now().to_msg()
-        self.robot_position.pose.orientation.x = pose_quaternion_values[0]
-        self.robot_position.pose.orientation.y = pose_quaternion_values[1]
-        self.robot_position.pose.orientation.z = pose_quaternion_values[2]
-        self.robot_position.pose.orientation.w = pose_quaternion_values[3]
+        self.robot_position.pose.orientation.x = pose_quaternion_values[1]
+        self.robot_position.pose.orientation.y = pose_quaternion_values[2]
+        self.robot_position.pose.orientation.z = pose_quaternion_values[3]
+        self.robot_position.pose.orientation.w = pose_quaternion_values[0]
         self.robot_position.pose.position.x = 50.0
         self.robot_position.pose.position.y = 50.0
         self.robot_position.pose.position.z = 0.0
@@ -650,14 +651,14 @@ class LoloProxOpsAction():
         target_yaw_rad = -1
         target_pitch_rad = 0
         target_roll_rad = 0
-        target_quaternion_values = tf_transformations.quaternion_from_euler(target_roll_rad,
-                                                                          target_pitch_rad,
-                                                                          target_yaw_rad)
+        target_quaternion_values = euler2quat(target_roll_rad,
+                                              target_pitch_rad,
+                                              target_yaw_rad)
         self.target_position.header.frame_id = 'map'
-        self.target_position.pose.orientation.x = target_quaternion_values[0]
-        self.target_position.pose.orientation.y = target_quaternion_values[1]
-        self.target_position.pose.orientation.z = target_quaternion_values[2]
-        self.target_position.pose.orientation.w = target_quaternion_values[3]
+        self.target_position.pose.orientation.x = target_quaternion_values[1]
+        self.target_position.pose.orientation.y = target_quaternion_values[2]
+        self.target_position.pose.orientation.z = target_quaternion_values[3]
+        self.target_position.pose.orientation.w = target_quaternion_values[0]
         self.target_position.pose.position.x = 50.0
         self.target_position.pose.position.y = 70.0
         self.target_position.pose.position.z = 0.0
@@ -670,13 +671,13 @@ class LoloProxOpsAction():
         l1 = PoseStamped()
         l1.header.frame_id = 'map'
         l1.header.stamp = self._node.get_clock().now().to_msg()
-        l1_q = tf_transformations.quaternion_from_euler(0,
-                                                        0,
-                                                        math.radians(225))
-        l1.pose.orientation.x = l1_q[0]
-        l1.pose.orientation.y = l1_q[1]
-        l1.pose.orientation.z = l1_q[2]
-        l1.pose.orientation.w = l1_q[3]
+        l1_q = euler2quat(0,
+                          0,
+                          math.radians(225))
+        l1.pose.orientation.x = l1_q[1]
+        l1.pose.orientation.y = l1_q[2]
+        l1.pose.orientation.z = l1_q[3]
+        l1.pose.orientation.w = l1_q[0]
         l1.pose.position.x = 20.0
         l1.pose.position.y = 20.0
         l1.pose.position.z = 0.0
@@ -685,13 +686,13 @@ class LoloProxOpsAction():
         l2 = PoseStamped()
         l2.header.frame_id = 'map'
         l2.header.stamp = self._node.get_clock().now().to_msg()
-        l2_q = tf_transformations.quaternion_from_euler(0,
-                                                        0,
-                                                        math.radians(45))
-        l2.pose.orientation.x = l2_q[0]
-        l2.pose.orientation.y = l2_q[1]
-        l2.pose.orientation.z = l2_q[2]
-        l2.pose.orientation.w = l2_q[3]
+        l2_q = euler2quat(0,
+                          0,
+                          math.radians(45))
+        l2.pose.orientation.x = l2_q[1]
+        l2.pose.orientation.y = l2_q[2]
+        l2.pose.orientation.z = l2_q[3]
+        l2.pose.orientation.w = l2_q[0]
         l2.pose.position.x = 80.0
         l2.pose.position.y = 80.0
         l2.pose.position.z = 0.0
