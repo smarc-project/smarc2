@@ -91,19 +91,22 @@ class Ros2WarapsVehicle:
 
     # ---- inputs -------------------------------------------------------------
 
+    def _now_s(self) -> float:
+        return self._node.get_clock().now().nanoseconds * 1e-9
+
     def _store_latlon(self, msg: GeoPoint) -> None:
         self._latlon = LatLon(
             msg.latitude,
             msg.longitude,
             msg.altitude,
-            self._node.get_clock().now().nanoseconds * 1e-9,
+            self._now_s(),
         )
 
     def _store_orientation(self, msg: Odometry) -> None:
-        self._orientation = (msg.pose.pose.orientation, self._node.get_clock().now().nanoseconds * 1e-9)
+        self._orientation = (msg.pose.pose.orientation, self._now_s())
 
     def _store_reading(self, waraps_topic: str, value: float) -> None:
-        self._readings[waraps_topic] = Reading(value, self._node.get_clock().now().nanoseconds * 1e-9)
+        self._readings[waraps_topic] = Reading(value, self._now_s())
 
     def _store_health(self, health: int) -> None:
         # An unknown value still replaces the last one, so an old 'ready' is not kept on show.
@@ -132,7 +135,7 @@ class Ros2WarapsVehicle:
         return [t.name for t in found]
 
     def publish_pulse(self) -> None:
-        now = self._node.get_clock().now().nanoseconds * 1e-9
+        now = self._now_s()
         self._heartbeat_pub.publish(String(data=heartbeat_json(self._agent, self.current_levels(), now)))
 
         latlon = self._latlon
