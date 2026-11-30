@@ -19,11 +19,10 @@ class GentlerServiceServer:
     happens to the node that called it. What the params mean is the service's
     business: `on_set_received` gets them and returns None when it took them,
     or the reason it refused them, which goes back to the caller as the reply's
-    message (the officer forwards it as the WARA-PS fail-reason).
+    failure_reason (the officer forwards it as the WARA-PS fail-reason).
+    The service's state is only on the heartbeat.
     """
 
-    # The officer calls `<name>/set` for a name it read from the heartbeat, so the
-    # suffix lives here once and the caller reads it.
     SET_SERVICE = 'set'
     HEARTBEAT_PERIOD_S = 1.0
     FAILED_STATE = 'failed: a callback of this service threw, restart it'
@@ -56,32 +55,27 @@ class GentlerServiceServer:
             self._publish_heartbeat,
             callback_group=callback_group)
 
-    @property
-    def namespaced_name(self) -> str:
-        """The name the heartbeat carries, e.g. `/sam0/geofence`."""
-        return self._namespaced_name
-
     def _set_callback(self,
                       request: BaseService.Request,
                       response: BaseService.Response) -> BaseService.Response:
         response.accepted = False
         if self._user_failure:
-            response.message = 'Refused: a callback of this service failed earlier, restart it'
+            response.failure_reason = f'Refused: {self.FAILED_STATE}'
             return response
 
         try:
-            envelope = json.loads(request.request.data)
+            task = json.loads(request.envelope.data)
         except json.JSONDecodeError as e:
-            response.message = f'Refused: request is not JSON: {e}'
+            response.failure_reason = f'Refused: envelope is not JSON: {e}'
             return response
         # The envelope follows the task spec, so the uuid is what the heartbeat
         # reports back. A set without one could not be told apart from the last.
-        if not isinstance(envelope, dict) or 'task-uuid' not in envelope:
-            response.message = 'Refused: request has no task-uuid'
+        if not isinstance(task, dict) or 'task-uuid' not in task:
+            response.failure_reason = 'Refused: envelope has no task-uuid'
             return response
-        params = envelope.get('params', {})
+        params = task.get('params', {})
         if not isinstance(params, dict):
-            response.message = 'Refused: params is not a JSON object'
+            response.failure_reason = 'Refused: params is not a JSON object'
             return response
 
         try:
@@ -91,26 +85,16 @@ class GentlerServiceServer:
             # an unknown state, so it refuses everything until someone restarts it.
             self._node.get_logger().error(f'Exception in on_set_received of {self._namespaced_name}:\n {e}')
             self._user_failure = True
-            response.message = f'Refused: the service failed on this request: {e}'
+            response.failure_reason = f'Refused: the service failed on this request: {e}'
             return response
         # A refusal answers with the service's own reason, which the officer
         # forwards as the WARA-PS fail-reason.
         if refusal is not None:
-            response.message = refusal
+            response.failure_reason = refusal
             return response
 
-        # The service took the set, so this uuid is the latest whatever the
-        # state read below does.
-        self._last_set_uuid = envelope['task-uuid']
+        self._last_set_uuid = task['task-uuid']
         response.accepted = True
-        try:
-            response.message = self._give_state()
-        except Exception as e:
-            # The set was taken and cannot be untaken, so the reply stays accepted;
-            # the latch stops any further set into a service we cannot read.
-            self._node.get_logger().error(f'Exception in give_state of {self._namespaced_name}:\n {e}')
-            self._user_failure = True
-            response.message = f'Accepted, but the state could not be read: {e}'
         return response
 
     def _publish_heartbeat(self) -> None:
@@ -125,6 +109,9 @@ class GentlerServiceServer:
                 self._user_failure = True
         self._hb_pub.publish(String(data=json.dumps({
             'name': self._namespaced_name,
+            # The resolved name, so a caller calls exactly this and never joins
+            # the name and the set suffix itself.
+            'set-service': self._service.service_name,
             'state': state,
             'last-set-uuid': self._last_set_uuid,
         })))

@@ -37,7 +37,7 @@ client.get_ready()                # forget this goal, allow the next send()
 
 ## GentlerServiceServer
 
-A task that any node can start, and that keeps running if whoever started it goes away. An action server takes one client at a time; this is a plain ROS service of type `smarc_msgs/srv/BaseService` (request: JSON string, reply: `accepted` and a `message`).
+A task that any node can start, and that keeps running if whoever started it goes away. An action server takes one client at a time; this is a plain ROS service of type `smarc_msgs/srv/BaseService` (request: the task envelope as a JSON string in `envelope`, reply: `accepted` and a `failure_reason` that is empty when accepted).
 
 ```python
 from smarc_action_base.gentler_service_server import GentlerServiceServer
@@ -45,11 +45,11 @@ from smarc_action_base.gentler_service_server import GentlerServiceServer
 server = GentlerServiceServer(node, 'geofence', on_set_received, give_state)
 ```
 
-- The service is `<service_name>/set` (`GentlerServiceServer.SET_SERVICE`), under the node's namespace. The request is a task envelope, `{"task-uuid": ..., "name": ..., "agents": [...], "params": {...}}`.
+- The service is `<service_name>/set` under the node's namespace. The envelope is `{"task-uuid": ..., "name": ..., "agents": [...], "params": {...}}`.
 - `on_set_received(params: dict) -> str | None` gets the `params` and returns `None` when it took them, or the reason it refused them. What the params mean (enable, disable, anything else) is up to the service.
-- On accept, the reply's `message` is `give_state()` after the call. On a refusal it is the reason, so the caller can pass it on (the officer sends it as the WARA-PS `fail-reason`). Bad JSON, a missing `task-uuid`, params that are not an object, and a server that failed earlier are refused the same way, with the server's own reason.
-- If `on_set_received` or `give_state` throws, the server refuses every later set until it is restarted, the same as `GentlerActionServer`. A set that `on_set_received` already took stays accepted even if `give_state` then throws. From then on the heartbeat stops asking `give_state` and reports `GentlerServiceServer.FAILED_STATE`.
-- Once a second it publishes `{"name": "/<ns>/<service_name>", "state": give_state(), "last-set-uuid": ...}` on `Topics.WARA_PS_SERVICE_HB_TOPIC`. `last-set-uuid` is the `task-uuid` of the last accepted set, or `null`.
+- A refusal's reason comes back in `failure_reason`, so the caller can pass it on (the officer sends it as the WARA-PS `fail-reason`). Bad JSON, a missing `task-uuid`, params that are not an object, and a server that failed earlier are refused the same way, with the server's own reason.
+- The reply never carries the state. The state is on the heartbeat: once a second it publishes `{"name": "/<ns>/<service_name>", "set-service": "/<ns>/<service_name>/set", "state": give_state(), "last-set-uuid": ...}` on `Topics.WARA_PS_SERVICE_HB_TOPIC`. `set-service` is the resolved name to call as it is. `last-set-uuid` is the `task-uuid` of the last accepted set, or `null`.
+- If `on_set_received` or `give_state` throws, the server refuses every later set until it is restarted, the same as `GentlerActionServer`, and the heartbeat stops asking `give_state` and reports `GentlerServiceServer.FAILED_STATE`.
 - The service and the heartbeat share one callback group, so your two callbacks never run at the same time.
 
 Tests live in `tests/` and run against a real server on a private `ROS_DOMAIN_ID`: `python3 -m pytest` from this directory, or `colcon test --packages-select smarc_action_base`.

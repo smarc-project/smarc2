@@ -1,6 +1,6 @@
 # request message: the task envelope as JSON (task-uuid, name, agents, params)
-std_msgs/String request
+std_msgs/String envelope
 ---
 # response message
 bool accepted
-string message
+string failure_reason   # empty when accepted
