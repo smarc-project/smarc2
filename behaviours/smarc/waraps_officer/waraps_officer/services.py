@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from waraps_officer.commands import CallService, Rejection, json_object, parse_service_command
 from waraps_officer.replies import ServiceExecutionInfo, ServiceFeedback, ServiceRow, TaskReply, TaskResponse
-from waraps_officer.tasks import AvailableTask, waraps_task_name
+from waraps_officer.tasks import AvailableTask, find_by_name, forget_silent, heard_heartbeat, waraps_task_name
 
 # Called with the service's (accepted, failure_reason) once it answers.
 ServiceAnswer = Callable[[bool, str], None]
@@ -64,32 +64,33 @@ class WarapsServices:
     # ---- things other nodes say --------------------------------------------
 
     def track_service(self, ros_name: str, now_s: float) -> None:
-        ros_name = (ros_name or '').strip()
-        if not ros_name:
+        service = heard_heartbeat(ros_name, now_s)
+        if service is None:
             return
-        self.available[ros_name] = AvailableTask(waraps_task_name(ros_name), ros_name, now_s)
+        self.available[service.ros_name] = service
         # Made once, when the service is first heard: a client made just before its first
         # call could send before it has found the service, and that request is lost.
-        if ros_name not in self._callers:
-            self._callers[ros_name] = self._caller_factory(ros_name)
+        if service.ros_name not in self._callers:
+            self._callers[service.ros_name] = self._caller_factory(service.ros_name)
 
     def track_running(self, ros_name: str, now_s: float) -> None:
-        ros_name = (ros_name or '').strip()
-        if ros_name:
-            self.running[ros_name] = AvailableTask(waraps_task_name(ros_name), ros_name, now_s)
+        service = heard_heartbeat(ros_name, now_s)
+        if service is not None:
+            self.running[service.ros_name] = service
 
     def handle_command(self, command_json: str, now_s: float) -> None:
         command = parse_service_command(json_object(command_json))
         if isinstance(command, Rejection):
             self._respond(command, TaskResponse.FAILED, command.reason)
             return
-        service = next((item for item in self.available.values() if item.name == command.name), None)
+        service = find_by_name(self.available, command.name)
         if service is None:
             self._respond(command, TaskResponse.FAILED, 'service not available')
             return
         # The client's callback only stores the answer, and finish_calls replies on the next
-        # tick: the officer's loop never waits on a service, and the callback, which the
-        # executor may run beside a timer, touches nothing else.
+        # tick, so the officer's loop never waits on a service. rclpy runs that callback as its
+        # own executor task, outside the node's callback group; storing one field keeps it safe
+        # even if the node is ever spun multi-threaded.
         pending = _PendingCall(command, now_s)
         self._pending.append(pending)
 
@@ -115,14 +116,14 @@ class WarapsServices:
     # ---- time ---------------------------------------------------------------
 
     def publish_status(self, now_s: float) -> None:
-        _forget_silent(self.available, now_s, self._liveliness_s)
-        _forget_silent(self.running, now_s, self._liveliness_s)
-        executing = [_row(service) for service in self.running.values()]
+        forget_silent(self.available, now_s, self._liveliness_s)
+        forget_silent(self.running, now_s, self._liveliness_s)
+        executing = [_service_row(service) for service in self.running.values()]
         self._publish_execution_info(ServiceExecutionInfo(
             name=self._name,
             rate=self._rate_hz,
             stamp=now_s,
-            available=tuple(_row(service) for service in self.available.values()),
+            available=tuple(_service_row(service) for service in self.available.values()),
             executing=tuple(executing),
         ))
         self._publish_executing(executing)
@@ -153,10 +154,5 @@ class WarapsServices:
         self._publish_response(TaskReply(self._agent_uuid(), command.com_uuid, command.task_uuid, response, fail_reason))
 
 
-def _row(service: AvailableTask) -> ServiceRow:
+def _service_row(service: AvailableTask) -> ServiceRow:
     return ServiceRow(service.name, service.last_seen, service.ros_name)
-
-
-def _forget_silent(heard: dict[str, AvailableTask], now_s: float, liveliness_s: float) -> None:
-    for ros_name in [name for name, service in heard.items() if now_s - service.last_seen > liveliness_s]:
-        heard.pop(ros_name)
