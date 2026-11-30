@@ -115,6 +115,13 @@ def test_refused_set_replies_the_callbacks_reason(ros_graph: MakeNode) -> None:
     assert service.sets == [{'enabled': True}]
 
 
+def test_an_empty_refusal_still_has_a_reason(ros_graph: MakeNode) -> None:
+    ScriptedService(ros_graph('server'), refusal='')
+    reply = call(ros_graph('client'), envelope('u1'))
+    assert reply.accepted is False
+    assert reply.failure_reason == 'Refused: no reason given'
+
+
 def test_bad_json_is_refused_without_calling_back(ros_graph: MakeNode) -> None:
     service = ScriptedService(ros_graph('server'))
     client = ros_graph('client')

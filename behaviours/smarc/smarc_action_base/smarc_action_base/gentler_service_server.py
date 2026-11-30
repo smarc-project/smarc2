@@ -89,8 +89,9 @@ class GentlerServiceServer:
             return response
         # A refusal answers with the service's own reason, which the officer
         # forwards as the WARA-PS fail-reason.
+        # An empty reason would read as no failure, so it gets one.
         if refusal is not None:
-            response.failure_reason = refusal
+            response.failure_reason = refusal or 'Refused: no reason given'
             return response
 
         self._last_set_uuid = task['task-uuid']
