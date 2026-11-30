@@ -283,6 +283,7 @@
 -  WARA_PS_SENSOR_PITCH_TOPIC :  'waraps/sensor/pitch'
 -  WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC :  'waraps/sensor/executing_tasks'
 -  WARA_PS_SENSOR_BT_TOPIC :  'waraps/sensor/bt'
+-  WARA_PS_SENSOR_HEALTH_TOPIC :  'waraps/sensor/health' 
 -  WARA_PS_DIRECT_EXECUTION_INFO_TOPIC :  'waraps/direct_execution_info'
 -  WARA_PS_EXEC_RESPONSE_TOPIC :  'waraps/exec/response'
 -  WARA_PS_EXEC_FEEDBACK_TOPIC :  'waraps/exec/feedback'

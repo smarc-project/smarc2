@@ -36,10 +36,10 @@ class EvoloDeploy():
         self.deploy_pub = self._node.create_publisher(String, evoloTopics.EVOLO_CAPTAIN_TO, 10, callback_group=self.publisher_callback_group)
         self._node.get_logger().info("Action server started")
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         self._node.get_logger().info(f"Received goal request: {goal_request}")
         # Here you would typically validate the goal request
-        # Return True to accept the goal, False to reject it
+        # Return (True, '') to accept the goal, or (False, why) to reject it
 
         try: 
             self.unit_to_deploy = goal_request['unit']
@@ -63,8 +63,8 @@ class EvoloDeploy():
 
         except Exception as e:
             self._node.get_logger().error(f"Error parsing goal: {e}")
-            return False
-        return True
+            return False, f'Error parsing goal: {e}'
+        return True, ''
     
     def _on_cancel_received(self) -> bool:
         self._node.get_logger().info("Received cancel request")
@@ -77,10 +77,10 @@ class EvoloDeploy():
         # Here you would typically set up any necessary state or resources
         # This is run once before the loop starts, after you accept the goal
 
-    def _loop_inner(self) -> bool | None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         # Return true right away. Hopefully one publication of "realease" is enough.
         # Otherwire keep publishing here for a few seconds
-        return True
+        return True, ''
 
     def _give_feedback(self) -> str:
         feedback = "Deploy feedback"

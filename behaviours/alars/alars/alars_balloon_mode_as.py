@@ -63,9 +63,9 @@ class BalloonModeAction():
             loop_frequency=LOOP_FREQUENCY
         )
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         self._node.get_logger().info(f"Received goal request: {goal_request}")
-        return True
+        return True, ''
     
     def _on_cancel_received(self) -> bool:
         self._node.get_logger().info("Received cancel request")
@@ -75,21 +75,21 @@ class BalloonModeAction():
         self._node.get_logger().info("Preparing loop for action execution")
         self._last_angle = None
 
-    def _loop_inner(self) -> bool | None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         # project the rope force onto the horizontal plane
         f_xy = np.linalg.norm(self._rope_force[:2])
         angle = np.arctan2(f_xy, -self._rope_force[2])
         if self._node.get_clock().now() - self._last_sub_time > rclpy.duration.Duration(seconds=self._rope_force_timeout):
                 self._node.get_logger().warn("Rope force data timeout. Stopping the drone.")
-                return False
+                return False, 'Rope force data timeout. Stopping the drone.'
         if self._last_angle is None:
             self._last_angle = angle
         if angle < self._min_angle:
             self._last_angle = angle
-            return None
+            return None, ''
         if np.linalg.norm(self._rope_force) < self._min_force_magnitude:
             self._last_angle = angle
-            return None
+            return None, ''
         amplitude = self._K_p * (angle - self._min_angle) + self._K_d * (angle - self._last_angle)/(1/LOOP_FREQUENCY)
         self._last_angle = angle
         # limit the amplitude to max_vel
@@ -97,7 +97,7 @@ class BalloonModeAction():
         # create a velocity vector in the direction of the rope
         vel = amplitude * self._rope_force[:2] / f_xy 
         self._publish_velocity(vel[0], vel[1])
-        return None
+        return None, ''
     
     def _give_feedback(self) -> str:
         feedback = f"Action is in progress"

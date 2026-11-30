@@ -6,20 +6,23 @@ officer, and each output the officer has is a publisher here.
 
 import rclpy
 from rclpy.node import Node
+from smarc_action_base.gentler_action_client import GentlerActionClient
 from smarc_msgs.msg import Topics
 from std_msgs.msg import Empty, Int8, String
 
-from waraps_officer.commands import dumps
+from waraps_officer.replies import dumps
 from waraps_officer.officer import WarapsOfficer
 
 
 class Ros2WarapsOfficer:
     def __init__(self, node: Node) -> None:
-        gp = node.declare_parameter
-        robot_name = gp('robot_name', '').value
+        robot_name = node.declare_parameter('robot_name', '').get_parameter_value().string_value
         if not robot_name:
             raise ValueError('robot_name parameter is required')
-        pulse_rate = gp('pulse_rate', 1.0).value
+        pulse_rate = node.declare_parameter('pulse_rate', 1.0).get_parameter_value().double_value
+        liveliness_s = node.declare_parameter('task_liveliness_timeout', 10.0).get_parameter_value().double_value
+        health_timeout_s = node.declare_parameter('health_timeout_s', 10.0).get_parameter_value().double_value
+        tick_rate = node.declare_parameter('tick_rate', 10.0).get_parameter_value().double_value
         self._node = node
 
         self._direct_info_pub = node.create_publisher(String, Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC, 10)
@@ -33,11 +36,11 @@ class Ros2WarapsOfficer:
         self._health_pub = node.create_publisher(Int8, Topics.OFFICER_HEALTH_TOPIC, 10)
 
         self._officer = WarapsOfficer(
-            client_factory=lambda ros_name: gentler_client(node, ros_name),
+            client_factory=lambda ros_name: GentlerActionClient(node, ros_name),
             name=robot_name,
             rate_hz=pulse_rate,
-            liveliness_s=gp('task_liveliness_timeout', 10.0).value,
-            health_timeout_s=gp('health_timeout_s', 10.0).value,
+            liveliness_s=liveliness_s,
+            health_timeout_s=health_timeout_s,
             publish_abort=lambda: self._abort_pub.publish(Empty()),
             publish_health=lambda level: self._health_pub.publish(Int8(data=level)),
             publish_exec_response=lambda payload: self._exec_response_pub.publish(String(data=dumps(payload))),
@@ -87,7 +90,7 @@ class Ros2WarapsOfficer:
             10,
         )
         node.create_timer(1.0 / pulse_rate, lambda: officer.publish_status(self._now_s()))
-        node.create_timer(1.0 / gp('tick_rate', 10.0).value, lambda: officer.advance_tasks(self._now_s()))
+        node.create_timer(1.0 / tick_rate, lambda: officer.advance_tasks(self._now_s()))
         node.get_logger().info(f"waraps_officer '{robot_name}', pulse {pulse_rate} Hz")
 
     def _now_s(self) -> float:
@@ -98,39 +101,6 @@ class Ros2WarapsOfficer:
         if self._officer.learn_agent_uuid(msg.data) and self._level1_sub is not None:
             self._node.destroy_subscription(self._level1_sub)
             self._level1_sub = None
-
-
-def gentler_client(node: Node, ros_name: str) -> object:
-    from smarc_action_base.gentler_action_client import ClientReport, GentlerActionClient
-    from smarc_action_base.smarc_action_base import ActionClientState
-
-    class _Client:
-        """Hands the goal its own timeout. The client keeps one timeout_s for its life."""
-
-        def __init__(self) -> None:
-            self._client = GentlerActionClient(node, ros_name, timeout_s=None)
-
-        @property
-        def state(self) -> ActionClientState:
-            return self._client.state
-
-        def poll(self) -> ClientReport:
-            return self._client.poll()
-
-        def send(self, goal_json: str, timeout_s: float | None) -> bool:
-            self._client._timeout_s = timeout_s
-            return self._client.send(goal_json)
-
-        def cancel(self) -> None:
-            self._client.cancel()
-
-        def get_ready(self) -> None:
-            self._client.get_ready()
-
-        def server_alive(self, timeout_s: float = 0.0) -> bool:
-            return self._client.server_alive(timeout_s=timeout_s)
-
-    return _Client()
 
 
 def main(args: list[str] | None = None) -> None:

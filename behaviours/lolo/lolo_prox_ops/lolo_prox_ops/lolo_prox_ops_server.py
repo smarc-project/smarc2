@@ -9,7 +9,7 @@ from smarc_action_base.gentler_action_server import GentlerActionServer
 from geodesy import utm
 from geographic_msgs.msg import GeoPoint
 from tf2_geometry_msgs import do_transform_pose_stamped
-from tf_transformations import euler_from_quaternion
+from transforms3d.euler import euler2quat, quat2euler
 from rclpy.time import Duration, Time
 from nav_msgs.srv import SetMap
 from nav_msgs.msg import OccupancyGrid
@@ -27,8 +27,6 @@ import numpy as np
 import time
 import math
 import json
-
-import tf_transformations
 
 from enum import Enum
 
@@ -120,9 +118,21 @@ class LoloProxOpsAction():
         while not self.set_map_cli.wait_for_service(timeout_sec=1.0):
             self._node.get_logger().info('Waiting for set map service...')
 
+        # Prox-ops' own topics belong to this subsystem, not to every lolo node,
+        # so they are node params (relative names, under the robot's namespace)
+        # instead of lolo_msgs Topics constants.
+        def topic_param(name: str, default: str) -> str:
+            return self._node.declare_parameter(name, default).get_parameter_value().string_value
+        map_topic = topic_param('map_topic', 'proxops/map')
+        path_topic = topic_param('path_topic', 'proxops/path')
+        target_topic = topic_param('target_topic', 'proxops/target')
+        done_topic = topic_param('done_topic', 'proxops/done')
+        yawrate_request_topic = topic_param('yawrate_request_topic', 'proxops/yawrate_request')
+        rpm_request_topic = topic_param('rpm_request_topic', 'proxops/rpm_request')
+
         # Publishers
-        self.map_pub = self._node.create_publisher(OccupancyGrid, 'proxops/map',10, callback_group=self.publisher_callback_group)
-        self.path_pub = self._node.create_publisher(Path, 'proxops/path',10, callback_group=self.publisher_callback_group)
+        self.map_pub = self._node.create_publisher(OccupancyGrid, map_topic,10, callback_group=self.publisher_callback_group)
+        self.path_pub = self._node.create_publisher(Path, path_topic,10, callback_group=self.publisher_callback_group)
         self.rpm_pub = self._node.create_publisher(Float32, loloTopics.RPM_SETPOINT, 10, callback_group=self.publisher_callback_group)
         self.yaw_pub = self._node.create_publisher(Float32, loloTopics.YAW_SETPOINT, 10, callback_group=self.publisher_callback_group)
         self.yawrate_pub = self._node.create_publisher(Float32, loloTopics.YAW_RATE_SETPOINT, 10, callback_group=self.publisher_callback_group)
@@ -131,18 +141,18 @@ class LoloProxOpsAction():
 
         # Subscribers
         self.altitude_sub = self._node.create_subscription(Float32, smarcTopics.ALTITUDE_TOPIC, self.altitude_callback,10, callback_group=self.subscriber_callback_group)
-        self.target_sub = self._node.create_subscription(PoseStamped, 'proxops/target', self.target_callback,10, callback_group=self.subscriber_callback_group2)
+        self.target_sub = self._node.create_subscription(PoseStamped, target_topic, self.target_callback,10, callback_group=self.subscriber_callback_group2)
         self.robot_sub = self._node.create_subscription(Odometry, smarcTopics.ODOM_TOPIC, self.robot_odom_callback,10, callback_group=self.subscriber_callback_group)
-        self.done_sub = self._node.create_subscription(Empty, 'proxops/done', self.done_callback,10, callback_group=self.subscriber_callback_group)
-        self.done_sub = self._node.create_subscription(Float32, 'proxops/yawrate_request', self.yawrate_callback,10, callback_group=self.subscriber_callback_group)
-        self.done_sub = self._node.create_subscription(Float32, 'proxops/rpm_request', self.rpm_callback,10, callback_group=self.subscriber_callback_group)
+        self.done_sub = self._node.create_subscription(Empty, done_topic, self.done_callback,10, callback_group=self.subscriber_callback_group)
+        self.done_sub = self._node.create_subscription(Float32, yawrate_request_topic, self.yawrate_callback,10, callback_group=self.subscriber_callback_group)
+        self.done_sub = self._node.create_subscription(Float32, rpm_request_topic, self.rpm_callback,10, callback_group=self.subscriber_callback_group)
 
         self._node.get_logger().info("Action server started")
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         self._node.get_logger().info(f"Received goal request: {goal_request}")
         # Here you would typically validate the goal request
-        # Return True to accept the goal, False to reject it
+        # Return (True, '') to accept the goal, or (False, why) to reject it
         params = json.loads(goal_request['json-params'])
 
         self._node.get_logger().info(f"params: {params}")
@@ -203,10 +213,10 @@ class LoloProxOpsAction():
             
             #Publish map for logging
             self.map_pub.publish(self.map)
-            return True
+            return True, ''
         
         self._node.get_logger().info('Failed to set map. Will not accept goal')
-        return False
+        return False, 'Failed to set map. Will not accept goal.'
     
     def _on_cancel_received(self) -> bool:
         self._node.get_logger().info("Received cancel request")
@@ -222,24 +232,24 @@ class LoloProxOpsAction():
         self.action_started_time = int(self._node.get_clock().now().nanoseconds * 1e-9)
         self.current_action_phase = self.ACTION_PHASE.LOITER
 
-    def _loop_inner(self) -> bool | None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         # Here you would typically perform the main logic of the action
-        # Return True to indicate success, False for failure, or None to continue
+        # Return (True, '') for success, (False, why) for failure, or (None, '') to continue
         # This is run after _prepare_loop call at "loop_frequency" Hz
 
         #Check for timeout
         time_now = int(self._node.get_clock().now().nanoseconds * 1e-9)
         runtime = (time_now - self.action_started_time)
         if(runtime > self.timeout):
-            return False # Failure
+            return False, 'Action timed out.' # Failure
 
         #Do different things depending on action phase
         if(self.current_action_phase == self.ACTION_PHASE.STANDBY):
             self._node.get_logger().error("Something went wrong.")
-            return False # Failure
+            return False, 'Something went wrong.' # Failure
         if(self.current_action_phase == self.ACTION_PHASE.DONE):
             self._node.get_logger().info("Action success.")
-            return True # Success
+            return True, '' # Success
 
         #if docking station location is unknown current_action_pahse -> LOITER
         #if distance to docking station==far away current_action_pahse -> LONG_DISTANCE
@@ -247,7 +257,7 @@ class LoloProxOpsAction():
 
         if(self.robot_position is None or (time_now - self.robot_position_time) > 10):
             self._node.get_logger().error("ERROR no robot position")
-            return None
+            return None, ''
 
         #Debug prints
         if(self.target_position_time != None):
@@ -313,7 +323,7 @@ class LoloProxOpsAction():
                     yaw_setpoint.data = self.get_yaw_from_path(self.robot_position, result)
                 else: 
                     self._node.get_logger().error("Failed to plan path")
-                    return False #FAIL
+                    return False, 'Failed to plan path.' #FAIL
                 
             #publish setpoints
             self.rpm_pub.publish(rpm_setpoint)
@@ -354,7 +364,7 @@ class LoloProxOpsAction():
                     self.roll_pub.publish(roll_setpoint)
                 else: 
                     self._node.get_logger().error("Failed to plan path")
-                    return False #FAIL
+                    return False, 'Failed to plan path.' #FAIL
             else:
                 # Set target yaw = docking station + 10m ahead
                 # Set RPM = SLOW if distance to target < 2m
@@ -404,7 +414,7 @@ class LoloProxOpsAction():
             self.roll_pub.publish(roll_setpoint)
 
             
-        return None
+        return None, ''
     
     def _give_feedback(self) -> str:
         time_now = int(self._node.get_clock().now().nanoseconds * 1e-9)
@@ -449,8 +459,9 @@ class LoloProxOpsAction():
     
     def get_yaw_from_posestamped(self, ps:PoseStamped) -> float: 
         orientation_q = ps.pose.orientation
-        orientation_list = [orientation_q.x, orientation_q.y, orientation_q.z, orientation_q.w]
-        (roll, pitch, yaw) = euler_from_quaternion (orientation_list)
+        # transforms3d puts w first.
+        orientation_list = [orientation_q.w, orientation_q.x, orientation_q.y, orientation_q.z]
+        (roll, pitch, yaw) = quat2euler(orientation_list)
         #self._node.get_logger().error("roll pitch yaw: " +str(math.degrees(roll)) +", "+str(math.degrees(pitch))+", "+str(math.degrees(yaw)))
         return yaw
 
@@ -563,11 +574,12 @@ class LoloProxOpsAction():
         pose_stamp.header.frame_id = f"utm_{zone}_{band}"
 
         #Add yaw
-        quaternion_values = tf_transformations.quaternion_from_euler(0,0,yaw)
-        pose_stamp.pose.orientation.x = quaternion_values[0]
-        pose_stamp.pose.orientation.y = quaternion_values[1]
-        pose_stamp.pose.orientation.z = quaternion_values[2]
-        pose_stamp.pose.orientation.w = quaternion_values[3]
+        # euler2quat returns (w, x, y, z).
+        quaternion_values = euler2quat(0,0,yaw)
+        pose_stamp.pose.orientation.x = quaternion_values[1]
+        pose_stamp.pose.orientation.y = quaternion_values[2]
+        pose_stamp.pose.orientation.z = quaternion_values[3]
+        pose_stamp.pose.orientation.w = quaternion_values[0]
 
         t = self._tf_buffer.lookup_transform(
                 target_frame=self.frame_id,
@@ -621,15 +633,15 @@ class LoloProxOpsAction():
         robot_yaw_rad = 1
         robot_pitch_rad = 0
         robot_roll_rad = 0
-        pose_quaternion_values = tf_transformations.quaternion_from_euler(robot_roll_rad,
-                                                                          robot_pitch_rad,
-                                                                          robot_yaw_rad)
+        pose_quaternion_values = euler2quat(robot_roll_rad,
+                                            robot_pitch_rad,
+                                            robot_yaw_rad)
         self.robot_position.header.frame_id = 'map'
         self.robot_position.header.stamp = self._node.get_clock().now().to_msg()
-        self.robot_position.pose.orientation.x = pose_quaternion_values[0]
-        self.robot_position.pose.orientation.y = pose_quaternion_values[1]
-        self.robot_position.pose.orientation.z = pose_quaternion_values[2]
-        self.robot_position.pose.orientation.w = pose_quaternion_values[3]
+        self.robot_position.pose.orientation.x = pose_quaternion_values[1]
+        self.robot_position.pose.orientation.y = pose_quaternion_values[2]
+        self.robot_position.pose.orientation.z = pose_quaternion_values[3]
+        self.robot_position.pose.orientation.w = pose_quaternion_values[0]
         self.robot_position.pose.position.x = 50.0
         self.robot_position.pose.position.y = 50.0
         self.robot_position.pose.position.z = 0.0
@@ -638,14 +650,14 @@ class LoloProxOpsAction():
         target_yaw_rad = -1
         target_pitch_rad = 0
         target_roll_rad = 0
-        target_quaternion_values = tf_transformations.quaternion_from_euler(target_roll_rad,
-                                                                          target_pitch_rad,
-                                                                          target_yaw_rad)
+        target_quaternion_values = euler2quat(target_roll_rad,
+                                              target_pitch_rad,
+                                              target_yaw_rad)
         self.target_position.header.frame_id = 'map'
-        self.target_position.pose.orientation.x = target_quaternion_values[0]
-        self.target_position.pose.orientation.y = target_quaternion_values[1]
-        self.target_position.pose.orientation.z = target_quaternion_values[2]
-        self.target_position.pose.orientation.w = target_quaternion_values[3]
+        self.target_position.pose.orientation.x = target_quaternion_values[1]
+        self.target_position.pose.orientation.y = target_quaternion_values[2]
+        self.target_position.pose.orientation.z = target_quaternion_values[3]
+        self.target_position.pose.orientation.w = target_quaternion_values[0]
         self.target_position.pose.position.x = 50.0
         self.target_position.pose.position.y = 70.0
         self.target_position.pose.position.z = 0.0
@@ -658,13 +670,13 @@ class LoloProxOpsAction():
         l1 = PoseStamped()
         l1.header.frame_id = 'map'
         l1.header.stamp = self._node.get_clock().now().to_msg()
-        l1_q = tf_transformations.quaternion_from_euler(0,
-                                                        0,
-                                                        math.radians(225))
-        l1.pose.orientation.x = l1_q[0]
-        l1.pose.orientation.y = l1_q[1]
-        l1.pose.orientation.z = l1_q[2]
-        l1.pose.orientation.w = l1_q[3]
+        l1_q = euler2quat(0,
+                          0,
+                          math.radians(225))
+        l1.pose.orientation.x = l1_q[1]
+        l1.pose.orientation.y = l1_q[2]
+        l1.pose.orientation.z = l1_q[3]
+        l1.pose.orientation.w = l1_q[0]
         l1.pose.position.x = 20.0
         l1.pose.position.y = 20.0
         l1.pose.position.z = 0.0
@@ -673,13 +685,13 @@ class LoloProxOpsAction():
         l2 = PoseStamped()
         l2.header.frame_id = 'map'
         l2.header.stamp = self._node.get_clock().now().to_msg()
-        l2_q = tf_transformations.quaternion_from_euler(0,
-                                                        0,
-                                                        math.radians(45))
-        l2.pose.orientation.x = l2_q[0]
-        l2.pose.orientation.y = l2_q[1]
-        l2.pose.orientation.z = l2_q[2]
-        l2.pose.orientation.w = l2_q[3]
+        l2_q = euler2quat(0,
+                          0,
+                          math.radians(45))
+        l2.pose.orientation.x = l2_q[1]
+        l2.pose.orientation.y = l2_q[2]
+        l2.pose.orientation.z = l2_q[3]
+        l2.pose.orientation.w = l2_q[0]
         l2.pose.position.x = 80.0
         l2.pose.position.y = 80.0
         l2.pose.position.z = 0.0

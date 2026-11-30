@@ -85,7 +85,7 @@ class MoveToAction():
         self._node.get_logger().info(msg)
 
     
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         """
         This action takes a GeoPoint (with an optional tolerance field)
         """
@@ -99,11 +99,11 @@ class MoveToAction():
             self._goal_in_map = self._drone_state.geopoint_to_pose_stamped_map(gp)
             if self._goal_in_map is None:
                 self._node.get_logger().error("Failed to transform goal from latlon to map frame")
-                return False
+                return False, 'Failed to transform goal from latlon to map frame.'
             self._goal_in_base_flat = self._drone_state.pose_stamped_in_base_flat(self._goal_in_map)
             if self._goal_in_base_flat is None:
                 self._node.get_logger().error("Failed to transform goal from map frame to base_flat frame")
-                return False
+                return False, 'Failed to transform goal from map frame to base_flat frame.'
 
             self._goal_tolerance = float(goal_request['waypoint']['tolerance']) if 'tolerance' in goal_request['waypoint'] else self._default_goal_tolerance
             speed_str = goal_request['speed'] if 'speed' in goal_request else 'standard'
@@ -127,12 +127,12 @@ class MoveToAction():
             self.log(
                 f"Same goal in base_flat: [{pos_base_flat.x:.2f},{pos_base_flat.y:.2f},{pos_base_flat.z:.2f}]"
             )
-            return True
+            return True, ''
         
         except:
             self._node.get_logger().error("Failed to parse goal request")
             traceback.print_exc()
-            return False
+            return False, 'Failed to parse goal request.'
 
     def _on_cancel_received(self) -> bool:
         self.log("Cancel requested, stopping...")
@@ -143,24 +143,24 @@ class MoveToAction():
         self._distance_remaining = None
         return
 
-    def _loop_inner(self) -> bool|None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         self._goal_in_base_flat = self._drone_state.pose_stamped_in_base_flat(self._goal_in_map)
 
         if self._goal_in_base_flat is None:
             self.log("No goal set, failing...")
-            return False
+            return False, 'No goal set.'
         
         if self._goal_tolerance is None:
             self.log("No goal tolerance set, failing...")
-            return False
+            return False, 'No goal tolerance set.'
 
         if self._goal_speed is None:
             self.log("No goal speed set, failing...")
-            return False
+            return False, 'No goal speed set.'
         
         if self._drone_state.drone_in_map is None:
             self.log("No drone position available yet, waiting...")
-            return None
+            return None, ''
 
         goal_error = np.array([
             self._goal_in_base_flat.pose.position.x,
@@ -194,7 +194,7 @@ class MoveToAction():
             setpoint.twist.angular.y = 0.0
             setpoint.twist.angular.z = 0.0
             self._setpoint_pub.publish(setpoint)
-            return True
+            return True, ''
         
         # otherwise, set the velocity setpoint
         # normalize the goal error to get the direction, then multiply by the speed
@@ -213,7 +213,7 @@ class MoveToAction():
         setpoint.twist.angular.z = 0.0
         self._setpoint_pub.publish(setpoint)
 
-        return None
+        return None, ''
 
     def _give_feedback(self) -> str:
         if self._distance_remaining is not None:

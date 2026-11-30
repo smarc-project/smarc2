@@ -38,14 +38,14 @@ class TriggerServiceActionServer:
 
 
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         if self._future is None:
             self._future = self._srv.call_async(Trigger.Request())
             self._node.get_logger().info(f"Received goal, calling service {self._service_name}...")
-            return True
+            return True, ''
         else:
             self._node.get_logger().warn("Received new goal while still processing previous one, rejecting new goal")
-            return False
+            return False, 'Received new goal while still processing previous one.'
         
 
     def _on_cancel_received(self) -> bool:
@@ -58,13 +58,13 @@ class TriggerServiceActionServer:
         return True
     
 
-    def _loop_inner(self) -> bool|None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         if self._future is None:
             self._node.get_logger().info("No goal being processed, doing nothing")
-            return False
+            return False, 'No goal being processed.'
         
         if not self._future.done():
-            return None
+            return None, ''
         
         try:
             ret = self._future.result()
@@ -73,22 +73,22 @@ class TriggerServiceActionServer:
             else:
                 self._node.get_logger().error("Service call future completed with no result, treating as failure")
                 self._future = None
-                return False
+                return False, 'Service call future completed with no result.'
             
             if res.success:
                 self._node.get_logger().info(f"Service call succeeded with message: {res.message}")
                 self._future = None
 
-                return True
+                return True, ''
             else:
                 self._node.get_logger().error(f"Service call failed with message: {res.message}")
                 self._future = None
-                return False
+                return False, f'Service call failed with message: {res.message}'
             
         except Exception as e:
             self._node.get_logger().error(f"Service call failed with exception: {e}")
             self._future = None
-            return False
+            return False, f'Service call failed with exception: {e}'
 
     def _give_feedback(self) -> str:
         if self._future is None:

@@ -20,7 +20,7 @@ class LogAction():
             self._on_goal_received,
             lambda: True,
             lambda: None,
-            lambda: True,
+            lambda: (True, ''),
             lambda: "Logged",
             loop_frequency = 5
         )
@@ -28,15 +28,15 @@ class LogAction():
         self._pub = node.create_publisher(String, Topics.HUMAN_LOG_TOPIC, 10)
         self._signal_pub = node.create_publisher(Bool, Topics.HUMAN_LOG_SIGNAL_TOPIC, 10)
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         try:
             str = goal_request['log_str']
             self._pub.publish(String(data=str))
             self._signal_pub.publish(Bool(data=True))
-            return True
+            return True, ''
         except Exception as e:
             self._node.get_logger().error(f"Error parsing timeout: {e}")
-            return False
+            return False, f'Error parsing log_str: {e}'
     
     
 def main():

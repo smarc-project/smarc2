@@ -118,10 +118,10 @@ class EvoloMoveTo():
         self.robot_sub = self._node.create_subscription(Odometry, smarcTopics.ODOM_TOPIC, self.robot_odom_callback,10, callback_group=self.subscriber_callback_group)
         self._node.get_logger().info("Action server started")
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         self._node.get_logger().info(f"Received goal request: {goal_request}")
         # Here you would typically validate the goal request
-        # Return True to accept the goal, False to reject it
+        # Return (True, '') to accept the goal, or (False, why) to reject it
         #params = json.loads(goal_request['json-params'])
 
         try:
@@ -154,9 +154,9 @@ class EvoloMoveTo():
             self.target_speed = speed
         except Exception as e:
             self._node.get_logger().info(f"Failed to parse goal request: {str(e)}")
-            return False
+            return False, f'Failed to parse goal request: {str(e)}'
 
-        return True
+        return True, ''
     
     def _on_cancel_received(self) -> bool:
         self._node.get_logger().info("Received cancel request")
@@ -176,26 +176,26 @@ class EvoloMoveTo():
         self.start_location = self.robot_position
         return None
 
-    def _loop_inner(self) -> bool | None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         # Here you would typically perform the main logic of the action
-        # Return True to indicate success, False for failure, or None to continue
+        # Return (True, '') for success, (False, why) for failure, or (None, '') to continue
         # This is run after _prepare_loop call at "loop_frequency" Hz
 
         #Check for timeout
         time_now = self._node.get_clock().now().nanoseconds * 1e-9
         runtime = (time_now - self.action_started_time)
         if(runtime > self.timeout):
-            return False # Failure
+            return False, 'Action timed out.' # Failure
 
         if(self.robot_position is None or (time_now - self.robot_position_time) > 10):
             self._node.get_logger().error("ERROR no robot position")
-            return False
+            return False, 'No robot position.'
 
         #Calculate distance to our target and return true (success) if we are close to it
         self.distance_to_target = self.calculate_distance(self.robot_position, self.target_position)
         if(self.distance_to_target < self.target_tol):
             #TODO send speed = Stop
-            return True
+            return True, ''
 
         if(self.use_xte_compensation and self.robot_speed > 0.514444444*7): #Only use XTE when foiling
             # XTE math. (Coordinate system is in meters)
@@ -303,7 +303,7 @@ class EvoloMoveTo():
         target_point.point = self.target_position.pose.position 
         self.target_pub.publish(target_point)
 
-        return None
+        return None, ''
     
     def _give_feedback(self) -> str:
         time_now = int(self._node.get_clock().now().nanoseconds * 1e-9)
