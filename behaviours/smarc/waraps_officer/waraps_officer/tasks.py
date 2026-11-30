@@ -47,9 +47,36 @@ def waraps_task_name(ros_name: str) -> str:
 
 @dataclass(frozen=True)
 class AvailableTask:
+    """An action server or a service the officer heard heartbeat. Both heartbeat the same thing: the ROS name."""
     name: str
     ros_name: str
     last_seen: float
+
+
+def heard_heartbeat(ros_name: str, now_s: float) -> AvailableTask | None:
+    """The record for one heartbeat, or None when it carried no name."""
+    ros_name = (ros_name or '').strip()
+    if not ros_name:
+        return None
+    return AvailableTask(waraps_task_name(ros_name), ros_name, now_s)
+
+
+def find_by_name(heard: dict[str, AvailableTask], name: str) -> AvailableTask | None:
+    """The heard server or service a WARA-PS command names."""
+    return next((item for item in heard.values() if item.name == name), None)
+
+
+def forget_silent(
+    heard: dict[str, AvailableTask],
+    now_s: float,
+    liveliness_s: float,
+    keep: frozenset[str] = frozenset(),
+) -> None:
+    """Drop what has not heartbeat for liveliness_s, except the ROS names in keep."""
+    stale = [ros_name for ros_name, item in heard.items()
+             if now_s - item.last_seen > liveliness_s and ros_name not in keep]
+    for ros_name in stale:
+        heard.pop(ros_name)
 
 
 @dataclass

@@ -5,8 +5,8 @@ import json
 from waraps_officer.replies import ServiceExecutionInfo, ServiceFeedback, ServiceRow, TaskReply, dumps
 from waraps_officer.services import ServiceAnswer, WarapsServices
 
-ROS = '/sam0/fence_keeper'
-NAME = 'fence-keeper'
+SERVICE_ROS_NAME = '/sam0/fence_keeper'
+SERVICE_WARAPS_NAME = 'fence-keeper'
 TIMEOUT_S = 5.0
 LIVELINESS_S = 3.0
 
@@ -21,7 +21,7 @@ class FakeCaller:
         self.calls.append((json.loads(envelope), on_answer))
 
 
-class Desk:
+class ServicesRig:
     """A WarapsServices and everything it published, as JSON documents."""
 
     def __init__(self) -> None:
@@ -47,7 +47,7 @@ class Desk:
         self.callers[ros_name] = FakeCaller()
         return self.callers[ros_name]
 
-    def command(self, now_s: float = 0.0, name: str = NAME, **task: object) -> None:
+    def command(self, now_s: float = 0.0, name: str = SERVICE_WARAPS_NAME, **task: object) -> None:
         self.services.handle_command(json.dumps({
             'com-uuid': 'c', 'task-uuid': 't', 'task': {'name': name, **task},
         }), now_s)
@@ -57,31 +57,31 @@ def _doc(record: TaskReply | ServiceFeedback | ServiceExecutionInfo) -> dict:
     return json.loads(dumps(record))
 
 
-def _heard() -> Desk:
-    desk = Desk()
-    desk.services.track_service(ROS, 0.0)
+def _rig_with_one_service() -> ServicesRig:
+    desk = ServicesRig()
+    desk.services.track_service(SERVICE_ROS_NAME, 0.0)
     return desk
 
 
 def test_a_command_calls_the_service_with_the_task_and_its_uuid():
-    desk = _heard()
+    desk = _rig_with_one_service()
     desk.command(params={'polygon': [1, 2]}, agents=['/sam0'])
-    [(envelope, _)] = desk.callers[ROS].calls
-    assert envelope == {'name': NAME, 'params': {'polygon': [1, 2]}, 'agents': ['/sam0'], 'task-uuid': 't'}
+    [(envelope, _)] = desk.callers[SERVICE_ROS_NAME].calls
+    assert envelope == {'name': SERVICE_WARAPS_NAME, 'params': {'polygon': [1, 2]}, 'agents': ['/sam0'], 'task-uuid': 't'}
     assert desk.responses == []
 
 
-def test_the_caller_is_made_once_when_the_service_is_first_heard():
-    desk = _heard()
-    first = desk.callers[ROS]
-    desk.services.track_service(ROS, 1.0)
-    assert desk.callers[ROS] is first
+def test_the_caller_is_made_once_when_the_service_is_first_rig_with_one_service():
+    desk = _rig_with_one_service()
+    first = desk.callers[SERVICE_ROS_NAME]
+    desk.services.track_service(SERVICE_ROS_NAME, 1.0)
+    assert desk.callers[SERVICE_ROS_NAME] is first
 
 
 def test_an_accepted_call_answers_finished_on_the_next_tick():
-    desk = _heard()
+    desk = _rig_with_one_service()
     desk.command()
-    [(_, answer)] = desk.callers[ROS].calls
+    [(_, answer)] = desk.callers[SERVICE_ROS_NAME].calls
     answer(True, '')
     assert desk.responses == []   # the callback only stores it
     desk.services.finish_calls(0.1)
@@ -91,9 +91,9 @@ def test_an_accepted_call_answers_finished_on_the_next_tick():
 
 
 def test_a_refused_call_answers_failed_with_the_services_reason():
-    desk = _heard()
+    desk = _rig_with_one_service()
     desk.command()
-    [(_, answer)] = desk.callers[ROS].calls
+    [(_, answer)] = desk.callers[SERVICE_ROS_NAME].calls
     answer(False, 'polygon is not closed')
     desk.services.finish_calls(0.1)
     assert desk.responses == [{'agent-uuid': 'agent', 'com-uuid': 'c', 'task-uuid': 't', 'response': 'failed',
@@ -101,9 +101,9 @@ def test_a_refused_call_answers_failed_with_the_services_reason():
 
 
 def test_a_service_that_never_answers_fails_after_the_timeout_and_a_late_answer_is_dropped():
-    desk = _heard()
+    desk = _rig_with_one_service()
     desk.command(now_s=10.0)
-    [(_, answer)] = desk.callers[ROS].calls
+    [(_, answer)] = desk.callers[SERVICE_ROS_NAME].calls
     desk.services.finish_calls(10.0 + TIMEOUT_S)
     assert desk.responses == []
     desk.services.finish_calls(10.0 + TIMEOUT_S + 0.1)
@@ -115,7 +115,7 @@ def test_a_service_that_never_answers_fails_after_the_timeout_and_a_late_answer_
 
 
 def test_an_unknown_service_and_a_malformed_command_answer_failed():
-    desk = _heard()
+    desk = _rig_with_one_service()
     desk.command(name='nope')
     assert desk.responses[-1]['fail-reason'] == 'service not available'
     assert desk.responses[-1]['task-uuid'] == 't'
@@ -125,13 +125,13 @@ def test_an_unknown_service_and_a_malformed_command_answer_failed():
                                   'response-to': 'c2'}
     desk.services.handle_command('not json', 0.0)
     assert desk.responses[-1]['response'] == 'failed'
-    assert desk.callers[ROS].calls == []
+    assert desk.callers[SERVICE_ROS_NAME].calls == []
 
 
 def test_a_silent_service_is_forgotten():
-    desk = _heard()
+    desk = _rig_with_one_service()
     desk.services.publish_status(LIVELINESS_S)
-    assert [row['name'] for row in desk.info[-1]['services-available']] == [NAME]
+    assert [row['name'] for row in desk.info[-1]['services-available']] == [SERVICE_WARAPS_NAME]
     desk.services.publish_status(LIVELINESS_S + 0.1)
     assert desk.info[-1]['services-available'] == []
     desk.command(now_s=LIVELINESS_S + 0.1)
@@ -139,10 +139,10 @@ def test_a_silent_service_is_forgotten():
 
 
 def test_the_running_heartbeat_is_services_executing_until_it_stops():
-    desk = _heard()
-    desk.services.track_running(ROS, 1.0)
+    desk = _rig_with_one_service()
+    desk.services.track_running(SERVICE_ROS_NAME, 1.0)
     desk.services.publish_status(1.0)
-    row = {'name': NAME, 'last_seen': 1.0, 'ros_name': ROS}
+    row = {'name': SERVICE_WARAPS_NAME, 'last_seen': 1.0, 'ros_name': SERVICE_ROS_NAME}
     assert desk.info[-1]['services-executing'] == [row]
     assert desk.executing[-1] == [row]
     assert desk.info[-1]['type'] == 'ServiceExecutionInfo'
@@ -152,13 +152,13 @@ def test_the_running_heartbeat_is_services_executing_until_it_stops():
 
 
 def test_service_feedback_is_forwarded_with_its_task_uuid_and_name():
-    desk = Desk()
-    desk.services.forward_feedback(json.dumps({'service': ROS, 'task-uuid': 't', 'feedback': 'fence up'}))
-    assert desk.feedback == [{'agent-uuid': 'agent', 'task-uuid': 't', 'name': NAME, 'feedback': 'fence up'}]
+    desk = ServicesRig()
+    desk.services.forward_feedback(json.dumps({'service': SERVICE_ROS_NAME, 'task-uuid': 't', 'feedback': 'fence up'}))
+    assert desk.feedback == [{'agent-uuid': 'agent', 'task-uuid': 't', 'name': SERVICE_WARAPS_NAME, 'feedback': 'fence up'}]
     desk.services.forward_feedback('not json')
-    desk.services.forward_feedback(json.dumps({'service': ROS}))
+    desk.services.forward_feedback(json.dumps({'service': SERVICE_ROS_NAME}))
     assert len(desk.feedback) == 1
 
 
 def test_service_rows_have_no_signals():
-    assert ServiceRow(NAME, 1.0, ROS).document() == {'name': NAME, 'last_seen': 1.0, 'ros_name': ROS}
+    assert ServiceRow(SERVICE_WARAPS_NAME, 1.0, SERVICE_ROS_NAME).document() == {'name': SERVICE_WARAPS_NAME, 'last_seen': 1.0, 'ros_name': SERVICE_ROS_NAME}
