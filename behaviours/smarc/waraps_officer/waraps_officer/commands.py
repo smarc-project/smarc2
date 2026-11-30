@@ -18,7 +18,7 @@ from waraps_officer.tasks import TASK_SIGNALS
 DEFAULT_MISSION_TIMEOUT_S = 1800.0
 
 
-def json_object(text: str) -> dict:
+def parse_json_object(text: str) -> dict:
     """The JSON object a String carried, or {} when it is not one: a command parser then rejects it with a reason."""
     try:
         payload = json.loads(text)

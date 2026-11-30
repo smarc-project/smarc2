@@ -89,9 +89,9 @@ def test_an_accepted_call_answers_finished_on_the_next_tick():
     [(_, answer)] = rig.callers[SERVICE_ROS_NAME].calls
     answer(True, '')
     assert rig.responses == []   # the callback only stores it
-    rig.services.finish_calls(0.1)
+    rig.services.reply_to_calls(0.1)
     assert rig.responses == [{'agent-uuid': 'agent', 'com-uuid': 'c', 'task-uuid': 't', 'response': 'finished'}]
-    rig.services.finish_calls(0.2)
+    rig.services.reply_to_calls(0.2)
     assert len(rig.responses) == 1
 
 
@@ -100,7 +100,7 @@ def test_a_refused_call_answers_failed_with_the_services_reason():
     rig.command()
     [(_, answer)] = rig.callers[SERVICE_ROS_NAME].calls
     answer(False, 'polygon is not closed')
-    rig.services.finish_calls(0.1)
+    rig.services.reply_to_calls(0.1)
     assert rig.responses == [{
         'agent-uuid': 'agent',
         'com-uuid': 'c',
@@ -115,13 +115,13 @@ def test_a_service_that_never_answers_fails_after_the_timeout_and_a_late_answer_
     rig = _rig_with_one_service()
     rig.command(now_s=10.0)
     [(_, answer)] = rig.callers[SERVICE_ROS_NAME].calls
-    rig.services.finish_calls(10.0 + TIMEOUT_S)
+    rig.services.reply_to_calls(10.0 + TIMEOUT_S)
     assert rig.responses == []
-    rig.services.finish_calls(10.0 + TIMEOUT_S + 0.1)
+    rig.services.reply_to_calls(10.0 + TIMEOUT_S + 0.1)
     assert rig.responses[-1]['response'] == 'failed'
     assert rig.responses[-1]['fail-reason'] == 'service did not answer'
     answer(True, '')
-    rig.services.finish_calls(20.0)
+    rig.services.reply_to_calls(20.0)
     assert len(rig.responses) == 1
 
 
@@ -156,7 +156,7 @@ def test_a_silent_service_is_forgotten():
 
 def test_the_running_heartbeat_is_services_executing_until_it_stops():
     rig = _rig_with_one_service()
-    rig.services.track_running(SERVICE_ROS_NAME, 1.0)
+    rig.services.track_running_service(SERVICE_ROS_NAME, 1.0)
     rig.services.publish_status(1.0)
     row = {'name': SERVICE_WARAPS_NAME, 'last_seen': 1.0, 'ros_name': SERVICE_ROS_NAME}
     assert rig.info[-1]['services-executing'] == [row]
