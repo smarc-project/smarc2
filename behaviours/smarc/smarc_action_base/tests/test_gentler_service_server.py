@@ -209,3 +209,21 @@ def test_two_clients_call_the_same_service(ros_graph: MakeNode) -> None:
     assert first.accepted and second.accepted
     assert second.failure_reason == ''
     assert service.sets == [{'enabled': True}, {'enabled': False}]
+
+
+def test_feedback_sent_while_taking_a_set_carries_that_sets_uuid(ros_graph: MakeNode) -> None:
+    """A service that reports its new state from on_set_received reports it for the set that caused it."""
+    server_node = ros_graph('server', namespace='/sam0')
+    server: GentlerServiceServer | None = None
+
+    def report_on_set(params: dict) -> str | None:
+        server.send_feedback('fence is up')
+        return None
+
+    server = GentlerServiceServer(server_node, SERVICE, report_on_set)
+    client = ros_graph('client', namespace='/sam0')
+    feedback = listen(client, SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC)
+    assert wait_for(lambda: client.count_publishers(SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC) > 0)
+    assert call(client, envelope('u1')).accepted
+    assert wait_for(lambda: feedback)
+    assert json.loads(feedback[-1][1])['task-uuid'] == 'u1'

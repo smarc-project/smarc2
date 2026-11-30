@@ -75,7 +75,7 @@ class GentlerServiceServer:
             self._running_hb_timer.cancel()
 
     def send_feedback(self, feedback: str) -> None:
-        """Publish feedback for the last accepted set."""
+        """Publish feedback for the set being taken, or else the last accepted set."""
         self._feedback_pub.publish(String(data=json.dumps({
             'service': self._service_name,
             'task-uuid': self._last_set_uuid,
@@ -105,6 +105,10 @@ class GentlerServiceServer:
             response.failure_reason = 'Refused: params is not a JSON object'
             return response
 
+        # Feedback the service sends while taking this set is about this set, so the uuid
+        # is this one's while on_set_received runs. A refusal gives the last accepted one back.
+        last_accepted_uuid = self._last_set_uuid
+        self._last_set_uuid = task['task-uuid']
         try:
             refusal = self._on_set_received(params)
         except Exception as e:
@@ -122,9 +126,9 @@ class GentlerServiceServer:
         # forwards as the WARA-PS fail-reason. An empty reason would read as
         # no failure, so it gets one.
         if refusal is not None:
+            self._last_set_uuid = last_accepted_uuid
             response.failure_reason = refusal or 'Refused: no reason given'
             return response
 
-        self._last_set_uuid = task['task-uuid']
         response.accepted = True
         return response

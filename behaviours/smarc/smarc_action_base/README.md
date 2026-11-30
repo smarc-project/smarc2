@@ -52,7 +52,7 @@ server.send_feedback('inside the fence')
 - A refusal's reason comes back in `failure_reason`, so the caller can pass it on (the officer sends it as the WARA-PS `fail-reason`). An empty reason becomes `Refused: no reason given`. Bad JSON, a missing `task-uuid` and params that are not an object are refused the same way, with the server's own reason.
 - Once a second it publishes the namespaced service name (`/<ns>/<service_name>`) as a String on `Topics.WARA_PS_SERVICE_HB_TOPIC`, the same way an action server heartbeats. That string is the name to call.
 - `set_running(True)` starts a second heartbeat with the same string on `Topics.WARA_PS_SERVICE_RUNNING_HB_TOPIC`, and `set_running(False)` stops it. The service decides what running means; it starts out not running.
-- `send_feedback(text)` publishes `{"service": "/<ns>/<service_name>", "task-uuid": <uuid of the last accepted set>, "feedback": text}` on `Topics.WARA_PS_SERVICE_FEEDBACK_TOPIC`.
+- `send_feedback(text)` publishes `{"service": "/<ns>/<service_name>", "task-uuid": <uuid>, "feedback": text}` on `Topics.WARA_PS_SERVICE_FEEDBACK_TOPIC`. The uuid is the set being taken when called from `on_set_received`, otherwise the last accepted set.
 - If `on_set_received` throws, the server refuses every later set with `Refused: <GentlerServiceServer.FAILED_REASON>` until it is restarted, the same as `GentlerActionServer`, and sends `FAILED_REASON` once as feedback. The heartbeat keeps going.
 - The service and the heartbeats share one callback group, so a set is never answered in the middle of a heartbeat.
 
