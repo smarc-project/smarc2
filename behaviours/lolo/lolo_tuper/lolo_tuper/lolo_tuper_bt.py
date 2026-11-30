@@ -290,7 +290,7 @@ class LoloTuperBT:
             return "Goal request is not a dict."
         missing = self._goal_template.keys() - req.keys()
         if missing:
-            return f"Goal request missing required fields: {missing}"
+            return f"Goal request missing required fields: {sorted(missing)}"
         for key in ("start_position", "initial_setpoint"):
             sub = req.get(key)
             if not isinstance(sub, dict) or not ({"latitude", "longitude"} <= sub.keys()):

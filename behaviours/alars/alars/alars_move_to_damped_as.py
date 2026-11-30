@@ -223,9 +223,10 @@ class MoveToDampedAction():
 
     def _load_identified_pendulum_params(self) -> tuple[tuple[float, float] | None, str]:
         """(L, xi) and '', or None and why the goal can't use them."""
-        if not self._wait_for_pendulum_params():
+        timeout_s = 30.0
+        if not self._wait_for_pendulum_params(timeout_s):
             # Refuse rather than guess L/xi.
-            return None, f'No {self._params_topic} after 30s.'
+            return None, f'No {self._params_topic} after {timeout_s:.0f}s.'
 
         L, xi = self._pendulum_params
         if not (L > 0.0):
