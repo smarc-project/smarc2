@@ -355,6 +355,9 @@ class SMARCActionClient(abc.ABC):
         self._action_name = action_name
         self._goal_handle: ClientGoalHandle | None = None
         self._state: ActionClientState = ActionClientState.DISCONNECTED
+        # The goal response runs as an executor task with no callback group, so under a
+        # MultiThreadedExecutor it can run beside the feedback callback or a cancel_goal() call.
+        self._state_lock = threading.Lock()
         # self._setup(num_iters=num_iters)
 
     @property
@@ -419,7 +422,8 @@ class SMARCActionClient(abc.ABC):
     def _wrap_feedback_callback(self, feedback):
         """Simplifies feedback callback by extracting values from future."""
         # setting state to running whenever feedback is being received
-        self.state = ActionClientState.RUNNING
+        with self._state_lock:
+            self.state = ActionClientState.RUNNING
         feedback: ActionFeedback = feedback.feedback
         self.feedback_callback(feedback)
 
@@ -435,14 +439,12 @@ class SMARCActionClient(abc.ABC):
         result: ActionResult = raw_result.result
         status: GoalStatus = raw_result.status
         response = self.result_callback(result, status)
-        valid_response = (
-            response is ActionClientState.DONE or response is ActionClientState.ERROR or ActionClientState.CANCELLED
-        )
-        if valid_response:
+        allowed = (ActionClientState.DONE, ActionClientState.ERROR, ActionClientState.CANCELLED)
+        if response in allowed:
             self.state = response
         else:
-            err_str = "Provided return value from result callback must be either "
-            err_str += f"{ActionClientState.DONE} or {ActionClientState.ERROR} or {ActionClientState.CANCELLED}.\n"
+            err_str = "Provided return value from result callback must be one of "
+            err_str += f"{', '.join(str(state) for state in allowed)}.\n"
             err_str += f"Provided value is {response}"
             raise ValueError(err_str)
 
@@ -457,7 +459,12 @@ class SMARCActionClient(abc.ABC):
             return
         self._loginfo(f"Recieved Goal Response Callback in Client Accepted:{self._goal_handle.accepted}")
         if self._goal_handle.accepted:
-            self.state = ActionClientState.ACCEPTED
+            # Feedback can arrive before this response and set RUNNING, and a
+            # cancel can start as soon as the handle is set above. ACCEPTED is
+            # only news while the goal is still SENT; a later state stays.
+            with self._state_lock:
+                if self.state is ActionClientState.SENT:
+                    self.state = ActionClientState.ACCEPTED
             self._get_result()
         else:
             self.state = ActionClientState.REJECTED
@@ -487,7 +494,7 @@ class SMARCActionClient(abc.ABC):
         """Implement callback to parse out the result of an action server task.
 
         Returns:
-            Must return ActionClientState.DONE ActionClientState.ERROR for higher level state management
+            Must return ActionClientState.DONE, ERROR or CANCELLED for higher level state management
             **Values can be accessed via `self.get_goal_success()` and `self.get_goal_error()`**
             Return values are checked at runtime.
         """
@@ -545,7 +552,8 @@ class SMARCActionClient(abc.ABC):
         """
         if self._goal_handle is not None:
             self._loginfo("Cancelling goal in smarc_action_base.")
-            self.state = ActionClientState.CANCELLING
+            with self._state_lock:
+                self.state = ActionClientState.CANCELLING
             future = self._goal_handle.cancel_goal_async()
             func = partial(self._wrap_cancel_callback, usr_callback)
             future.add_done_callback(func)
