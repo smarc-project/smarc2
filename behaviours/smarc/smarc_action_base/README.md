@@ -48,7 +48,7 @@ server = GentlerServiceServer(node, 'geofence', on_set_received, give_state)
 - The service is `<service_name>/set` (`GentlerServiceServer.SET_SERVICE`), under the node's namespace. The request is a task envelope, `{"task-uuid": ..., "name": ..., "agents": [...], "params": {...}}`.
 - `on_set_received(params: dict) -> str | None` gets the `params` and returns `None` when it took them, or the reason it refused them. What the params mean (enable, disable, anything else) is up to the service.
 - On accept, the reply's `message` is `give_state()` after the call. On a refusal it is the reason, so the caller can pass it on (the officer sends it as the WARA-PS `fail-reason`). Bad JSON, a missing `task-uuid`, params that are not an object, and a server that failed earlier are refused the same way, with the server's own reason.
-- If `on_set_received` or `give_state` throws, the server refuses every later set until it is restarted, the same as `GentlerActionServer`.
+- If `on_set_received` or `give_state` throws, the server refuses every later set until it is restarted, the same as `GentlerActionServer`. A set that `on_set_received` already took stays accepted even if `give_state` then throws. From then on the heartbeat stops asking `give_state` and reports `GentlerServiceServer.FAILED_STATE`.
 - Once a second it publishes `{"name": "/<ns>/<service_name>", "state": give_state(), "last-set-uuid": ...}` on `Topics.WARA_PS_SERVICE_HB_TOPIC`. `last-set-uuid` is the `task-uuid` of the last accepted set, or `null`.
 - The service and the heartbeat share one callback group, so your two callbacks never run at the same time.
 

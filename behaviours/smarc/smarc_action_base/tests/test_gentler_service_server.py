@@ -3,6 +3,9 @@
 import json
 import time
 
+from collections.abc import Callable
+
+from rclpy.node import Node
 from std_msgs.msg import String
 
 from smarc_action_base.gentler_service_server import GentlerServiceServer
@@ -11,35 +14,57 @@ from smarc_msgs.srv import BaseService
 
 SERVICE = 'fence'
 
+# The ros_graph fixture from conftest.py: makes a node on the test's private domain.
+MakeNode = Callable[..., Node]
+
 
 class ScriptedService:
     """A GentlerServiceServer whose on_set_received follows a script.
 
-    ``refusal`` is what on_set_received returns (None accepts); ``throw`` makes it raise.
-    The state is the last params it took, so a test can see what arrived.
+    ``refusal`` is what on_set_received returns (None accepts); ``throw`` makes it raise,
+    ``state_throws`` makes give_state raise, ``state_breaks_on_set`` sets it once a
+    set is taken. The state is the last params it took,
+    so a test can see what arrived; ``state_reads`` counts the give_state calls.
     """
 
-    def __init__(self, node, refusal=None, throw=False):
-        self.refusal = refusal
-        self.throw = throw
-        self.sets = []
-        self.state = 'idle'
+    def __init__(self,
+                 node: Node,
+                 refusal: str | None = None,
+                 throw: bool = False,
+                 state_throws: bool = False,
+                 state_breaks_on_set: bool = False) -> None:
+        self.refusal: str | None = refusal
+        self.throw: bool = throw
+        self.state_throws: bool = state_throws
+        self.state_breaks_on_set: bool = state_breaks_on_set
+        self.sets: list[dict] = []
+        self.state: str = 'idle'
+        self.state_reads: int = 0
         self.server = GentlerServiceServer(
             node,
             SERVICE,
             self.on_set,
-            lambda: self.state)
+            self.give_state)
 
-    def on_set(self, params):
+    def give_state(self) -> str:
+        self.state_reads += 1
+        if self.state_throws:
+            raise RuntimeError('state gone')
+        return self.state
+
+    def on_set(self, params: dict) -> str | None:
         if self.throw:
             raise RuntimeError('boom')
         self.sets.append(params)
         if self.refusal is None:
             self.state = f'enabled={params.get("enabled")}'
+            self.state_throws = self.state_breaks_on_set
         return self.refusal
 
 
-def wait_for(predicate, timeout_s=5.0, period_s=0.02):
+def wait_for(predicate: Callable[[], object],
+             timeout_s: float = 5.0,
+             period_s: float = 0.02) -> object:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         result = predicate()
@@ -49,11 +74,13 @@ def wait_for(predicate, timeout_s=5.0, period_s=0.02):
     return predicate()
 
 
-def envelope(uuid, **params):
+def envelope(uuid: str, **params: object) -> str:
     return json.dumps({'task-uuid': uuid, 'name': SERVICE, 'agents': ['/sam0'], 'params': params})
 
 
-def call(node, text, service=f'{SERVICE}/{GentlerServiceServer.SET_SERVICE}'):
+def call(node: Node,
+         text: str,
+         service: str = f'{SERVICE}/{GentlerServiceServer.SET_SERVICE}') -> BaseService.Response:
     client = node.create_client(BaseService, service)
     assert client.wait_for_service(timeout_sec=5.0)
     future = client.call_async(BaseService.Request(request=String(data=text)))
@@ -62,8 +89,8 @@ def call(node, text, service=f'{SERVICE}/{GentlerServiceServer.SET_SERVICE}'):
     return future.result()
 
 
-def listen_to_heartbeats(node):
-    heard = []
+def listen_to_heartbeats(node: Node) -> list[tuple[float, dict]]:
+    heard: list[tuple[float, dict]] = []
     node.create_subscription(
         String,
         SmarcTopics.WARA_PS_SERVICE_HB_TOPIC,
@@ -72,7 +99,7 @@ def listen_to_heartbeats(node):
     return heard
 
 
-def test_accepted_set_reaches_the_callback_and_replies_the_state(ros_graph):
+def test_accepted_set_reaches_the_callback_and_replies_the_state(ros_graph: MakeNode) -> None:
     service = ScriptedService(ros_graph('server'))
     reply = call(ros_graph('client'), envelope('u1', enabled=True, ceiling=5))
     assert reply.accepted is True
@@ -80,7 +107,7 @@ def test_accepted_set_reaches_the_callback_and_replies_the_state(ros_graph):
     assert service.sets == [{'enabled': True, 'ceiling': 5}]
 
 
-def test_refused_set_replies_the_callbacks_reason(ros_graph):
+def test_refused_set_replies_the_callbacks_reason(ros_graph: MakeNode) -> None:
     service = ScriptedService(ros_graph('server'), refusal='ceiling below floor')
     reply = call(ros_graph('client'), envelope('u1', enabled=True))
     assert reply.accepted is False
@@ -88,7 +115,7 @@ def test_refused_set_replies_the_callbacks_reason(ros_graph):
     assert service.sets == [{'enabled': True}]
 
 
-def test_bad_json_is_refused_without_calling_back(ros_graph):
+def test_bad_json_is_refused_without_calling_back(ros_graph: MakeNode) -> None:
     service = ScriptedService(ros_graph('server'))
     client = ros_graph('client')
     reply = call(client, '{not json')
@@ -100,7 +127,7 @@ def test_bad_json_is_refused_without_calling_back(ros_graph):
     assert call(client, envelope('u2', enabled=False)).accepted is True
 
 
-def test_a_callback_exception_latches_until_restart(ros_graph):
+def test_a_callback_exception_latches_until_restart(ros_graph: MakeNode) -> None:
     service = ScriptedService(ros_graph('server'), throw=True)
     client = ros_graph('client')
     reply = call(client, envelope('u1'))
@@ -114,7 +141,7 @@ def test_a_callback_exception_latches_until_restart(ros_graph):
     assert service.sets == []
 
 
-def test_heartbeat_names_the_service_with_state_and_last_uuid(ros_graph):
+def test_heartbeat_names_the_service_with_state_and_last_uuid(ros_graph: MakeNode) -> None:
     ScriptedService(ros_graph('server', namespace='/sam0'))
     listener = ros_graph('listener', namespace='/sam0')
     heard = listen_to_heartbeats(listener)
@@ -126,7 +153,7 @@ def test_heartbeat_names_the_service_with_state_and_last_uuid(ros_graph):
     assert heard[-1][1] == {'name': '/sam0/fence', 'state': 'enabled=True', 'last-set-uuid': 'u1'}
 
 
-def test_a_refused_set_keeps_the_last_accepted_uuid(ros_graph):
+def test_a_refused_set_keeps_the_last_accepted_uuid(ros_graph: MakeNode) -> None:
     service = ScriptedService(ros_graph('server'))
     client = ros_graph('client')
     heard = listen_to_heartbeats(client)
@@ -137,7 +164,7 @@ def test_a_refused_set_keeps_the_last_accepted_uuid(ros_graph):
     assert heard[-1][1]['last-set-uuid'] == 'u1'
 
 
-def test_heartbeat_is_once_a_second(ros_graph):
+def test_heartbeat_is_once_a_second(ros_graph: MakeNode) -> None:
     ScriptedService(ros_graph('server'))
     heard = listen_to_heartbeats(ros_graph('listener'))
     assert wait_for(lambda: len(heard) >= 4, timeout_s=6.0)
@@ -145,7 +172,7 @@ def test_heartbeat_is_once_a_second(ros_graph):
     assert all(0.7 < gap < 1.3 for gap in gaps), gaps
 
 
-def test_two_clients_call_the_same_service(ros_graph):
+def test_two_clients_call_the_same_service(ros_graph: MakeNode) -> None:
     """The point of a service over an action server: nobody owns it."""
     service = ScriptedService(ros_graph('server'))
     first = call(ros_graph('officer'), envelope('u1', enabled=True))
@@ -153,3 +180,39 @@ def test_two_clients_call_the_same_service(ros_graph):
     assert first.accepted and second.accepted
     assert second.message == 'enabled=False'
     assert service.sets == [{'enabled': True}, {'enabled': False}]
+
+
+def test_a_set_taken_before_give_state_throws_stays_accepted(ros_graph: MakeNode) -> None:
+    """The service already acted on the set, so the reply cannot say Refused."""
+    # Broken only from the set on, so a heartbeat before the call cannot latch first.
+    service = ScriptedService(ros_graph('server'), state_breaks_on_set=True)
+    client = ros_graph('client')
+    heard = listen_to_heartbeats(client)
+    reply = call(client, envelope('u1', enabled=True))
+    assert reply.accepted is True
+    assert reply.message.startswith('Accepted, but the state could not be read')
+    assert service.sets == [{'enabled': True}]
+    assert wait_for(lambda: heard and heard[-1][1]['last-set-uuid'] == 'u1')
+
+    reply = call(client, envelope('u2'))
+    assert reply.accepted is False
+    assert 'restart' in reply.message
+
+
+def test_a_latched_heartbeat_says_failed_and_stops_asking_for_state(ros_graph: MakeNode) -> None:
+    service = ScriptedService(ros_graph('server'), throw=True)
+    client = ros_graph('client')
+    heard = listen_to_heartbeats(client)
+    assert call(client, envelope('u1')).accepted is False
+    reads_at_latch = service.state_reads
+    time.sleep(GentlerServiceServer.HEARTBEAT_PERIOD_S * 2.5)
+    assert heard[-1][1]['state'] == GentlerServiceServer.FAILED_STATE
+    assert service.state_reads == reads_at_latch
+
+
+def test_give_state_throwing_in_the_heartbeat_is_read_once(ros_graph: MakeNode) -> None:
+    service = ScriptedService(ros_graph('server'), state_throws=True)
+    heard = listen_to_heartbeats(ros_graph('listener'))
+    assert wait_for(lambda: len(heard) >= 3, timeout_s=5.0)
+    assert service.state_reads == 1
+    assert all(beat['state'] == GentlerServiceServer.FAILED_STATE for _, beat in heard)

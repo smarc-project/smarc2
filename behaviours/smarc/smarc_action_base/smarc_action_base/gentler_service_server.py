@@ -26,12 +26,13 @@ class GentlerServiceServer:
     # suffix lives here once and the caller reads it.
     SET_SERVICE = 'set'
     HEARTBEAT_PERIOD_S = 1.0
+    FAILED_STATE = 'failed: a callback of this service threw, restart it'
 
     def __init__(self,
                  node: Node,
                  service_name: str,
                  on_set_received: Callable[[dict], str | None],
-                 give_state: Callable[[], str]):
+                 give_state: Callable[[], str]) -> None:
         self._node: Node = node
         self._namespaced_name: str = combine_ns_and_action(node.get_namespace(), service_name)
         self._on_set_received: Callable[[dict], str | None] = on_set_received
@@ -43,17 +44,17 @@ class GentlerServiceServer:
         # One group for the service and the heartbeat, so on_set_received and
         # give_state never run at the same time and the user needs no lock.
         # Two clients calling at once are answered one after the other.
-        callbacks = MutuallyExclusiveCallbackGroup()
+        callback_group = MutuallyExclusiveCallbackGroup()
         self._service = node.create_service(
             BaseService,
             f'{service_name}/{self.SET_SERVICE}',
             self._set_callback,
-            callback_group=callbacks)
+            callback_group=callback_group)
         self._hb_pub = node.create_publisher(String, SmarcTopics.WARA_PS_SERVICE_HB_TOPIC, 5)
         self._hb_timer = node.create_timer(
             self.HEARTBEAT_PERIOD_S,
             self._publish_heartbeat,
-            callback_group=callbacks)
+            callback_group=callback_group)
 
     @property
     def namespaced_name(self) -> str:
@@ -85,30 +86,43 @@ class GentlerServiceServer:
 
         try:
             refusal = self._on_set_received(params)
-            # The state is only the answer when the set went through; a refusal
-            # answers with the service's own reason.
-            message = self._give_state() if refusal is None else refusal
         except Exception as e:
             # Same as GentlerActionServer: a service whose own code threw is in
             # an unknown state, so it refuses everything until someone restarts it.
-            self._node.get_logger().error(f'Exception in a user-supplied callback of {self._namespaced_name}:\n {e}')
+            self._node.get_logger().error(f'Exception in on_set_received of {self._namespaced_name}:\n {e}')
             self._user_failure = True
             response.message = f'Refused: the service failed on this request: {e}'
             return response
+        # A refusal answers with the service's own reason, which the officer
+        # forwards as the WARA-PS fail-reason.
+        if refusal is not None:
+            response.message = refusal
+            return response
 
-        if refusal is None:
-            self._last_set_uuid = envelope['task-uuid']
-        response.accepted = refusal is None
-        response.message = message
+        # The service took the set, so this uuid is the latest whatever the
+        # state read below does.
+        self._last_set_uuid = envelope['task-uuid']
+        response.accepted = True
+        try:
+            response.message = self._give_state()
+        except Exception as e:
+            # The set was taken and cannot be untaken, so the reply stays accepted;
+            # the latch stops any further set into a service we cannot read.
+            self._node.get_logger().error(f'Exception in give_state of {self._namespaced_name}:\n {e}')
+            self._user_failure = True
+            response.message = f'Accepted, but the state could not be read: {e}'
         return response
 
     def _publish_heartbeat(self) -> None:
-        try:
-            state = self._give_state()
-        except Exception as e:
-            self._node.get_logger().error(f'Exception in give_state of {self._namespaced_name}:\n {e}')
-            self._user_failure = True
-            state = f'failed: {e}'
+        # After a callback threw, give_state is not trusted any more, and asking
+        # it every second would log the same error every second.
+        state = self.FAILED_STATE
+        if not self._user_failure:
+            try:
+                state = self._give_state()
+            except Exception as e:
+                self._node.get_logger().error(f'Exception in give_state of {self._namespaced_name}:\n {e}')
+                self._user_failure = True
         self._hb_pub.publish(String(data=json.dumps({
             'name': self._namespaced_name,
             'state': state,
