@@ -644,7 +644,8 @@ def test_an_action_that_fails_responds_failed_with_the_servers_reason() -> None:
     assert published.exec_feedback[0].feedback == 'waypoint is on land'
 
 
-def test_an_action_that_fails_without_a_reason_gets_one_from_the_officer() -> None:
+def test_a_plain_ros_rejection_without_a_reason_gets_one_from_the_officer() -> None:
+    # Not a GentlerActionServer refusal: that is accepted, then aborted with ERROR and a reason.
     officer, client, published = officer_with()
     start(officer, published, task_uuid='t1')
     officer.advance_tasks(1.1)
