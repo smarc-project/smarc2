@@ -275,6 +275,7 @@
 -  WARA_PS_SENSOR_ROLL_TOPIC :  'waraps/sensor/roll'
 -  WARA_PS_SENSOR_PITCH_TOPIC :  'waraps/sensor/pitch'
 -  WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC :  'waraps/sensor/executing_tasks'
+-  WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC :  'waraps/sensor/executing_services'
 -  WARA_PS_SENSOR_HEALTH_TOPIC :  'waraps/sensor/health' 
 -  WARA_PS_DIRECT_EXECUTION_INFO_TOPIC :  'waraps/direct_execution_info'
 -  WARA_PS_EXEC_RESPONSE_TOPIC :  'waraps/exec/response'
@@ -289,6 +290,10 @@
 -  WARA_PS_SERVICE_HB_TOPIC :  'waraps/service_heartbeat'
 -  WARA_PS_SERVICE_RUNNING_HB_TOPIC :  'waraps/service_running_heartbeat'
 -  WARA_PS_SERVICE_FEEDBACK_TOPIC :  'waraps/service_feedback'
+-  WARA_PS_SRV_EXECUTION_INFO_TOPIC :  'waraps/srv_execution_info'
+-  WARA_PS_SRV_COMMAND_TOPIC :  'waraps/srv/command'
+-  WARA_PS_SRV_RESPONSE_TOPIC :  'waraps/srv/response'
+-  WARA_PS_SRV_FEEDBACK_TOPIC :  'waraps/srv/feedback'
 ## Topics in file: [messages/dji_msgs/msg/Topics.msg](messages/dji_msgs/msg/Topics.msg)
 
 -  MOVE_TO_SETPOINT_TOPIC :  'move_to_setpoint'
