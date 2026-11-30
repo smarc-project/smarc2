@@ -33,6 +33,12 @@ class GentlerActionServer {
 
   enum class LoopStatus { RUNNING, SUCCESS, FAILURE };
 
+  // Reasons put in the result's failure_reason, the same text as the Python
+  // GentlerActionServer, so the officer can pass them on as the WARA-PS fail-reason.
+  static constexpr const char *SHUTDOWN_REASON = "The action server is shutting down.";
+  static constexpr const char *CANCELLED_REASON = "Cancelled on request.";
+  static constexpr const char *PREEMPTED_REASON = "A newer goal replaced this one.";
+
   struct Config {
     explicit Config(double loop_frequency_hz = 5.0,
                     double heartbeat_period_s = 1.0,

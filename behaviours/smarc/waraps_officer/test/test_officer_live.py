@@ -62,13 +62,20 @@ def test_health_error_rejects_the_start(ros_graph):
 def test_a_task_runs_and_the_executing_list_empties(ros_graph):
     ticks = 0
 
-    def loop():
+    def loop() -> tuple[bool | None, str]:
         nonlocal ticks
         ticks += 1
-        return True if ticks >= 3 else None
+        return (True, '') if ticks >= 3 else (None, '')
 
     server = ros_graph('wait_server', ROOT)
-    GentlerActionServer(server, 'wait', lambda goal: True, lambda: True, lambda: None, loop, lambda: 'working', 20.0)
+    GentlerActionServer(server,
+                        'wait',
+                        lambda goal: (True, ''),
+                        lambda: True,
+                        lambda: None,
+                        loop,
+                        lambda: 'working',
+                        20.0)
     _officer(ros_graph)
 
     captain = ros_graph('captain', ROOT)
@@ -109,18 +116,25 @@ def test_a_tasks_timeout_param_reaches_the_server_and_the_task_runs_past_it(ros_
     goals = []
     ticks = 0
 
-    def loop() -> bool | None:
+    def loop() -> tuple[bool | None, str]:
         nonlocal ticks
         ticks += 1
-        return True if ticks >= 30 else None
+        return (True, '') if ticks >= 30 else (None, '')
 
-    def take_goal(goal: dict) -> bool:
+    def take_goal(goal: dict) -> tuple[bool, str]:
         goals.append(goal)
-        return True
+        return True, ''
 
     # 30 ticks at 20 Hz is about 1.5 s, three times the task's own timeout of 0.5 s.
     server = ros_graph('wait_server', ROOT)
-    GentlerActionServer(server, 'wait', take_goal, lambda: True, lambda: None, loop, lambda: 'working', 20.0)
+    GentlerActionServer(server,
+                        'wait',
+                        take_goal,
+                        lambda: True,
+                        lambda: None,
+                        loop,
+                        lambda: 'working',
+                        20.0)
     _officer(ros_graph)
 
     captain = ros_graph('captain', ROOT)

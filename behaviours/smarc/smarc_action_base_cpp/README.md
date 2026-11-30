@@ -42,6 +42,8 @@ LoopStatus::FAILURE
 LoopStatus::RUNNING
 ```
 
+The result's `failure_reason` is filled when the server shuts down, a newer goal preempts the running one, the goal is cancelled, or a callback throws. The Python server's `on_goal_received` and `loop_inner` also return a reason with their verdict (`(accepted, reason)` and `(status, reason)`); the C++ callbacks don't yet, and that's a follow-up. Until then a C++ `LoopStatus::FAILURE` leaves `failure_reason` empty.
+
 Additionally, the action server publishes the WARA-PS heartbeat so the action can be discovered in the same way as the Python action servers.
 
 ### Graceful Shutdown

@@ -284,21 +284,19 @@ class LoloTuperBT:
             return json.loads(jp) if isinstance(jp, str) else jp
         return goal_request
 
-    def _validate_goal(self, req: dict) -> bool:
+    def _goal_problem(self, req: dict) -> str | None:
+        """What is wrong with the goal request, or None when it is usable."""
         if not isinstance(req, dict):
-            self.log("Goal request is not a dict, rejecting.")
-            return False
+            return "Goal request is not a dict."
         missing = self._goal_template.keys() - req.keys()
         if missing:
-            self.log(f"Goal request missing required fields: {missing}")
-            return False
+            return f"Goal request missing required fields: {sorted(missing)}"
         for key in ("start_position", "initial_setpoint"):
             sub = req.get(key)
             if not isinstance(sub, dict) or not ({"latitude", "longitude"} <= sub.keys()):
-                self.log(f"Goal field '{key}' must be a geopoint with "
-                         "latitude and longitude (altitude optional).")
-                return False
-        return True
+                return (f"Goal field '{key}' must be a geopoint with "
+                        "latitude and longitude (altitude optional).")
+        return None
 
     @staticmethod
     def _to_geopoint(wp: dict) -> GeoPoint:
@@ -350,18 +348,20 @@ class LoloTuperBT:
                 "dive_entry_rpm", self._dive_entry_rpm)),
         )
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         self.log(f"Received new goal request: {goal_request}")
         self._reset_states()
 
         try:
             req = self._unwrap_goal(goal_request)
-            if not self._validate_goal(req):
-                return False
+            problem = self._goal_problem(req)
+            if problem is not None:
+                self.log(problem)
+                return False, problem
             self._goal_obj = self._parse_goal(req)
         except Exception as e:  # noqa: BLE001
             self.log(f"Exception while parsing goal request: {e}")
-            return False
+            return False, f'Exception while parsing goal request: {e}'
 
         # Make sure the stop-detector retains enough history for this mission.
         self._follower_state.set_stop_window_period(
@@ -369,7 +369,7 @@ class LoloTuperBT:
 
         self._publish_goal_params()
         self.log("Goal accepted.")
-        return True
+        return True, ''
 
     def _publish_goal_params(self) -> None:
         """Latch the resolved per-run goal + active gains so bags self-document."""
@@ -474,14 +474,14 @@ class LoloTuperBT:
         return s
 
     # ------------------------------------------------------------- main loop
-    def _loop_inner(self) -> bool | None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         # This is the BT "engine": GentlerActionServer calls _loop_inner once per
         # control cycle (control_frequency Hz) while a goal is active. Each call
         # ticks the whole tree once and maps the root status to the action result:
         #   RUNNING -> None (keep going), SUCCESS -> True, FAILURE -> False.
         if self._bt is None:
             self.log("Behaviour tree not set up, failing.")
-            return False
+            return False, 'Behaviour tree not set up.'
 
         # Whole-mission timeout: the BT is the authoritative timer. Fail the task
         # as soon as the budget is exhausted, regardless of which phase is active.
@@ -491,7 +491,7 @@ class LoloTuperBT:
                      f"(budget {self._mission_timeout:.0f}s).")
             self._publish_telemetry()
             self._reset_states()
-            return False
+            return False, 'TUPER mission timed out.'
 
         # One tick = one traversal of the tree (GoToStart -> Follow -> ...).
         self._bt.tick()
@@ -506,12 +506,12 @@ class LoloTuperBT:
         if status == Status.SUCCESS:
             self.log("TUPER mission complete.")
             self._reset_states()
-            return True
+            return True, ''
         if status == Status.FAILURE:
             self.log("TUPER mission failed.")
             self._reset_states()
-            return False
-        return None
+            return False, 'TUPER mission failed.'
+        return None, ''
 
     def _publish_telemetry(self) -> None:
         """Publish the shared control telemetry dict as JSON (control rate)."""

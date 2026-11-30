@@ -109,7 +109,7 @@ class EstimateLengthAndDamping:
         self._ref_publisher.publish(setpoint)
 
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         try:
             self._excitation_speed    = float(goal_request.get('excitation-speed', 1.0))
             self._excitation_duration = float(goal_request.get('excitation-duration', 3.0))
@@ -119,10 +119,10 @@ class EstimateLengthAndDamping:
             self._smoothing_window    = int(goal_request.get('smoothing-window', 5))
 
             self._axis_selection_duration = float(goal_request.get('axis-selection-duration', 2.0))
-            return True
+            return True, ''
         except Exception:
             self._node.get_logger().error("Failed to parse goal request")
-            return False
+            return False, 'Failed to parse goal request.'
 
     def _on_cancel_received(self) -> bool:
         self._publish_velocity_setpoint(0.0, 0.0)
@@ -149,7 +149,7 @@ class EstimateLengthAndDamping:
                     f"periods seen: {self._n_periods}, current period estimate: {self._period_estimate}")
         return "Done"
 
-    def _loop_inner(self) -> "bool|None":
+    def _loop_inner(self) -> tuple[bool | None, str]:
         now = self.now_time
         elapsed = now - self._phase_start_time
 
@@ -157,22 +157,22 @@ class EstimateLengthAndDamping:
             if self._last_x is None or self._last_y is None:
                 if elapsed > 5.0:
                     self._result["message"] = "No hook detection available to establish equilibrium"
-                    return False
-                return None
+                    return False, self._result['message']
+                return None, ''
             
             self._equilibrium = None
             self._phase = _Phase.EXCITING
             self._phase_start_time = now
-            return None
+            return None, ''
 
         if self._phase == _Phase.EXCITING:
             if elapsed < self._excitation_duration:
                 self._publish_velocity_setpoint(self._excitation_speed, 0.0)
-                return None
+                return None, ''
             self._publish_velocity_setpoint(0.0, 0.0)
             self._phase = _Phase.COLLECTING
             self._phase_start_time = now
-            return None
+            return None, ''
 
         if self._phase == _Phase.COLLECTING:
             if self._last_x is not None and self._last_y is not None and self._new_detection:
@@ -188,14 +188,14 @@ class EstimateLengthAndDamping:
             enough_periods = self._n_periods >= self._min_periods
             if elapsed >= self._collection_duration or enough_periods:
                 return self._finalize()
-            return None
+            return None, ''
 
-        return None
+        return None, ''
 
-    def _finalize(self) -> bool:
+    def _finalize(self) -> tuple[bool, str]:
         if self._period_estimate is None:
             self._result["message"] = "No full period observed during collection window"
-            return False
+            return False, self._result['message']
 
         wn = 2 * np.pi / self._period_estimate
         length = self.G / wn**2
@@ -211,7 +211,7 @@ class EstimateLengthAndDamping:
         self.log(self._result["message"])
         self._publish_identified_params(length, xi)
 
-        return True
+        return True, ''
 
 
     def _select_axis(self):

@@ -49,10 +49,10 @@ class EvoloDeployAt():
         for ac in self.action_clients:
             ac.get_ready()
         
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         self._node.get_logger().info(f"Received goal request: {goal_request}")
         # Here you would typically validate the goal request
-        # Return True to accept the goal, False to reject it
+        # Return (True, '') to accept the goal, or (False, why) to reject it
 
         try: 
             unit_to_deploy = goal_request['unit']
@@ -99,10 +99,10 @@ class EvoloDeployAt():
 
             self._node.get_logger().info(f"Assert OK")
 
-            return True
+            return True, ''
         except Exception as e:
             self._node.get_logger().error(f"Error parsing goal: {e}")
-        return False
+            return False, f'Error parsing goal: {e}'
     
     def _on_cancel_received(self) -> bool:
         self._node.get_logger().info("Received cancel request")
@@ -120,11 +120,11 @@ class EvoloDeployAt():
         for ac in self.action_clients:
             ac.get_ready()
 
-    def _loop_inner(self) -> bool | None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
 
         if(self.current_action  >= len(self.action_clients)):
             #We have reached the end of the list of action servers. Must be good..
-            return True
+            return True, ''
         
         action_client : GentlerActionClient = self.action_clients[self.current_action]
         self._node.get_logger().info(f"Action client state: {action_client.state.name}.")
@@ -136,13 +136,13 @@ class EvoloDeployAt():
 
         # Action has failed
         if (action_client.state in GentlerActionClient.FAILURE_STATES):
-              return False
+              return False, f'Action client in failure state: {action_client.state.name}.'
 
         #Previous action client is done. Mone on to the next
         if(action_client.state == GentlerActionClient.States.DONE):
             self.current_action += 1
         
-        return None
+        return None, ''
 
     def _give_feedback(self) -> str:
         feedback = "Deploy feedback"

@@ -30,13 +30,13 @@ class WaitAction():
         self._timeout : float|None = None
         
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         try:
             self._timeout = float(goal_request['timeout'])
-            return True
+            return True, ''
         except Exception as e:
             self._node.get_logger().error(f"Error parsing timeout: {e}")
-            return False
+            return False, f'Error parsing timeout: {e}'
     
         
     def _on_cancel_received(self) -> bool:
@@ -54,15 +54,15 @@ class WaitAction():
         
         return (self._node.get_clock().now() - self._started_waiting).nanoseconds / 1e9
 
-    def _loop_inner(self) -> bool|None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         if self._started_waiting is None or self._timeout is None:
-            return False
+            return False, 'No goal being processed.'
         if self._elapsed_time >= self._timeout:
             self._node.get_logger().info(f"Finished waiting.")
-            return True
+            return True, ''
         else:
             self._node.get_logger().debug(f"Waiting... Elapsed time: {self._elapsed_time:.2f} seconds / {self._timeout:.2f} seconds")
-            return None
+            return None, ''
         
     def _feedback(self) -> str:
         if self._started_waiting is None or self._timeout is None:

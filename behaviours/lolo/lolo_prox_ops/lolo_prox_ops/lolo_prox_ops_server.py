@@ -149,10 +149,10 @@ class LoloProxOpsAction():
 
         self._node.get_logger().info("Action server started")
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         self._node.get_logger().info(f"Received goal request: {goal_request}")
         # Here you would typically validate the goal request
-        # Return True to accept the goal, False to reject it
+        # Return (True, '') to accept the goal, or (False, why) to reject it
         params = json.loads(goal_request['json-params'])
 
         self._node.get_logger().info(f"params: {params}")
@@ -213,10 +213,10 @@ class LoloProxOpsAction():
             
             #Publish map for logging
             self.map_pub.publish(self.map)
-            return True
+            return True, ''
         
         self._node.get_logger().info('Failed to set map. Will not accept goal')
-        return False
+        return False, 'Failed to set map. Will not accept goal.'
     
     def _on_cancel_received(self) -> bool:
         self._node.get_logger().info("Received cancel request")
@@ -232,24 +232,24 @@ class LoloProxOpsAction():
         self.action_started_time = int(self._node.get_clock().now().nanoseconds * 1e-9)
         self.current_action_phase = self.ACTION_PHASE.LOITER
 
-    def _loop_inner(self) -> bool | None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         # Here you would typically perform the main logic of the action
-        # Return True to indicate success, False for failure, or None to continue
+        # Return (True, '') for success, (False, why) for failure, or (None, '') to continue
         # This is run after _prepare_loop call at "loop_frequency" Hz
 
         #Check for timeout
         time_now = int(self._node.get_clock().now().nanoseconds * 1e-9)
         runtime = (time_now - self.action_started_time)
         if(runtime > self.timeout):
-            return False # Failure
+            return False, 'Action timed out.' # Failure
 
         #Do different things depending on action phase
         if(self.current_action_phase == self.ACTION_PHASE.STANDBY):
             self._node.get_logger().error("Something went wrong.")
-            return False # Failure
+            return False, 'Something went wrong.' # Failure
         if(self.current_action_phase == self.ACTION_PHASE.DONE):
             self._node.get_logger().info("Action success.")
-            return True # Success
+            return True, '' # Success
 
         #if docking station location is unknown current_action_pahse -> LOITER
         #if distance to docking station==far away current_action_pahse -> LONG_DISTANCE
@@ -257,7 +257,7 @@ class LoloProxOpsAction():
 
         if(self.robot_position is None or (time_now - self.robot_position_time) > 10):
             self._node.get_logger().error("ERROR no robot position")
-            return None
+            return None, ''
 
         #Debug prints
         if(self.target_position_time != None):
@@ -323,7 +323,7 @@ class LoloProxOpsAction():
                     yaw_setpoint.data = self.get_yaw_from_path(self.robot_position, result)
                 else: 
                     self._node.get_logger().error("Failed to plan path")
-                    return False #FAIL
+                    return False, 'Failed to plan path.' #FAIL
                 
             #publish setpoints
             self.rpm_pub.publish(rpm_setpoint)
@@ -364,7 +364,7 @@ class LoloProxOpsAction():
                     self.roll_pub.publish(roll_setpoint)
                 else: 
                     self._node.get_logger().error("Failed to plan path")
-                    return False #FAIL
+                    return False, 'Failed to plan path.' #FAIL
             else:
                 # Set target yaw = docking station + 10m ahead
                 # Set RPM = SLOW if distance to target < 2m
@@ -414,7 +414,7 @@ class LoloProxOpsAction():
             self.roll_pub.publish(roll_setpoint)
 
             
-        return None
+        return None, ''
     
     def _give_feedback(self) -> str:
         time_now = int(self._node.get_clock().now().nanoseconds * 1e-9)

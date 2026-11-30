@@ -70,10 +70,10 @@ class FollowAUVAction():
         self._node.get_logger().info(msg)
 
 
-    def _on_goal_received(self, goal_request: dict) -> bool:
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         """
         Here you would typically validate the goal request
-        Return True to accept the goal, False to reject it
+        Return (True, '') to accept the goal, or (False, why) to reject it
         """ 
         self._reset()
         self._loginfo(f"Received goal request: {goal_request}")
@@ -85,12 +85,12 @@ class FollowAUVAction():
             self._timeout = float(goal_request['timeout'])
         except:
             self._loginfo('Action goal could not be parsed?') 
-            return False
+            return False, 'Action goal could not be parsed.'
         
         
 
         self._loginfo(f"Accepted goal request to follow AUV at {self._follow_altitude}m")
-        return True
+        return True, ''
     
 
     def _on_cancel_received(self) -> bool:
@@ -104,26 +104,26 @@ class FollowAUVAction():
         return
     
 
-    def _loop_inner(self) -> bool|None:
+    def _loop_inner(self) -> tuple[bool | None, str]:
         """
-        Return True to indicate success, False for failure, or None to continue
+        Return (True, '') for success, (False, why) for failure, or (None, '') to continue
         """
         if self._drone_state.drone_in_map is None:
             self._loginfo("No drone position received yet, cannot perform follow...")
-            return False
+            return False, 'No drone position received yet, cannot perform follow.'
         
         if self._drone_state.msg_is_older_than(self._auv_projection, self.DETECTION_FRESHNESS_THRESHOLD, "auv projection loop check"):
             self._loginfo("AUV projection is stale, finishing action successfully.")
-            return True
+            return True, ''
         
         if self._follow_start_time is None or self._timeout is None:
             self._loginfo("Started following or timeout not set, this is a bug!")
-            return False
+            return False, 'Started following or timeout not set, this is a bug!'
             
         if self._timeout > 0:
             if self._drone_state.now_float - self._follow_start_time > self._timeout:
                 self._loginfo("Follow AUV action timed out, finishing with success.")
-                return True
+                return True, ''
 
         target_pos = np.array([self._auv_projection.pose.position.x, self._auv_projection.pose.position.y])
         if self._vulture_radius > 0.0 and self._vulture_speed_deg != 0.0:
@@ -147,7 +147,7 @@ class FollowAUVAction():
         self._setpoint_pub.publish(setpoint_msg)
         self._current_setpoint = setpoint_msg
         self._loginfo(f"New setpoint: {setpoint_msg.pose.position}")
-        return None 
+        return None, '' 
 
 
 

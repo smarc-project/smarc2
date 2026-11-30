@@ -5,9 +5,11 @@ That question is better answered by `behaviours/go_to_geopoint` than in this REA
 
 ## GentlerActionServer and GentlerActionClient
 
-Both sides of `smarc_msgs/action/BaseAction` (goal: JSON string, feedback: string, result: bool) without subclassing anything.
+Both sides of `smarc_msgs/action/BaseAction` (goal: JSON string, feedback: string, result: `success` bool and a `failure_reason` string) without subclassing anything.
 
 `GentlerActionServer` takes your callbacks (`on_goal_received`, `on_cancel_received`, `prepare_loop`, `loop_inner`, `give_feedback`) and runs the goal loop for you. See `behaviours/evolo/evolo_deploy_at` for a server.
+
+`on_goal_received` returns `(accepted, reason)` and `loop_inner` returns `(status, reason)`, where status is `True` (succeeded), `False` (failed) or `None` (keep looping). The reason is only sent when a goal is refused or fails, in the result's `failure_reason`. ROS can't put text on a goal rejection, so a refused goal is accepted and aborted right away, and the client sees `ERROR` with the reason. A bare bool (or `None` from `loop_inner`) still works, and a refusal or failure without a reason, bare or `(False, '')`, reaches the client as `missing reason` (`GentlerActionServer.MISSING_REASON`). Goal data that is not a JSON object, cancels, crashed callbacks and shutdown fill the reason on their own.
 
 `GentlerActionClient` is the client you poll from your own loop:
 
@@ -30,7 +32,7 @@ client.get_ready()                # forget this goal, allow the next send()
 - `server_alive()` waits once for the server and moves the client to `READY` or `DISCONNECTED`.
 - `send()` only works from `READY` and returns `False` otherwise.
 - `cancel()` asks the server to stop. A cancel sent before the server has answered the goal request is kept and sent once the goal is accepted.
-- `poll()` returns a `ClientReport` (`state`, `feedback`, `elapsed_s`, `timed_out`). With `timeout_s` set, `poll()` cancels the goal client-side when the server takes longer than that.
+- `poll()` returns a `ClientReport` (`state`, `feedback`, `elapsed_s`, `timed_out`, `failure_reason`). `failure_reason` is the server's reason once the goal has failed, been refused or cancelled, and `None` if the server didn't give one. With `timeout_s` set, `poll()` cancels the goal client-side when the server takes longer than that.
 - `GentlerActionClient.RUNNING_STATES` and `GentlerActionClient.FAILURE_STATES` are the two sets of states a loop cares about; `GentlerActionClient.States.DONE` is the only success. One import covers all of it.
 
 `A_ActionClient` in `bt_action_client_action.py` wraps this client as a py_trees behaviour for the trees that still use one.
