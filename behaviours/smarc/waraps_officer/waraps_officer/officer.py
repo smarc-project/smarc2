@@ -23,6 +23,7 @@ from waraps_officer.commands import (
     SignalTask,
     SignalUnit,
     StartTask,
+    json_object,
     leaves,
     parse_exec_command,
     parse_tst,
@@ -135,10 +136,10 @@ class WarapsOfficer:
         self._health_stamp_s = now_s
 
     def handle_exec_command(self, command_json: str, now_s: float) -> None:
-        self._dispatch(parse_exec_command(_load(command_json)), now_s, tst=False)
+        self._dispatch(parse_exec_command(json_object(command_json)), now_s, tst=False)
 
     def handle_tst_command(self, command_json: str, now_s: float) -> None:
-        self._dispatch(parse_tst(_load(command_json)), now_s, tst=True)
+        self._dispatch(parse_tst(json_object(command_json)), now_s, tst=True)
 
     def abort_all(self, now_s: float) -> None:
         self._stop_all(WaraPSTaskStates.ABORTED, unit=True, retry=True)
@@ -673,14 +674,6 @@ class WarapsOfficer:
 
     def _health_ready(self, now_s: float) -> bool:
         return health_is_ready(self._health_value, self._health_stamp_s, now_s, self._health_timeout_s)
-
-
-def _load(text: str) -> dict:
-    try:
-        payload = json.loads(text)
-    except (json.JSONDecodeError, TypeError):
-        return {}
-    return payload if isinstance(payload, dict) else {}
 
 
 def _would_undo_stop(signal: str, status: str) -> bool:
