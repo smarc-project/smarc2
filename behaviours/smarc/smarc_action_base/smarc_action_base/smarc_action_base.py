@@ -457,7 +457,11 @@ class SMARCActionClient(abc.ABC):
             return
         self._loginfo(f"Recieved Goal Response Callback in Client Accepted:{self._goal_handle.accepted}")
         if self._goal_handle.accepted:
-            self.state = ActionClientState.ACCEPTED
+            # Feedback can arrive before this response and set RUNNING, and a
+            # cancel can start as soon as the handle is set above. ACCEPTED is
+            # only news while the goal is still SENT; a later state stays.
+            if self.state is ActionClientState.SENT:
+                self.state = ActionClientState.ACCEPTED
             self._get_result()
         else:
             self.state = ActionClientState.REJECTED
