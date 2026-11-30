@@ -73,7 +73,7 @@ class FollowAUVAction():
     def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         """
         Here you would typically validate the goal request
-        Return True to accept the goal, False to reject it
+        Return (True, '') to accept the goal, or (False, why) to reject it
         """ 
         self._reset()
         self._loginfo(f"Received goal request: {goal_request}")
@@ -106,7 +106,7 @@ class FollowAUVAction():
 
     def _loop_inner(self) -> tuple[bool | None, str]:
         """
-        Return True to indicate success, False for failure, or None to continue
+        Return (True, '') for success, (False, why) for failure, or (None, '') to continue
         """
         if self._drone_state.drone_in_map is None:
             self._loginfo("No drone position received yet, cannot perform follow...")

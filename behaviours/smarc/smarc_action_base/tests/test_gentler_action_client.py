@@ -9,6 +9,7 @@ import pytest
 from smarc_action_base.gentler_action_client import GentlerActionClient
 from smarc_action_base.gentler_action_server import GentlerActionServer
 from smarc_action_base.smarc_action_base import ActionClientState
+from rclpy.node import Node
 from smarc_msgs.action import BaseAction
 
 ACTION = 'wait'
@@ -25,8 +26,15 @@ class ScriptedServer:
     client is still SENT.
     """
 
-    def __init__(self, node, ticks_to_finish=3, outcome=True, failure_reason='',
-                 accept_goals=True, refusal_reason='', accept_cancels=True, accept_delay_s=0.0):
+    def __init__(self,
+                 node: Node,
+                 ticks_to_finish: int = 3,
+                 outcome: bool | None | Exception = True,
+                 failure_reason: str = '',
+                 accept_goals: bool = True,
+                 refusal_reason: str = '',
+                 accept_cancels: bool = True,
+                 accept_delay_s: float = 0.0):
         self.ticks_to_finish = ticks_to_finish
         self.outcome = outcome
         self.failure_reason = failure_reason
@@ -42,7 +50,7 @@ class ScriptedServer:
             self.on_goal, self.on_cancel, self.prepare, self.loop, self.feedback,
             loop_frequency=20.0)
 
-    def on_goal(self, goal):
+    def on_goal(self, goal: dict) -> tuple[bool, str]:
         time.sleep(self.accept_delay_s)
         self.goals.append(goal)
         return self.accept_goals, self.refusal_reason
@@ -54,7 +62,7 @@ class ScriptedServer:
     def prepare(self):
         self.ticks = 0
 
-    def loop(self):
+    def loop(self) -> tuple[bool | None, str]:
         self.ticks += 1
         if self.ticks < self.ticks_to_finish:
             return None, ''

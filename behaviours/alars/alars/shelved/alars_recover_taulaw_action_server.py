@@ -114,12 +114,12 @@ class RecoverAction():
                 
         if dist >= self.width_goal_threshold:
             self._loginfo(f"Rejecting goal due to violating distance threshold between sam and buoy. Criteria: {dist:.1f} >= {self.width_goal_threshold:.1f}")
-            return False, f'Rejecting goal due to violating distance threshold between sam and buoy. Criteria: {dist:.1f} >= {self.width_goal_threshold:.1f}'
+            return False, f'SAM-buoy distance {dist:.1f} m is at or over the threshold {self.width_goal_threshold:.1f} m.'
 
         try:
             dist = self.compute_distance(self.SAM_pose_odom, self.quad_pose_stamped)
             if dist >= self.dist_goal_threshold:
-                err_str = f'Rejecting goal due to violating distance threshold between sam and quad. Criteria: {dist:.1f} >= {self.dist_goal_threshold:.1f}'
+                err_str = f'SAM-quad distance {dist:.1f} m is at or over the threshold {self.dist_goal_threshold:.1f} m.'
                 self._loginfo(err_str)
                 return False, err_str
         except:
@@ -185,19 +185,19 @@ class RecoverAction():
 
         if self.swoop_vertical <= 0 or self.swoop_horizontal <= 0 or self.raise_horizontal <= 0 or self.raise_vertical <= 0:
             self._loginfo(f"Rejecting goal due to non-positive swoop_vertical, swoop_horizontal, raise_horizontal or raise_vertical ({self.swoop_vertical}, {self.swoop_horizontal}, {self.raise_horizontal}, {self.raise_vertical})")
-            return False, f'Rejecting goal due to non-positive swoop_vertical, swoop_horizontal, raise_horizontal or raise_vertical ({self.swoop_vertical}, {self.swoop_horizontal}, {self.raise_horizontal}, {self.raise_vertical})'
+            return False, f'Non-positive swoop_vertical, swoop_horizontal, raise_horizontal or raise_vertical ({self.swoop_vertical}, {self.swoop_horizontal}, {self.raise_horizontal}, {self.raise_vertical})'
         
         if self.straight_before_rope >= self.straight_distance:
             self._loginfo(f"Rejecting goal due to straight_before_rope >= straight_distance ({self.straight_before_rope} >= {self.straight_distance})")
-            return False, f'Rejecting goal due to straight_before_rope >= straight_distance ({self.straight_before_rope} >= {self.straight_distance})'
+            return False, f'straight_before_rope >= straight_distance ({self.straight_before_rope} >= {self.straight_distance})'
 
         if self.swoop_vertical < self.min_height_above_water:
             self._loginfo(f"Rejecting goal due to swoop_vertical < min_height_above_water ({self.swoop_vertical} < {self.min_height_above_water})")
-            return False, f'Rejecting goal due to swoop_vertical < min_height_above_water ({self.swoop_vertical} < {self.min_height_above_water})'
+            return False, f'swoop_vertical < min_height_above_water ({self.swoop_vertical} < {self.min_height_above_water})'
         
         if self.raise_vertical < self.min_height_above_water:
             self._loginfo(f"Rejecting goal due to raise_vertical < min_height_above_water ({self.raise_vertical} < {self.min_height_above_water})")
-            return False, f'Rejecting goal due to raise_vertical < min_height_above_water ({self.raise_vertical} < {self.min_height_above_water})'
+            return False, f'raise_vertical < min_height_above_water ({self.raise_vertical} < {self.min_height_above_water})'
         
         # Accepts as all criteria fulfilled
         self._loginfo(f"Accepting Goal: {goal_request}")

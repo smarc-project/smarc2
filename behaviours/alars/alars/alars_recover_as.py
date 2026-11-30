@@ -146,7 +146,7 @@ class RecoverAction():
     
             if obj_buoy_dist > self.MAX_ROPE_LENGTH:
                 self._loginfo(f"Rejecting. Criteria: obj-buoy dist=={obj_buoy_dist:.1f} <= {self.MAX_ROPE_LENGTH:.1f}")
-                return False, f'Criteria: obj-buoy dist=={obj_buoy_dist:.1f} <= {self.MAX_ROPE_LENGTH:.1f}'
+                return False, f'AUV-buoy distance {obj_buoy_dist:.1f} m exceeds max rope length {self.MAX_ROPE_LENGTH:.1f} m.'
         
             self._loginfo(f"Accepted recover action goal. Obj-Buoy dist={obj_buoy_dist:.2f}m")
             return True, ''
@@ -248,7 +248,7 @@ class RecoverAction():
 
     def _loop_inner(self) -> tuple[bool | None, str]:
         """
-        Return True to indicate success, False for failure, or None to continue
+        Return (True, '') for success, (False, why) for failure, or (None, '') to continue
         """
         if self._drone_state.drone_in_map is None:
             self._loginfo("No odom received yet, cannot perform recovery...")

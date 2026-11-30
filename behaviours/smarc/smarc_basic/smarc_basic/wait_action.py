@@ -56,7 +56,7 @@ class WaitAction():
 
     def _loop_inner(self) -> tuple[bool | None, str]:
         if self._started_waiting is None or self._timeout is None:
-            return False, ''
+            return False, 'No goal being processed.'
         if self._elapsed_time >= self._timeout:
             self._node.get_logger().info(f"Finished waiting.")
             return True, ''

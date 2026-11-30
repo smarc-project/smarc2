@@ -39,7 +39,7 @@ class EvoloDeploy():
     def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         self._node.get_logger().info(f"Received goal request: {goal_request}")
         # Here you would typically validate the goal request
-        # Return True to accept the goal, False to reject it
+        # Return (True, '') to accept the goal, or (False, why) to reject it
 
         try: 
             self.unit_to_deploy = goal_request['unit']

@@ -52,7 +52,7 @@ class EvoloDeployAt():
     def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         self._node.get_logger().info(f"Received goal request: {goal_request}")
         # Here you would typically validate the goal request
-        # Return True to accept the goal, False to reject it
+        # Return (True, '') to accept the goal, or (False, why) to reject it
 
         try: 
             unit_to_deploy = goal_request['unit']
@@ -102,7 +102,7 @@ class EvoloDeployAt():
             return True, ''
         except Exception as e:
             self._node.get_logger().error(f"Error parsing goal: {e}")
-        return False, 'Error parsing goal.'
+            return False, f'Error parsing goal: {e}'
     
     def _on_cancel_received(self) -> bool:
         self._node.get_logger().info("Received cancel request")

@@ -211,7 +211,7 @@ class ProxOpsBT:
             self._goal = self._parse_goal_request(goal_request)
         except Exception as exc:
             self.log(f"Rejecting prox-ops goal: {exc}")
-            return False, f'Rejecting prox-ops goal: {exc}'
+            return False, f'Could not parse prox-ops goal: {exc}'
 
         self.log(f"Accepted prox-ops goal: {self._goal}")
         return True, ''

@@ -85,7 +85,7 @@ class SearchAction():
     def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         """
         Here you would typically validate the goal request
-        Return True to accept the goal, False to reject it
+        Return (True, '') to accept the goal, or (False, why) to reject it
         """ 
         self._reset()
         self._loginfo(f"Received goal request: {goal_request}")
@@ -137,7 +137,7 @@ class SearchAction():
 
     def _loop_inner(self) -> tuple[bool | None, str]:
         """
-        Return True to indicate success, False for failure, or None to continue
+        Return (True, '') for success, (False, why) for failure, or (None, '') to continue
         """
         # Sample the spiral until the point is X meters away from drone position
         def spiral(b: float, theta: float, a:float = 0.0) -> np.ndarray:

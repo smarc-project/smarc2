@@ -121,7 +121,7 @@ class EvoloMoveTo():
     def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         self._node.get_logger().info(f"Received goal request: {goal_request}")
         # Here you would typically validate the goal request
-        # Return True to accept the goal, False to reject it
+        # Return (True, '') to accept the goal, or (False, why) to reject it
         #params = json.loads(goal_request['json-params'])
 
         try:
@@ -178,7 +178,7 @@ class EvoloMoveTo():
 
     def _loop_inner(self) -> tuple[bool | None, str]:
         # Here you would typically perform the main logic of the action
-        # Return True to indicate success, False for failure, or None to continue
+        # Return (True, '') for success, (False, why) for failure, or (None, '') to continue
         # This is run after _prepare_loop call at "loop_frequency" Hz
 
         #Check for timeout
