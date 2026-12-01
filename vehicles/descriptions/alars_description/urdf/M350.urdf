@@ -3,16 +3,18 @@
   
   <link name="base_link"/>
   <link name="landing_gear_center_link"/>
-  <link name="alars_module_base_link"/>
   <link name="z1_base_link"/>
   <link name="rope_base_link"/>
   <link name="prop_br_link"/>
   <link name="prop_bl_link"/>
   <link name="prop_fr_link"/>
   <link name="prop_fl_link"/>
-  <!-- <link name="fisheye_base_link"/>
-  <link name="fisheye_camera_link"/>
-  <link name="fisheye_optical_frame"/> -->
+  <!--Left LC  -->
+  <link name="loadcell_11_link"/>
+  <!-- Right LC -->
+  <link name="loadcell_12_link"/>
+  <!-- Back LC -->
+  <link name="loadcell_71_link"/> 
 
 
   <joint name="base_to_landing_gear_center" type="fixed">
@@ -21,21 +23,16 @@
     <child link="landing_gear_center_link"/>
   </joint>
 
-  <joint name="landing_gear_center_to_module_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="0.00276 0 0.24600"/>
-    <parent link="landing_gear_center_link"/>
-    <child link="alars_module_base_link"/>
-  </joint>
 
-  <joint name="gimbal_base_joint" type="fixed">
-    <origin rpy="3.14 0 3.14" xyz="-0.07840 0 -0.13482"/>
-    <parent link="alars_module_base_link"/>
+  <joint name="base_to_z1_base" type="fixed">
+    <origin rpy="0 0 0" xyz="0.11909 0 -0.17941"/>
+    <parent link="base_link"/>
     <child link="z1_base_link"/>
   </joint>
 
-  <joint name="rope_base_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="0.11005 0 -0.15937"/>
-    <parent link="alars_module_base_link"/>
+  <joint name="base_to_rope_base" type="fixed">
+    <origin rpy="0 0 0" xyz="0 0 -0.09913"/>
+    <parent link="base_link"/>
     <child link="rope_base_link"/>
   </joint>
 
@@ -63,23 +60,24 @@
     <child link="prop_fl_link"/>
   </joint>
 
-  <!-- <joint name="fisheye_base_joint" type="fixed">
-    <origin rpy="3.14 0 1.57" xyz="0.003 0 -0.18477"/>
-    <parent link="alars_module_base_link"/>
-    <child link="fisheye_base_link"/>
+  <joint name="loadcell_11_joint" type="fixed">
+    <origin rpy="0 0 0" xyz="0.01520 0.03037 -0.10180"/>
+    <parent link="base_link"/>
+    <child link="loadcell_11_link"/>
   </joint>
 
-  <joint name="fisheye_camera_joint" type="fixed">
-    <origin rpy="3.14 -1.57 0" xyz="0 0 0.016"/>
-    <parent link="fisheye_base_link"/>
-    <child link="fisheye_camera_link"/>
+  <joint name="loadcell_12_joint" type="fixed">
+    <origin rpy="0 0 0" xyz="0.01520 -0.03037 -0.10180"/>
+    <parent link="base_link"/>
+    <child link="loadcell_12_link"/>
   </joint>
 
-  <joint name="fisheye_optical_joint" type="fixed">
-    <origin rpy="-1.57 0 -1.57" xyz="0 0 0"/>
-    <parent link="fisheye_camera_link"/>
-    <child link="fisheye_optical_frame"/>
-  </joint> -->
+  <joint name="loadcell_71_joint" type="fixed">
+    <origin rpy="0 0 0" xyz="-0.03873 0.0 -0.10180"/>
+    <parent link="base_link"/>
+    <child link="loadcell_71_link"/>
+  </joint>
+  
 
 
 

@@ -29,18 +29,20 @@ string ROPE_BASE_LINK = 'rope_base_link'
 
 #string GIMBAL_CAMERA_LINK = 'z1_camera_link'
 string GIMBAL_CAMERA_LINK = 'z1_global_camera_link'
-string FISHEYE_CAMERA_LINK = 'fisheye_camera_link'
 
 # optical frames: z "depth", x "right", y "down" with top-left origin
 #string GIMBAL_OPTICAL_FRAME = 'z1_optical_frame'
 string GIMBAL_OPTICAL_FRAME = 'z1_global_optical_frame'
-string FISHEYE_OPTICAL_FRAME = 'fisheye_optical_frame'
 
 # load cell links
-string LOAD_CELL_1_LINK = 'load_cell_1_link'
-string LOAD_CELL_2_LINK = 'load_cell_2_link'
-string LOAD_CELL_3_LINK = 'load_cell_3_link'
-string LOAD_CELL_4_LINK = 'load_cell_4_link'
+# For M350 and M400: 11=left, 12=right, 71=back
+# For FC30: not known yet.
+# load cell id's follow: i2cbus_channel pattern. With the NAU ADCs on a jetson, i2c bus 1 and 7 exist and each ADC
+# has channel 1 and 2. These should be labeled on the connectors.
+string LOAD_CELL_11_LINK = 'load_cell_11_link'
+string LOAD_CELL_12_LINK = 'load_cell_12_link'
+string LOAD_CELL_71_LINK = 'load_cell_71_link'
+string LOAD_CELL_72_LINK = 'load_cell_72_link'
 
 
 # Used by projection/filter
