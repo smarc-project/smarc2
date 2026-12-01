@@ -38,6 +38,8 @@ In the beginning of the script, you can set whether you're on SAM or not.
 
 Launches everything related to DJI drones and the ALARS project.
 
+Check `.github/alars-humble.yaml` if in doubt!
+
 - Required manual setup: (TODO declare dependencies etc.)
 
   - `apt install ros-humble-rmw-zenoh-cpp`
@@ -57,6 +59,8 @@ Launches everything related to DJI drones and the ALARS project.
 
 - Only for Orin:
   - `git submodule update --init drivers/nau7802_ros2_driver` (requires `pip3 install cedargrove-nau7802 circup`)
+  - `git submodule update --init vehicles/hardware/dji/Payload-SDK`
+  - `git submodule update --init vehicles/hardware/dji/psdk_ros2`
   
 - Nice to have:
   - rosboard: (`cd ~/colcon_ws/src && git clone https://github.com/dheera/rosboard`, `pip3 install tornado simplejpeg`, `ros2 run rosboard rosboard_node`)
