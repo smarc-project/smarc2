@@ -18,7 +18,11 @@ fi
 tmux -2 new-session -d -s $SESSION -n 'acoustic_receiver'
 
 tmux select-window -t $SESSION:0
-tmux send-keys "ros2 launch serial_ping_pkg smarc_pos_receiver_node.launch serial_port:='/dev/ttyUSB0'" C-m
+# LoLo's receiver starts the one driver. SAM listens on that same driver.
+tmux send-keys "ros2 launch serial_ping_pkg smarc_pos_receiver_node.launch robot_name:=relay_lolo modem_id:=007 start_driver:=true serial_port:='/dev/ttyUSB0'" C-m
+tmux split-window -h -t $SESSION:0.0
+tmux select-pane -t $SESSION:0.1
+tmux send-keys "ros2 launch serial_ping_pkg smarc_pos_receiver_node.launch robot_name:=relay_sam modem_id:=111 driver_namespace:=relay_lolo" C-m
 
 # one window for sam: left:waraps_agent launch, right: sam_waraps_bridge launch
 tmux new-window -t $SESSION:1 -n 'sam'
