@@ -25,7 +25,7 @@
 
 
   <joint name="base_to_z1_base" type="fixed">
-    <origin rpy="0 0 0" xyz="-0.11909 0 -0.17941"/>
+    <origin rpy="0 0 0" xyz="0.11909 0 -0.17941"/>
     <parent link="base_link"/>
     <child link="z1_base_link"/>
   </joint>
@@ -63,13 +63,13 @@
   <joint name="loadcell_11_joint" type="fixed">
     <origin rpy="0 0 0" xyz="0.01520 0.03037 -0.10180"/>
     <parent link="base_link"/>
-    <child link="loadcell_71_link"/>
+    <child link="loadcell_11_link"/>
   </joint>
 
   <joint name="loadcell_12_joint" type="fixed">
     <origin rpy="0 0 0" xyz="0.01520 -0.03037 -0.10180"/>
     <parent link="base_link"/>
-    <child link="loadcell_71_link"/>
+    <child link="loadcell_12_link"/>
   </joint>
 
   <joint name="loadcell_71_joint" type="fixed">
