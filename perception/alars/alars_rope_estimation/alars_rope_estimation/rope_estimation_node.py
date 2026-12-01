@@ -38,7 +38,7 @@ class RopeEstimationNode(Node):
 
         # tf
         ns = self.get_namespace().strip("/")
-        lc_links = [DJILinks.LOAD_CELL_1_LINK, DJILinks.LOAD_CELL_2_LINK, DJILinks.LOAD_CELL_3_LINK, DJILinks.LOAD_CELL_4_LINK]
+        lc_links = [DJILinks.LOAD_CELL_11_LINK, DJILinks.LOAD_CELL_12_LINK, DJILinks.LOAD_CELL_71_LINK, DJILinks.LOAD_CELL_72_LINK]
         self.frame_lcs = [f"{ns}/{lc_links[i]}" for i in range(NUM_LOAD_CELLS)]
         self.frame_rope = f"{ns}/{DJILinks.ROPE_BASE_LINK}" # the rope pivot
 
@@ -49,7 +49,7 @@ class RopeEstimationNode(Node):
         self.readings_timestamps = np.zeros(NUM_LOAD_CELLS) # timestamps of the load cell readings
 
         # subscribers
-        load_cell_topics = [DJITopics.LOAD_CELL_1_WEIGHT_TOPIC, DJITopics.LOAD_CELL_2_WEIGHT_TOPIC, DJITopics.LOAD_CELL_3_WEIGHT_TOPIC, DJITopics.LOAD_CELL_4_WEIGHT_TOPIC]
+        load_cell_topics = [DJITopics.LOAD_CELL_11_WEIGHT_TOPIC, DJITopics.LOAD_CELL_12_WEIGHT_TOPIC, DJITopics.LOAD_CELL_71_WEIGHT_TOPIC, DJITopics.LOAD_CELL_72_WEIGHT_TOPIC]
         self.lc_subs = [
             self.create_subscription(Float32, load_cell_topics[i], lambda msg, idx=i: self.load_cell_cb(msg, idx), 10)
             for i in range(NUM_LOAD_CELLS)
