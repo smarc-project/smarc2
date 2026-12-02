@@ -94,11 +94,13 @@ class RopeEstimationNode(Node):
         if self.equation_matrix is None:
             self.equation_matrix = self.build_equation_matrix()
             if self.equation_matrix is None:
+                self.get_logger().warn("Equation matrix was none!")
                 return
         # Check if the readings are recent enough
         current_time = self.get_clock().now().nanoseconds / 1e9
-        if np.any(current_time - self.readings_timestamps > self.sub_timeout):
-            self.get_logger().warn("Load cell readings are too old, skipping estimation.", throttle_duration_sec=2.0)
+        time_diffs = current_time - self.readings_timestamps
+        if np.any(time_diffs > self.sub_timeout):
+            self.get_logger().warn(f"Load cell readings are too old ({time_diffs}), skipping estimation.", throttle_duration_sec=2.0)
             return
         # right hand side of the equation:
         force_vector = np.zeros(3)
