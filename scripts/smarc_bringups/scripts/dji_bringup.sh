@@ -391,7 +391,33 @@ row(
 ############
 # 6 Drivers
 ############
-NAU_DRIVER_CMD="ros2 run nau7802_ros2_driver nau7802_ros2_driver --ros-args -r __ns:=/$ROBOT_NAME"
+LC_11_NOLOAD=43000.0
+LC_11_2900g_LOAD=1487000.0
+LC_12_NOLOAD=-107000.0
+LC_12_2900g_LOAD=1363109.0
+LC_71_NOLOAD=-28000.0
+LC_71_2900g_LOAD=1746000.0
+
+NAU_DRIVER1_CMD="ros2 run nau7802_ros2_driver nau7802_ros2_driver --ros-args \
+-r __ns:=/$ROBOT_NAME/sensor \
+-p i2c_bus:=1 \
+-p channel_1.raw_values:=[$LC_11_NOLOAD,$LC_11_2900g_LOAD] \
+-p channel_1.kg_values:=[0.0,2.9] \
+-p channel_2.raw_values:=[$LC_12_NOLOAD,$LC_12_2900g_LOAD] \
+-p channel_2.kg_values:=[0.0,2.9]
+"
+NAU_DRIVER7_CMD="ros2 run nau7802_ros2_driver nau7802_ros2_driver --ros-args \
+-r __ns:=/$ROBOT_NAME/sensor \
+-p i2c_bus:=7 \
+-p channel_1.raw_values:=[$LC_71_NOLOAD,$LC_71_2900g_LOAD] \
+-p channel_1.kg_values:=[0.0,2.9] \
+"
+
+LOADCELL_FORCE_ESTIM_CMD="ros2 launch alars_rope_estimation rope_estim.launch.py \
+use_sim_time:=$USE_SIM_TIME \
+robot_name:=$ROBOT_NAME\
+"
+
 
 if [[ $NO_CAM == "True" ]]; then
     GIMBAL_CAM_VIDEO_CMD="echo 'Camera disabled, not launching gscam node'"
@@ -426,11 +452,15 @@ if [[ $USE_SIM_TIME = "False" ]]; then
     tmux_make_layout "$SESSION" Drivers "
     row(
         col(
-            var(NAU_DRIVER_CMD),
-            var(GIMBAL_CAM_VIDEO_CMD)
+            var(NAU_DRIVER1_CMD),
+            var(NAU_DRIVER7_CMD),
+            var(LOADCELL_FORCE_ESTIM_CMD)
         ),
-        var(GIMBAL_CAM_DRIVER_CMD),
-        var(GIMBAL_CMD_ACTION_CMD)
+        col(
+            var(GIMBAL_CAM_DRIVER_CMD),
+            var(GIMBAL_CAM_VIDEO_CMD),
+            var(GIMBAL_CMD_ACTION_CMD)
+        )
     )"
 else
     tmux_make_layout "$SESSION" Drivers "

@@ -10,11 +10,11 @@
   <link name="prop_fr_link"/>
   <link name="prop_fl_link"/>
   <!--Left LC  -->
-  <link name="loadcell_11_link"/>
+  <link name="load_cell_11_link"/>
   <!-- Right LC -->
-  <link name="loadcell_12_link"/>
+  <link name="load_cell_12_link"/>
   <!-- Back LC -->
-  <link name="loadcell_71_link"/> 
+  <link name="load_cell_71_link"/> 
 
 
   <joint name="base_to_landing_gear_center" type="fixed">
@@ -60,22 +60,22 @@
     <child link="prop_fl_link"/>
   </joint>
 
-  <joint name="loadcell_11_joint" type="fixed">
+  <joint name="load_cell_11_joint" type="fixed">
     <origin rpy="0 0 0" xyz="0.01520 0.03037 -0.10180"/>
     <parent link="base_link"/>
-    <child link="loadcell_11_link"/>
+    <child link="load_cell_11_link"/>
   </joint>
 
-  <joint name="loadcell_12_joint" type="fixed">
+  <joint name="load_cell_12_joint" type="fixed">
     <origin rpy="0 0 0" xyz="0.01520 -0.03037 -0.10180"/>
     <parent link="base_link"/>
-    <child link="loadcell_12_link"/>
+    <child link="load_cell_12_link"/>
   </joint>
 
-  <joint name="loadcell_71_joint" type="fixed">
+  <joint name="load_cell_71_joint" type="fixed">
     <origin rpy="0 0 0" xyz="-0.03873 0.0 -0.10180"/>
     <parent link="base_link"/>
-    <child link="loadcell_71_link"/>
+    <child link="load_cell_71_link"/>
   </joint>
   
 
