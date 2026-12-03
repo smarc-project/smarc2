@@ -125,6 +125,10 @@ def test_service_command_rejections_carry_its_uuids():
     assert parse_service_command({'com-uuid': 'c', 'task': {'name': 'x'}}) == Rejection('c', '', needs)
     assert parse_service_command({'com-uuid': 'c', 'task-uuid': 't', 'task': {}}) == Rejection('c', 't', needs)
     assert parse_service_command({'com-uuid': 'c', 'task-uuid': 't', 'task': 'x'}) == Rejection('c', 't', needs)
+    not_an_object = "a service command's 'params' must be a JSON object"
+    for params in ('on', ['on'], None):
+        command = {'com-uuid': 'c', 'task-uuid': 't', 'task': {'name': 'x', 'params': params}}
+        assert parse_service_command(command) == Rejection('c', 't', not_an_object)
 
 
 def test_parse_json_object_is_empty_for_anything_but_an_object():
