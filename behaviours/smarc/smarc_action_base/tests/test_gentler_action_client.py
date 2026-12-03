@@ -377,7 +377,24 @@ def test_a_callback_returning_something_else_fails_where_the_caller_sees_it(ros_
     assert wait_for(lambda: finished(client))
     report = client.poll()
     assert report.state is ActionClientState.ERROR
-    assert report.failure_reason.startswith('on_goal_received raised: expected (bool, str), bool or None')
+    assert report.failure_reason.startswith('on_goal_received returned the wrong type: expected (bool, str), bool or None')
+
+
+def test_a_loop_returning_something_else_says_the_return_was_wrong(ros_graph):
+    GentlerActionServer(ros_graph('server'),
+                        ACTION,
+                        lambda goal: True,
+                        lambda: True,
+                        lambda: None,
+                        lambda: ['nope'],
+                        lambda: '')
+    client = GentlerActionClient(ros_graph('client'), ACTION)
+    assert client.server_alive()
+    assert client.send('{}')
+    assert wait_for(lambda: finished(client))
+    report = client.poll()
+    assert report.state is ActionClientState.ERROR
+    assert report.failure_reason.startswith('loop_inner returned the wrong type: expected (bool, str), bool or None')
 
 
 def test_cancel_mid_run(ros_graph):

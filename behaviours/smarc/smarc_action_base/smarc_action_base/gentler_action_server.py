@@ -31,6 +31,11 @@ def split_verdict(user_result: tuple[bool | None, str] | bool | None) -> tuple[b
     return user_result, ''
 
 
+def _wrong_return_reason(callback: str, error: TypeError) -> str:
+    """Failure reason for a callback whose return value split_verdict rejected."""
+    return f'{callback} returned the wrong type: {error}'
+
+
 class GentlerActionServer(SMARCActionServer):
     r"""A smarc_msgs/action/BaseAction server that runs your functions. The goal is a JSON string.
 
@@ -129,11 +134,17 @@ class GentlerActionServer(SMARCActionServer):
             return self._refuse_with_reason(goal_request, self.NOT_A_JSON_OBJECT_REASON)
 
         try:
-            accepted, reason = split_verdict(self._on_goal_received(goal))
+            user_result = self._on_goal_received(goal)
         except Exception as e:
             self._node.get_logger().error(f"Exception occurred in user-supplied goal callback while processing goal request:\n {e}")
             self._user_failure = True
             return self._refuse_with_reason(goal_request, f"on_goal_received raised: {e}")
+        try:
+            accepted, reason = split_verdict(user_result)
+        except TypeError as error:
+            self._node.get_logger().error(f"on_goal_received returned the wrong type:\n {error}")
+            self._user_failure = True
+            return self._refuse_with_reason(goal_request, _wrong_return_reason('on_goal_received', error))
 
         if accepted:
             return GoalResponse.ACCEPT
@@ -201,10 +212,15 @@ class GentlerActionServer(SMARCActionServer):
 
         while rclpy.ok() and not goal_handle.is_cancel_requested:
             try:
-                loop_status, reason = split_verdict(self._loop_inner())
+                user_result = self._loop_inner()
             except Exception as e:
                 self._node.get_logger().error(f"Exception occurred in user-supplied loop inner callback:\n {e}")
                 return abort_goal_forever(f"loop_inner raised: {e}")
+            try:
+                loop_status, reason = split_verdict(user_result)
+            except TypeError as error:
+                self._node.get_logger().error(f"loop_inner returned the wrong type:\n {error}")
+                return abort_goal_forever(_wrong_return_reason('loop_inner', error))
             
             if loop_status is None:
                 # loop continues, not successful or failed yet
