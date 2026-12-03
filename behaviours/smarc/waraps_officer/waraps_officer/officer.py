@@ -1,9 +1,9 @@
-"""WARA-PS levels 2 and 3 over GentlerActionClient: the officer's logic.
+"""The WARA-PS officer: runs single tasks (level 2) and TSTs (level 3) on the action servers.
 
-``WarapsOfficer`` holds the tasks and decides. It has no rclpy: the node in
-``ros2waraps_officer.py`` hands it one function per output topic and calls it
-on a timer. A second task is rejected while its action server is busy. A TST
-``seq`` starts its next leaf when the current one finishes. A ``conc`` starts
+``WarapsOfficer`` has no rclpy. The node in ``ros2waraps_officer.py`` gives it
+one function per topic it publishes on, and calls it on a timer. A task is
+refused while its action server is busy with another one. In a TST, a ``seq``
+starts its next child when the current one finishes, and a ``conc`` starts all
 its children together.
 """
 
@@ -49,13 +49,16 @@ from waraps_officer.tasks import (
     waraps_task_name,
 )
 
-# A finished task's last feedback. The server's own last line is progress, not the end.
+# The last feedback of a task that finished, sent in place of the server's last progress line.
 _FINISHED_TEXT = 'finished'
 _STOP = (WaraPSCommandSignals.ABORT, WaraPSCommandSignals.ENOUGH)
 _STOP_STATUS = {
     WaraPSCommandSignals.ABORT: WaraPSTaskStates.ABORTED,
     WaraPSCommandSignals.ENOUGH: WaraPSTaskStates.ENOUGH,
 }
+# Statuses of a task we asked to cancel. It stays in executing until its server answers the cancel.
+_ENDING = frozenset(_STOP_STATUS.values())
+_PAUSE_OR_CONTINUE = (WaraPSCommandSignals.PAUSE, WaraPSCommandSignals.CONTINUE)
 
 
 class WarapsOfficer:
@@ -256,8 +259,7 @@ class WarapsOfficer:
         if first_steps.done:
             self._stop_mission(TaskResponse.FINISHED, '')
             return
-        for leaf in first_steps.start:
-            self._start_leaf(leaf, now_s)
+        self._start_leaves(first_steps.start, now_s)
 
     def _refusal_for(self, name: str, now_s: float) -> str | None:
         if not self._health_ready(now_s):
@@ -282,23 +284,39 @@ class WarapsOfficer:
             refusal = self._failed_reply(signal.com_uuid, signal.task_uuid, 'task not in current tasks')
             self._publish_exec_response(refusal)
             return
+        if _would_undo_stop(signal.signal, task.status):
+            refusal = self._failed_reply(signal.com_uuid, signal.task_uuid, 'task is stopping')
+            self._publish_exec_response(refusal)
+            return
         if signal.signal == WaraPSCommandSignals.PAUSE:
             task.status = WaraPSTaskStates.PAUSED
         elif signal.signal == WaraPSCommandSignals.CONTINUE and task.status == WaraPSTaskStates.PAUSED:
             task.status = _status_after_continue(task)
         elif signal.signal in _STOP_STATUS:
-            task.cancel_refused = False
-            # Stopping one leaf stops its whole mission: the rest of the TST assumed that leaf ran.
-            # A direct task running beside a mission leaves the mission alone.
-            if self._run is not None and task.uuid in self._run.by_uuid:
-                self._stop_mission(_response_after_stop(signal.signal), f'{signal.signal} on {task.name}')
-            self._mark_stopping(task, _STOP_STATUS[signal.signal], reason=signal.signal)
+            # $enough on a TST leaf is treated like the leaf finishing: its seq goes on to the
+            # next child. $abort is treated like the leaf failing: the TST fails and its other
+            # running leaves are aborted. $abort on a single task leaves a TST running beside it
+            # alone. _stop_mission clears self._run, so the TST's leaves are found by tst_uuid.
+            status = _STOP_STATUS[signal.signal]
+            aborts_leaf = signal.signal == WaraPSCommandSignals.ABORT
+            if aborts_leaf and self._mission is not None and task.tst_uuid == self._mission.tst_uuid:
+                reason = f'{signal.signal} on {task.name}'
+                self._stop_mission(TaskResponse.FAILED, reason)
+                for sibling in self.executing:
+                    if sibling is task or sibling.tst_uuid != task.tst_uuid:
+                        continue
+                    if sibling.status == WaraPSTaskStates.ABORTED:
+                        continue
+                    self._mark_stopping(sibling, status, reason)
+            self._mark_stopping(task, status, reason=signal.signal)
         self._publish_exec_response(ExecReply(self.agent_uuid, signal.com_uuid, 'ok'))
 
     def _signal_unit(self, signal: SignalUnit, respond: Callable[[ExecReply], None]) -> None:
         if signal.signal == WaraPSCommandSignals.PAUSE:
+            # Pausing a task we already asked to cancel would drop that cancel.
             for task in self.executing:
-                task.status = WaraPSTaskStates.PAUSED
+                if task.status not in _ENDING:
+                    task.status = WaraPSTaskStates.PAUSED
         elif signal.signal == WaraPSCommandSignals.CONTINUE:
             for task in self.executing:
                 if task.status == WaraPSTaskStates.PAUSED:
@@ -308,6 +326,7 @@ class WarapsOfficer:
             self._stop_all(
                 _STOP_STATUS[signal.signal],
                 unit=signal.signal == WaraPSCommandSignals.ABORT,
+                text=signal.signal,
                 retry=True,
             )
 
@@ -318,7 +337,10 @@ class WarapsOfficer:
         text: str | None = None,
         retry: bool = False,
     ) -> None:
-        """Ask every executing task to stop. The task stays until the server answers."""
+        """Cancel every executing task.
+
+        Each one stays in executing until its server answers the cancel.
+        """
         if unit:
             self._publish_abort()
         for task in list(self.executing):
@@ -328,14 +350,17 @@ class WarapsOfficer:
                 task.cancel_refused = False
             if retry:
                 task.cancel_refused = False
-            if task.status in (WaraPSTaskStates.ABORTED, WaraPSTaskStates.ENOUGH):
+            if task.status in _ENDING:
+                # An abort ($abort, or bad vehicle health) turns a task cancelling after $enough
+                # into an aborted one. Nothing turns an aborted one back.
+                if status == WaraPSTaskStates.ABORTED and task.status == WaraPSTaskStates.ENOUGH:
+                    self._mark_stopping(task, status, text)
+                    continue
                 if not retry and task.client.poll().cancel_refused:
                     continue
                 _cancel(task)
                 continue
             self._mark_stopping(task, status, text)
-            if text is not None:
-                self._send_feedback(task, f'cancelling: {text}')
         mission_response = TaskResponse.FINISHED if status == WaraPSTaskStates.ENOUGH else TaskResponse.FAILED
         self._stop_mission(mission_response, text or 'aborted')
 
@@ -344,20 +369,21 @@ class WarapsOfficer:
     def _advance_task(self, task: ExecutingTask, now_s: float) -> None:
         report = task.client.poll()
         state = report.state
-        # The server refused the cancel and keeps the goal running. Report that once and
-        # treat the task as running again; only a new stop (vehicle health, mission timeout, $abort, $enough) asks again.
+        # The server refused the cancel and the goal keeps running. Say so once and mark the
+        # task running again. Only a new stop sends another cancel: bad vehicle health, the
+        # TST timeout, $abort or $enough.
         if report.cancel_refused and not task.cancel_refused:
             if task.status != WaraPSTaskStates.PAUSED:
                 task.status = WaraPSTaskStates.RUNNING
             task.cancel_refused = True
             self._send_feedback(task, 'cancel refused: action still running')
             return
-        # A stop was asked for; the task only leaves once the server answers the cancel.
-        if task.status in (WaraPSTaskStates.ABORTED, WaraPSTaskStates.ENOUGH):
+        # We asked to cancel this task. It leaves executing once the server answers.
+        if task.status in _ENDING:
             self._see_cancel_through(task, report, now_s)
             return
-        # WARA-PS pause has no action-level equivalent: a paused task cancels its goal and
-        # sends a fresh one on continue. READY after a pause just waits for that continue.
+        # A ROS action cannot pause, so a paused task cancels its goal and sends a new one on
+        # $continue. A client back at READY after a pause just waits for that $continue.
         if task.status == WaraPSTaskStates.PAUSED:
             if state in SMARCActionClient.RUNNING_STATES:
                 if not task.cancel_refused:
@@ -368,8 +394,8 @@ class WarapsOfficer:
                 return
             if state is SMARCActionClient.States.READY:
                 return
-        # A new or resumed task has no goal out yet. A server that went quiet is pinged
-        # instead of sent to, so the goal is not lost into a dead server.
+        # A new or resumed task has not sent its goal yet. If its server stopped answering,
+        # check that it is up first, so the goal is not sent to a server that is gone.
         if task.status in (WaraPSTaskStates.STARTED, WaraPSTaskStates.RESUMED):
             if state is SMARCActionClient.States.DISCONNECTED:
                 task.client.server_alive(timeout_s=0.0)
@@ -377,8 +403,8 @@ class WarapsOfficer:
                 if task.client.send(json.dumps(task.params)):
                     task.status = WaraPSTaskStates.RUNNING
             return
-        # The goal runs until its server ends it. How long that takes is the server's call:
-        # params.timeout, if any, went to it inside the goal and the officer does not read it.
+        # The goal runs until its server ends it. The officer puts no time limit on a task:
+        # a params.timeout goes to the server inside the goal.
         if state is SMARCActionClient.States.DONE:
             task.status = WaraPSTaskStates.FINISHED
             self._end_task(task, _FINISHED_TEXT, now_s)
@@ -387,17 +413,17 @@ class WarapsOfficer:
             self._end_task(task, _failure_reason(report), now_s)
 
     def _see_cancel_through(self, task: ExecutingTask, report: ClientReport, now_s: float) -> None:
-        """A cancel is a request. The task leaves when the server answers it."""
+        """Called each tick while a cancel is out; ends the task once the server has answered."""
         state = report.state
-        # Still running: the cancel has not landed yet. _cancel re-sends only when the goal
-        # is not already CANCELLING, so this does not repeat a cancel that is in flight.
+        # The server has not answered yet. _cancel sends nothing while a cancel is waiting
+        # for its answer, so this does not send a second one.
         if state in SMARCActionClient.RUNNING_STATES:
             _cancel(task)
             return
-        # The server let go of the goal: this stop is done.
+        # The server cancelled the goal.
         if state is SMARCActionClient.States.CANCELLED or state is SMARCActionClient.States.READY:
             text = f'cancelled: {task.stop_reason}' if task.stop_reason else 'cancelled'
-        # It finished before the cancel arrived, so it is reported as finished, not cancelled.
+        # The goal finished before the cancel reached the server, so the task finished.
         elif state is SMARCActionClient.States.DONE:
             task.status = WaraPSTaskStates.FINISHED
             text = _FINISHED_TEXT
@@ -407,58 +433,74 @@ class WarapsOfficer:
         self._end_task(task, text, now_s)
 
     def _end_task(self, task: ExecutingTask, text: str, now_s: float) -> None:
-        """The last feedback and the final response; then the task leaves and its mission moves on.
+        """Send the task's last feedback and final response, remove it, and move its TST on.
 
-        WARA-PS answers $enough with finished and $abort with failed, like a task that
-        finished or failed on its own. On failed, text is the fail-reason.
+        A task stopped with $enough ends finished and one stopped with $abort ends failed,
+        as the WARA-PS spec says. Its TST takes that the same as a leaf that finished or
+        failed. On failed, text is the fail-reason.
         """
         self._send_feedback(task, text)
-        if task.status in (WaraPSTaskStates.FINISHED, WaraPSTaskStates.ENOUGH):
+        ended = WaraPSTaskStates.FINISHED if task.status == WaraPSTaskStates.ENOUGH else task.status
+        if ended == WaraPSTaskStates.FINISHED:
             self._send_response(task, TaskResponse.FINISHED, '')
         else:
             self._send_response(task, TaskResponse.FAILED, text)
             self._note_mission_failure(task.uuid, task.name, text)
         self._remove_from_executing(task)
-        self._continue_mission_after(task, now_s)
+        self._continue_mission_after(task, ended, now_s)
         self._end_mission_once_drained()
 
-    def _continue_mission_after(self, task: ExecutingTask, now_s: float) -> None:
+    def _continue_mission_after(self, task: ExecutingTask, ended: str, now_s: float) -> None:
         if self._run is None or task.uuid not in self._run.by_uuid:
             return
-        self._apply_mission_step(next_after_leaf(self._run, task.uuid, task.status), task.name, task.status, now_s)
+        self._apply_mission_step(next_after_leaf(self._run, task.uuid, ended), task.name, ended, now_s)
 
     def _apply_mission_step(self, step: NextSteps, ended_name: str, ended_status: str, now_s: float) -> None:
-        """What follows the leaf ended_name ending with ended_status."""
+        """Cancel and start what follows leaf ended_name ending with ended_status.
+
+        Ends the TST if no leaf is left to run.
+        """
         self._cancel_siblings(step.cancel, ended_name, ended_status)
-        for leaf in step.start:
-            self._start_leaf(leaf, now_s)
-        if step.done:
+        self._start_leaves(step.start, now_s)
+        # A leaf that failed to start in _start_leaves may already have ended the TST.
+        if step.done and self._run is not None:
             succeeded = self._run.root.phase is Phase.DONE
             response = TaskResponse.FINISHED if succeeded else TaskResponse.FAILED
             self._stop_mission(response, 'mission failed')
 
     def _note_mission_failure(self, task_uuid: str, task_name: str, reason: str) -> None:
-        """The first leaf that fails is why its mission failed, if the mission fails."""
+        """Keep the first failed leaf as the TST's fail-reason, in case the TST fails."""
         if self._run is None or task_uuid not in self._run.by_uuid or self._mission_fail_reason is not None:
             return
         self._mission_fail_reason = f'{task_name}: {reason}'
 
     def _stop_mission(self, response: TaskResponse, fail_reason: str) -> None:
-        """Start no more leaves, and remember how the mission ends.
+        """Start no more leaves, and remember whether the TST finished or failed.
 
-        A cancel is a request, so the mission answers only once its last leaf has left
-        executing; until then a new start-tst is still refused. The first reason wins:
-        a failed leaf is why, not the cancels that followed it.
+        The TST's own final response goes out once all its running leaves have answered
+        their cancels; until then a new start-tst is refused. The fail-reason is the first
+        one given, so it names the leaf that failed and not the cancels after it. A TST
+        ending finished can still be turned failed by an abort ($abort, or bad vehicle
+        health); a failed one stays failed.
         """
-        if self._run is None:
+        if self._mission is None:
             return
-        self._run = None
-        self._mission_end = response
-        self._mission_fail_reason = self._mission_fail_reason or fail_reason
+        if self._run is not None:
+            self._run = None
+            self._mission_end = response
+        elif response is TaskResponse.FAILED and self._mission_end is TaskResponse.FINISHED:
+            self._mission_end = response
+        else:
+            return
+        if response is TaskResponse.FAILED:
+            self._mission_fail_reason = self._mission_fail_reason or fail_reason
         self._end_mission_once_drained()
 
     def _end_mission_once_drained(self) -> None:
-        """The TST's final response on its tst-uuid, after its leaves' own. A finished mission carries no fail-reason."""
+        """Send the TST's final response once none of its leaves is executing.
+
+        A finished TST has no fail-reason.
+        """
         mission = self._mission
         if mission is None or self._run is not None:
             return
@@ -478,10 +520,10 @@ class WarapsOfficer:
         ))
 
     def _cancel_siblings(self, uuids: list[str], ended_name: str, ended_status: str) -> None:
-        """Ask those tasks to cancel, and wait. Same path as any other cancel.
+        """Cancel a conc's other children after its child ended_name ended with ended_status.
 
-        A conc cancels the rest when a child finishes under stop-on-first, which is the
-        conc doing its job ($enough, finished), or when a child failed, which fails them too.
+        A conc cancels them when one child finishes under stop-on-first (they end finished,
+        as with $enough) or when one child fails (they end failed, as with $abort).
         """
         if not uuids:
             return
@@ -493,17 +535,47 @@ class WarapsOfficer:
         for task in list(self.executing):
             if task.uuid not in wanted:
                 continue
-            task.cancel_refused = False
             self._mark_stopping(task, status, reason)
-            self._send_feedback(task, f'cancelling: {reason}')
 
     def _mark_stopping(self, task: ExecutingTask, status: WaraPSTaskStates, reason: str | None) -> None:
+        """Set the task's stop status and reason, cancel its goal, and send `cancelling: <reason>`.
+
+        The feedback is only sent when there is a reason. The task stays in executing until
+        _see_cancel_through ends it.
+        """
         task.status = status
+        task.cancel_refused = False
         task.stop_reason = reason
         _cancel(task)
+        if reason is not None:
+            self._send_feedback(task, f'cancelling: {reason}')
 
-    def _start_leaf(self, leaf: Leaf, now_s: float) -> None:
-        """Only called while a mission runs: _stop_mission clears the run that hands out leaves."""
+    def _start_leaves(self, to_start: tuple[Leaf, ...], now_s: float) -> None:
+        """Start these leaves, which the TST starts together.
+
+        A leaf that cannot start fails right away. That can cancel the rest of its conc, or
+        end the TST, before the leaves after it in this list are started. Those leaves were
+        never sent, so they are skipped, and the TST counts them as ended so it does not
+        wait for them.
+        """
+        # A leaf here is skipped only because an earlier leaf in this list failed to start.
+        # Anything cancelled because of that names the failed leaf.
+        failed_to_start = ''
+        for leaf in to_start:
+            if self._run is None:
+                return
+            if self._run.by_uuid[leaf.task_uuid].phase is Phase.STOPPING:
+                step = next_after_leaf(self._run, leaf.task_uuid, WaraPSTaskStates.ABORTED)
+                self._apply_mission_step(step, failed_to_start, WaraPSTaskStates.ABORTED, now_s)
+                continue
+            if not self._start_leaf(leaf, now_s):
+                failed_to_start = leaf.name
+
+    def _start_leaf(self, leaf: Leaf, now_s: float) -> bool:
+        """Add one leaf to executing, or fail it right away if its server is gone or busy.
+
+        True if it was added.
+        """
         mission = self._mission
         server = self._server_for(leaf.name)
         busy = None if server is None else self._task_on_server(server.ros_name)
@@ -521,7 +593,7 @@ class WarapsOfficer:
             if self._run is not None and leaf.task_uuid in self._run.by_uuid:
                 step = next_after_leaf(self._run, leaf.task_uuid, WaraPSTaskStates.ERROR)
                 self._apply_mission_step(step, leaf.name, WaraPSTaskStates.ERROR, now_s)
-            return
+            return False
         task = ExecutingTask(
             uuid=leaf.task_uuid,
             name=leaf.name,
@@ -534,8 +606,10 @@ class WarapsOfficer:
             tst_uuid=mission.tst_uuid,
         )
         self.executing.append(task)
-        # Each leaf answers running when it starts, so its finished or failed answers a task the commander saw start.
+        # Each leaf gets a running response when it starts, so the commander sees it
+        # start before it ends.
         self._send_response(task, TaskResponse.RUNNING, '')
+        return True
 
     def _remove_from_executing(self, task: ExecutingTask) -> None:
         if task in self.executing:
@@ -543,7 +617,7 @@ class WarapsOfficer:
         task.client.get_ready()
 
     def _send_feedback(self, task: ExecutingTask, text: str) -> None:
-        """A task from a mission reports on the TST feedback topic, a direct one on exec."""
+        """A TST leaf's feedback goes on the TST feedback topic, a single task's on the exec one."""
         message = Feedback(
             agent_uuid=self.agent_uuid,
             task_uuid=task.uuid,
@@ -557,7 +631,7 @@ class WarapsOfficer:
             self._publish_exec_feedback(message)
 
     def _send_response(self, task: ExecutingTask, response: TaskResponse, fail_reason: str) -> None:
-        """Like feedback: a task from a mission answers on the TST response topic, a direct one on exec."""
+        """A TST leaf's response goes on the TST response topic, a single task's on the exec one."""
         message = TaskReply(self.agent_uuid, task.com_uuid, task.uuid, response, fail_reason)
         if task.tst_uuid:
             self._publish_tst_response(message)
@@ -565,7 +639,7 @@ class WarapsOfficer:
             self._publish_exec_response(message)
 
     def _failed_reply(self, com_uuid: str, task_uuid: str, reason: str) -> TaskReply:
-        """A refusal or a failure. response-to is the com-uuid of the command that started it."""
+        """A failed response, for a refusal or a failure. Its response-to is com_uuid."""
         return TaskReply(self.agent_uuid, com_uuid, task_uuid, TaskResponse.FAILED, reason)
 
     # ---- lookups ------------------------------------------------------------
@@ -583,7 +657,7 @@ class WarapsOfficer:
         return 'task not found'
 
     def _forget_silent_servers(self, now_s: float) -> None:
-        # A server busy with one of our goals stays known even if it skips heartbeats.
+        # A server running one of our goals is kept even if it misses heartbeats.
         busy = {item.ros_name for item in self.executing}
         stale = [ros_name for ros_name, task in self.available.items()
                  if now_s - task.last_seen > self._liveliness_s and ros_name not in busy]
@@ -591,7 +665,8 @@ class WarapsOfficer:
             self.available.pop(ros_name, None)
 
     def _mission_expired(self, now_s: float) -> bool:
-        # A mission already stopping is only waiting for its cancels; its timeout has done its job.
+        # A TST that is already stopping is only waiting for its cancels,
+        # so the timeout no longer applies.
         if self._mission is None or self._run is None or self._mission_started_s is None:
             return False
         return now_s - self._mission_started_s > self._mission.timeout_s
@@ -608,16 +683,28 @@ def _load(text: str) -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
+def _would_undo_stop(signal: str, status: str) -> bool:
+    """True if this signal is refused on a task we asked to cancel.
+
+    $pause would leave the task paused with its cancel still out, and $continue has
+    nothing to resume. $enough after $abort would turn a failed task into a finished one.
+    $abort after $enough is allowed: it turns a finished end into a failed one.
+    """
+    if status not in _ENDING:
+        return False
+    if signal in _PAUSE_OR_CONTINUE:
+        return True
+    return signal == WaraPSCommandSignals.ENOUGH and status == WaraPSTaskStates.ABORTED
+
+
 def _status_after_continue(task: ExecutingTask) -> WaraPSTaskStates:
-    """A refused pause left the goal running. Continue means that, not a new send."""
+    """The status after $continue.
+
+    Still running if the server refused the pause's cancel; otherwise a new goal is sent.
+    """
     if task.client.state is SMARCActionClient.States.RUNNING:
         return WaraPSTaskStates.RUNNING
     return WaraPSTaskStates.RESUMED
-
-
-def _response_after_stop(signal: str) -> TaskResponse:
-    """WARA-PS: $enough ends a task finished, $abort ends it failed."""
-    return TaskResponse.FINISHED if signal == WaraPSCommandSignals.ENOUGH else TaskResponse.FAILED
 
 
 def _failure_reason(report: ClientReport) -> str:
