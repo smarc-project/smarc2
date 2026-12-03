@@ -5,8 +5,8 @@ Reads the smarc/* vehicle topics and republishes them as JSON Strings under
 ``Topics.WARA_PS_SENSOR_PREFIX`` once per pulse. ``sensor_info`` lists every
 String topic any node under the robot publishes under that prefix, so a
 sensor added by another node (a stick, the officer's executing_tasks) shows
-up without editing this file. Levels in the heartbeat follow the officer:
-``direct_execution`` and ``tst_execution`` while its health is fresher than
+up without editing this file. The heartbeat lists ``direct_execution`` and
+``tst_execution`` while the officer's health is fresher than
 ``stale_after_s``. The payloads are built in ``level1``.
 """
 
@@ -131,8 +131,8 @@ class Ros2WarapsVehicle:
         return reading is not None and fresh(reading.stamp_s, now, self._stale_after_s)
 
     def current_levels(self, now: float) -> list[str]:
-        # The officer publishes both execution info topics on the pulse that sends its health.
-        # A stuck officer keeps its publishers on the graph, so only a fresh health says it can take a command.
+        # Both levels are the officer's, so one check covers them. A stuck officer still has its
+        # publishers on the graph, so counting them would say it takes commands. Its health stops.
         officer_alive = fresh(self._officer_heard_s, now, self._stale_after_s)
         return agent_levels(
             direct_execution=officer_alive,

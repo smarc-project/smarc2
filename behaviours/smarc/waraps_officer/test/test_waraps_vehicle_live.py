@@ -121,7 +121,10 @@ def test_heartbeat_sensors_and_sensor_info(ros_graph, vehicle):
 
 
 def _fake_officer(node, level):
-    """The officer's publishers, with its health on a pulse. Cancel the returned timer to make it stuck."""
+    """Advertise both execution info topics and publish level on OFFICER_HEALTH_TOPIC every 0.1 s.
+
+    Cancel the returned timer and the health stops; the publishers stay.
+    """
     node.create_publisher(String, Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC, 10)
     node.create_publisher(String, Topics.WARA_PS_TST_EXEC_INFO_TOPIC, 10)
     health = node.create_publisher(Int8, Topics.OFFICER_HEALTH_TOPIC, 10)
@@ -132,7 +135,8 @@ def test_levels_follow_the_officers_health(ros_graph, vehicle):
     heard = Listener(ros_graph('listener', ROOT), [Topics.WARA_PS_HEARTBEAT_TOPIC])
     assert wait_for(lambda: heard.last.get(Topics.WARA_PS_HEARTBEAT_TOPIC))['levels'] == ['sensor']
 
-    # An officer in another robot's namespace does not count. 1 s is ten pulses at 10 Hz.
+    # An officer in another robot's namespace does not count.
+    # Wait 1 s, ten heartbeats at the fixture's 10 Hz; the levels must not change.
     _fake_officer(ros_graph('officer', '/sam1'), Topics.VEHICLE_HEALTH_READY)
     time.sleep(1.0)
     assert heard.last[Topics.WARA_PS_HEARTBEAT_TOPIC]['levels'] == ['sensor']
