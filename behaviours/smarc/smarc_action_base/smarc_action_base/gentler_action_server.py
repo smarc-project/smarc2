@@ -32,15 +32,38 @@ def split_verdict(user_result: tuple[bool | None, str] | bool | None) -> tuple[b
 
 
 class GentlerActionServer(SMARCActionServer):
-    """Action server that wraps the BaseAction for gentler interactions.
+    r"""A smarc_msgs/action/BaseAction server that runs your functions. The goal is a JSON string.
 
-    on_goal_received returns (accepted, reason): (True, '') accepts, (False,
-    reason) refuses. loop_inner returns (status, reason): status None keeps
-    looping, True succeeds, False fails. The reason is only sent on a refusal
-    or failure, in the result's failure_reason, so the officer can tell
-    WARA-PS why a task failed. A bare bool (or None from loop_inner) still
-    works, and a refusal or failure without a reason is sent as
-    MISSING_REASON.
+    On a node in namespace /sam:
+
+        server = GentlerActionServer(node, 'move_to',
+                                     on_goal_received, on_cancel_received,
+                                     prepare_loop, loop_inner, give_feedback,
+                                     loop_frequency=5.0)
+
+    is sent a goal with:
+
+        ros2 action send_goal /sam/move_to smarc_msgs/action/BaseAction \
+          "{goal: {data: '{\"latitude\": 58.84, \"longitude\": 17.65}'}}" --feedback
+
+    and calls your functions like this:
+
+    on_goal_received(goal) gets the goal as a dict, {'latitude': 58.84, 'longitude': 17.65},
+    and returns (True, '') to accept it or (False, 'why not') to refuse it.
+
+    prepare_loop() runs once after you accept.
+
+    loop_inner() then runs loop_frequency times a second. It returns (None, '') to keep
+    going, (True, '') when the goal has succeeded, or (False, 'why') when it has failed.
+
+    give_feedback() runs after each loop_inner() that keeps going, and returns the
+    feedback string the client sees.
+
+    on_cancel_received() runs when the client asks to cancel. Return True to stop the
+    loop, False to keep going.
+
+    The client gets the reason from a refusal or a failure in the result's failure_reason.
+    If one of your functions raises, every later goal is refused until the node restarts.
     """
     # A failed callback means the server's own state can no longer be trusted.
     USER_FAILURE_REASON = 'A callback of this action server failed earlier. Fix it and restart the server.'
@@ -48,8 +71,7 @@ class GentlerActionServer(SMARCActionServer):
     CANCELLED_REASON = 'Cancelled on request.'
     NOT_VALID_JSON_REASON = 'Goal data is not valid JSON:'
     NOT_A_JSON_OBJECT_REASON = 'Goal data must be a JSON object.'
-    # Sent when a refusal or failure comes without a reason, so whoever reads
-    # the task's fail-reason sees that the server's reason is missing.
+    # Sent as failure_reason when your function refuses or fails with an empty reason.
     MISSING_REASON = 'missing reason'
 
     def __init__(self,
@@ -76,14 +98,13 @@ class GentlerActionServer(SMARCActionServer):
         self._loop_frequency: float = loop_frequency
 
         self._user_failure = False # will be set to true if a user-given callback fails
-        # Why an accepted goal is really refused, keyed by id() of its Goal message.
-        # A ROS goal rejection carries no text, so a refusal with a reason is
-        # accepted and execution_callback aborts it at once with this in the result.
-        # Goal callbacks run on a reentrant group, so two requests can be between
-        # accept and execute at once; rclpy hands execution_callback the same Goal
-        # object as goal_callback (goal_handle.request), which keys each reason to
-        # its own goal. If rclpy fails to build the goal handle after an accept, the
-        # entry stays behind, and a later Goal that reuses that id would be refused.
+        # A ROS goal rejection carries no text. To send a reason, goal_callback
+        # accepts the goal, stores the reason here, and execution_callback aborts
+        # it at once with that reason in the result. Keyed by id() of the Goal
+        # message: rclpy passes the same object to both callbacks, and two goals
+        # can be between them at once. If rclpy fails to create the goal handle
+        # after the accept, the entry is never removed, and a later goal whose
+        # message gets the same id() would be refused with it.
         self._refusal_reasons : dict[int, str] = {}
 
 
@@ -113,8 +134,8 @@ class GentlerActionServer(SMARCActionServer):
 
         if accepted:
             return GoalResponse.ACCEPT
-        # Every refusal travels with a reason, even a missing one, so that it
-        # shows on the wire; a plain ROS rejection would carry no text at all.
+        # Refused with MISSING_REASON rather than a plain ROS rejection, which
+        # would reach the client with no text at all.
         return self._refuse_with_reason(goal_request, reason or self.MISSING_REASON)
 
 
@@ -145,8 +166,8 @@ class GentlerActionServer(SMARCActionServer):
             return result_msg
 
         def abort_goal_forever(failure_reason: str) -> ActionResult:
-            # A callback crashed. Abort, since cancel is only valid after a cancel
-            # request, and refuse every goal after this one.
+            # One of the user's functions raised. Abort (canceled() is only allowed
+            # after a cancel request) and refuse every goal after this one.
             self._user_failure = True
             return abort_goal(failure_reason)
 

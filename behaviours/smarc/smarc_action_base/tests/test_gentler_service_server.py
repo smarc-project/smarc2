@@ -91,7 +91,7 @@ def test_refused_set_replies_the_callbacks_reason(ros_graph: MakeNode) -> None:
 @pytest.mark.parametrize('answer', [False, (False, ''), None, (None, '')])
 def test_a_refusal_without_a_reason_is_sent_as_missing(ros_graph: MakeNode,
                                                        answer: tuple[bool | None, str] | bool | None) -> None:
-    """The same text an action server sends, so the officer reads both the same way."""
+    """An empty reason and None both come back as MISSING_REASON."""
     ScriptedService(ros_graph('server'), answer=answer)
     reply = call(ros_graph('client'), envelope('u1'))
     assert reply.accepted is False
@@ -101,7 +101,7 @@ def test_a_refusal_without_a_reason_is_sent_as_missing(ros_graph: MakeNode,
 @pytest.mark.parametrize('answer', ['yes', ('no', ''), (False, 5)])
 def test_a_wrong_answer_type_fails_loudly_and_latches(ros_graph: MakeNode,
                                                       answer: object) -> None:
-    """Taking a wrong answer's truthiness would quietly accept or refuse; it is a bug in the callback."""
+    """A return value that is not (bool, str), bool or None counts as on_set_received raising."""
     service = ScriptedService(ros_graph('server'), answer=answer)
     client = ros_graph('client')
     reply = call(client, envelope('u1'))
@@ -159,7 +159,7 @@ def test_a_callback_exception_latches_and_says_so_once(ros_graph: MakeNode) -> N
 
 
 def test_heartbeat_is_the_name_a_caller_calls(ros_graph: MakeNode) -> None:
-    """The officer lives in another namespace and calls the name it heard, untouched."""
+    """A node in another namespace calls the service by the name it heard on the heartbeat."""
     service = ScriptedService(ros_graph('server', namespace='/sam0'))
     officer = ros_graph('officer', namespace='/elsewhere')
     heard = listen(ros_graph('listener', namespace='/sam0'), SmarcTopics.WARA_PS_SERVICE_HB_TOPIC)
@@ -218,7 +218,6 @@ def test_feedback_carries_the_last_accepted_sets_uuid(ros_graph: MakeNode) -> No
 
 
 def test_two_clients_call_the_same_service(ros_graph: MakeNode) -> None:
-    """The point of a service over an action server: nobody owns it."""
     service = ScriptedService(ros_graph('server'))
     first = call(ros_graph('officer'), envelope('u1', enabled=True))
     second = call(ros_graph('someone_else'), envelope('u2', enabled=False))
@@ -228,7 +227,7 @@ def test_two_clients_call_the_same_service(ros_graph: MakeNode) -> None:
 
 
 def test_feedback_sent_while_taking_a_set_carries_that_sets_uuid(ros_graph: MakeNode) -> None:
-    """A service that reports its new state from on_set_received reports it for the set that caused it."""
+    """send_feedback called inside on_set_received carries the uuid of the request being answered."""
     server_node = ros_graph('server', namespace='/sam0')
     server: GentlerServiceServer | None = None
 

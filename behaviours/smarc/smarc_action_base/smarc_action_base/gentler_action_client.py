@@ -1,15 +1,18 @@
-"""A client for GentlerActionServer that you poll instead of subclass.
-
-The server side of BaseAction is GentlerActionServer. This is the matching
-client: it hides the four SMARCActionClient callbacks, keeps the last feedback
-string, and lets a loop ask "what is up" with poll(). An optional timeout
-cancels the goal from the client side when the server takes too long.
+"""Send a goal to a smarc_msgs/action/BaseAction server and check on it from your own loop.
 
     client = GentlerActionClient(node, 'move_to', timeout_s=120.0)
-    if client.server_alive() and client.send(json.dumps(goal)):
-        while client.poll().running:
-            ...
-    client.get_ready()
+    if client.server_alive() and client.send(json.dumps({'latitude': 58.84, 'longitude': 17.65})):
+        report = client.poll()
+        while report.running:
+            print(report.feedback)
+            ...                       # spin, sleep, whatever your loop does
+            report = client.poll()
+        if not report.succeeded:
+            print(report.failure_reason)
+    client.get_ready()                # forget this goal, so send() works again
+
+poll() returns a ClientReport. With timeout_s set, poll() cancels the goal once it
+has run that long.
 """
 
 from dataclasses import dataclass
@@ -30,10 +33,11 @@ class ClientReport:
     feedback: str
     elapsed_s: float
     timed_out: bool
+    # True when the server refused the last cancel(). The goal is still running.
     cancel_refused: bool = False
-    # What the server said went wrong. None when there is none to tell: a plain
-    # ROS rejection (a busy server), an older server that leaves it empty, or
-    # the goal is not over yet.
+    # The server's reason once the goal has failed, been refused or cancelled.
+    # None while the goal runs, or when the server sent no reason (a busy server
+    # rejects a goal without one).
     failure_reason: str | None = None
 
     @property
@@ -64,9 +68,9 @@ class GentlerActionClient(SMARCActionClient):
         self._failure_reason: str | None = None
 
     def server_alive(self, timeout_s: float = 1.0) -> bool:
-        """One wait for the server. Moves an idle client to READY or DISCONNECTED.
+        """Wait up to timeout_s for the server. True and READY if it is there, False and DISCONNECTED if not.
 
-        Wall time. This is looking for a process, and a paused sim clock would never expire it.
+        The wait is wall time, so it also ends while the sim clock is paused.
         """
         return self._setup(num_iters=1, timeout=timeout_s)
 
@@ -102,15 +106,12 @@ class GentlerActionClient(SMARCActionClient):
         return True
 
     def cancel(self) -> None:
-        """Ask the server to stop. One request stays open until it is refused.
+        """Ask the server to stop the goal.
 
-        Feedback sets the state back to RUNNING while that request is open, so
-        a later ``cancel()`` returns instead of sending another. A refusal
-        leaves the goal running and sets ``cancel_refused`` on the next poll.
-        An accepted cancel stays CANCELLING until the result. A cancel that
-        arrives before the server has answered the goal request (no goal
-        handle yet; the first feedback can beat that answer) is kept and sent
-        as soon as the goal is accepted.
+        Calling it again before the server answers does nothing. If the server
+        refuses, the goal keeps running and the next poll() has cancel_refused
+        set. If it agrees, the state is CANCELLING until the result arrives.
+        A cancel() before the server has accepted the goal is sent once it does.
         """
         if self._cancel_open:
             return
@@ -124,12 +125,11 @@ class GentlerActionClient(SMARCActionClient):
         self.cancel_goal(self._on_cancel_response)
 
     def _on_cancel_response(self, response) -> None:
-        """A rejected cancel leaves the goal running. A late response is not this goal.
+        """The server's answer to cancel().
 
-        The open flag stays set until a refusal, so feedback cannot send the
-        cancel again. The base client marks an accepted cancel CANCELLED before
-        the result; that is put back to CANCELLING until ``result_callback``.
-        ``ERROR_GOAL_TERMINATED`` means the goal already ended.
+        An answer that arrives after send() or get_ready() is for an older goal
+        and is ignored. The base client marks an accepted cancel CANCELLED before
+        the result arrives; that is put back to CANCELLING until result_callback.
         """
         if not self._cancel_open:
             return

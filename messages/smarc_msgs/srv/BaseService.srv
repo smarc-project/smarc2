@@ -1,4 +1,4 @@
-# request message: the task envelope as JSON (task-uuid, name, agents, params)
+# A WARA-PS task as a JSON string: {"task-uuid": "1234", "name": "set-geofence", "agents": ["sam"], "params": {...}}
 std_msgs/String envelope
 ---
 # response message

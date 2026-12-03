@@ -13,19 +13,34 @@ from smarc_msgs.srv import BaseService
 
 
 class GentlerServiceServer:
-    """A task without the one-client limit of an action server.
+    r"""A smarc_msgs/srv/BaseService server. The request is a WARA-PS task as a JSON string.
 
-    Any node can call the service `<ns>/<service_name>` with a task envelope as
-    JSON (task-uuid, name, agents, params), and the service keeps running
-    whatever happens to the node that called it. What the params mean is the
-    service's business: `on_set_received` gets them and answers the way
-    GentlerActionServer's on_goal_received does, (accepted, reason) or a bare
-    bool. A refusal's reason goes back to the caller as the reply's
-    failure_reason (the officer forwards it as the WARA-PS fail-reason), and a
-    refusal without one is sent as GentlerActionServer.MISSING_REASON.
+    On a node in namespace /sam:
 
-    It heartbeats its name the same way an action server does, a second
-    heartbeat while the service says it is running, and feedback when asked.
+        server = GentlerServiceServer(node, 'smarc/srv/geofence', on_set_received)
+
+    is called with:
+
+        ros2 service call /sam/smarc/srv/geofence smarc_msgs/srv/BaseService \
+          "{envelope: {data: '{\"task-uuid\": \"1234\", \"name\": \"set-geofence\", \"agents\": [\"sam\"], \"params\": {\"waypoints\": [{\"latitude\": 58.840, \"longitude\": 17.651}, {\"latitude\": 58.841, \"longitude\": 17.653}, {\"latitude\": 58.839, \"longitude\": 17.654}], \"ceiling-altitude\": 0.0, \"floor-altitude\": -20.0}}'}}"
+
+    Your on_set_received function gets the params as a dict:
+
+        {'waypoints': [{'latitude': 58.840, 'longitude': 17.651},
+                       {'latitude': 58.841, 'longitude': 17.653},
+                       {'latitude': 58.839, 'longitude': 17.654}],
+         'ceiling-altitude': 0.0,
+         'floor-altitude': -20.0}
+
+    and returns (True, '') to accept the request, or (False, 'why not') to refuse it,
+    for example (False, 'waypoints needs at least 3 points to make a polygon, got 2').
+    The caller gets accepted=True, or accepted=False with that reason in failure_reason.
+    If on_set_received raises, this call and every later one is refused until the node restarts.
+
+    Call set_running(True) while the service is doing something (a geofence is set)
+    and set_running(False) when it stops. It starts out not running.
+
+    Call send_feedback('fence is up') to tell the caller how it is going.
     """
 
     HEARTBEAT_PERIOD_S = 1.0
@@ -40,7 +55,7 @@ class GentlerServiceServer:
                  service_name: str,
                  on_set_received: Callable[[dict], tuple[bool, str] | bool]) -> None:
         self._node: Node = node
-        # The same string an action server heartbeats, and the name a caller calls.
+        # /<ns>/<service_name>: the name to call, and what both heartbeats publish.
         self._service_name: str = combine_ns_and_action(node.get_namespace(), service_name)
         self._heartbeat_msg = String(data=self._service_name)
         self._on_set_received: Callable[[dict], tuple[bool, str] | bool] = on_set_received
@@ -48,9 +63,8 @@ class GentlerServiceServer:
         self._user_failure: bool = False  # set when on_set_received threw; stays until restart
         self._last_set_uuid: str | None = None
 
-        # One group for the service and the timers, so a set is never answered
-        # halfway through a heartbeat. Two clients calling at once are answered
-        # one after the other.
+        # The service and both timers share one mutually exclusive group, so two
+        # calls that arrive together are answered one after the other.
         callback_group = MutuallyExclusiveCallbackGroup()
         self._service = node.create_service(
             BaseService,
@@ -69,20 +83,24 @@ class GentlerServiceServer:
             self.HEARTBEAT_PERIOD_S,
             lambda: self._running_hb_pub.publish(self._heartbeat_msg),
             callback_group=callback_group)
-        # A service is not running until it says so.
+        # Off until the owner calls set_running(True).
         self._running_hb_timer.cancel()
 
         self._feedback_pub = node.create_publisher(String, SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC, 5)
 
     def set_running(self, running: bool) -> None:
-        """Start or stop the running heartbeat. The service decides what running means."""
+        """True while the service is doing something (a geofence is set), False once it stops."""
         if running:
             self._running_hb_timer.reset()
         else:
             self._running_hb_timer.cancel()
 
     def send_feedback(self, feedback: str) -> None:
-        """Publish feedback for the set being taken, or else the last accepted set."""
+        """Send a line of feedback, tagged with the task-uuid of the request it is about.
+
+        Called from inside on_set_received, that is the request being answered.
+        Called any other time, it is the last accepted request.
+        """
         self._feedback_pub.publish(String(data=json.dumps({
             'service': self._service_name,
             'task-uuid': self._last_set_uuid,
@@ -105,8 +123,7 @@ class GentlerServiceServer:
         if not isinstance(task, dict):
             response.failure_reason = self.NOT_A_JSON_OBJECT_REASON
             return response
-        # The envelope follows the task spec, so the uuid is what feedback
-        # reports back. A set without one could not be told apart from the last.
+        # send_feedback tags every message with this uuid.
         if 'task-uuid' not in task:
             response.failure_reason = self.NO_TASK_UUID_REASON
             return response
@@ -115,27 +132,24 @@ class GentlerServiceServer:
             response.failure_reason = self.PARAMS_NOT_A_JSON_OBJECT_REASON
             return response
 
-        # Feedback the service sends while taking this set is about this set, so the uuid
-        # is this one's while on_set_received runs. A refusal gives the last accepted one back.
+        # While on_set_received runs, feedback is about this request. If it is
+        # refused, feedback goes back to the last accepted request's uuid.
         last_accepted_uuid = self._last_set_uuid
         self._last_set_uuid = task['task-uuid']
         try:
             accepted, reason = split_verdict(self._on_set_received(params))
         except Exception as e:
-            # Same as GentlerActionServer: a service whose own code threw is in
-            # an unknown state, so it refuses everything until someone restarts it.
-            # Feedback says so once; the heartbeat keeps going because the node is alive.
+            # Code that threw may have left the service half changed, so every
+            # later call is refused until the node restarts. The heartbeat keeps
+            # going, since the node is still alive.
             self._node.get_logger().error(f'Exception in on_set_received of {self._service_name}:\n {e}')
             self._user_failure = True
             self.send_feedback(self.FAILED_REASON)
-            # The running heartbeat is left alone: the service may still be doing its
-            # thing (a geofence still enforcing), and FAILED_REASON already went out.
+            # set_running is left as it was: a geofence that was set may still be enforced.
             response.failure_reason = f'on_set_received raised: {e}'
             return response
-        # A refusal answers with the service's own reason, which the officer
-        # forwards as the WARA-PS fail-reason. An empty reason would read as
-        # no failure, so it is sent as missing. A None answer is refused the
-        # same way, as on_goal_received's is.
+        # None counts as a refusal. A refusal with an empty reason is sent as
+        # MISSING_REASON, so the caller can tell that no reason was given.
         if not accepted:
             self._last_set_uuid = last_accepted_uuid
             response.failure_reason = reason or GentlerActionServer.MISSING_REASON
