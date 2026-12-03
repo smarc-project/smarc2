@@ -23,6 +23,7 @@ All relative to the robot namespace, all from `smarc_msgs/msg/Topics`.
 | `HEADING_TOPIC`, `COURSE_TOPIC`, `SPEED_TOPIC`, `DEPTH_TOPIC` | `std_msgs/Float32` | `sensor/heading`, `sensor/course`, `sensor/speed`, `sensor/depth`, each a JSON number |
 | `ODOM_TOPIC` | `nav_msgs/Odometry` | `sensor/roll`, `sensor/pitch` (radians, from the orientation quaternion) |
 | `VEHICLE_HEALTH_TOPIC` | `std_msgs/Int8` | `sensor/health`, the JSON string `"ready"`, `"waiting"` or `"error"`. A value that is not a `VEHICLE_HEALTH_*` is not published (logged once). |
+| `OFFICER_HEALTH_TOPIC` | `std_msgs/Int8` | the heartbeat's execution levels, while it is fresh (any value) |
 
 ### Publishes (once per pulse)
 
@@ -34,7 +35,7 @@ All relative to the robot namespace, all from `smarc_msgs/msg/Topics`.
 
 `sensor-data-provided` is read off the graph: every `std_msgs/String` topic that a node under `/<robot_name>` publishes under `WARA_PS_SENSOR_PREFIX` (`waraps/sensor`), by the part of the name after the prefix. This node's own sensors are in it, and so is anything another node adds (a stick publishing `waraps/sensor/acoustic`). Nothing to configure. The scan is `smarc_utilities.topic_utils.node_string_topics_under`, the same one the bridge uses.
 
-`levels` is `["sensor"]`, plus `"direct_execution"` while some node under the robot publishes `WARA_PS_DIRECT_EXECUTION_INFO_TOPIC`, plus `"tst_execution"` likewise for `WARA_PS_TST_EXEC_INFO_TOPIC`. No subscription; it counts publishers.
+`levels` is `["sensor"]`, plus `"direct_execution"` and `"tst_execution"` while the officer's `OFFICER_HEALTH_TOPIC` is younger than `stale_after_s`. A stuck officer still has its publishers on the graph; a fresh health is what says it can take a command.
 
 ### Parameters
 
@@ -44,7 +45,7 @@ All relative to the robot namespace, all from `smarc_msgs/msg/Topics`.
 | `agent_type` | `air` | `agent-type` in the heartbeat (`underwater`, `surface`, `air`, ...) |
 | `pulse_rate` | `1.0` | Hz; one heartbeat, sensor sweep and sensor_info per pulse |
 | `agent_uuid` | `""` → random uuid4 | fixed id if the WARA-PS side needs one |
-| `stale_after_s` | `10.0` | a reading older than this is not published |
+| `stale_after_s` | `10.0` | a reading older than this is not published; an officer health older than this drops the execution levels |
 | `use_sim_time` | | stamps and staleness follow the ROS clock |
 
 ### Tests
