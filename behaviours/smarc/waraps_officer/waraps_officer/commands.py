@@ -152,7 +152,9 @@ def parse_service_command(command: dict) -> Rejection | CallService:
     task = command.get('task')
     if not isinstance(task, dict) or not task.get('name') or 'task-uuid' not in command:
         return Rejection(com_uuid, task_uuid, "a service command needs 'task-uuid' and a 'task' with a 'name'")
-    params = task['params'] if isinstance(task.get('params'), dict) else {}
+    params = task.get('params', {})
+    if not isinstance(params, dict):
+        return Rejection(com_uuid, task_uuid, "a service command's 'params' must be a JSON object")
     return CallService(com_uuid, task_uuid, task['name'], params)
 
 
