@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <exception>
+#include <optional>
 #include <utility>
 
 namespace smarc_action_base_cpp {
@@ -82,10 +83,8 @@ void GentlerActionServer::request_shutdown() {
 rclcpp_action::GoalResponse GentlerActionServer::handle_goal(
     const rclcpp_action::GoalUUID &uuid,
     std::shared_ptr<const BaseAction::Goal> goal) {
-  (void)uuid;
-
   if (stop_requested_.load()) {
-    return rclcpp_action::GoalResponse::REJECT;
+    return refuse_with_reason(uuid, SHUTDOWN_REASON);
   }
 
   // Preemtive check.
@@ -95,7 +94,7 @@ rclcpp_action::GoalResponse GentlerActionServer::handle_goal(
       RCLCPP_WARN(node_->get_logger(),
                   "Rejecting goal for <%s>; another goal is active.",
                   action_name_.c_str());
-      return rclcpp_action::GoalResponse::REJECT;
+      return refuse_with_reason(uuid, "Another goal is active.");
     }
   }
 
@@ -107,30 +106,55 @@ rclcpp_action::GoalResponse GentlerActionServer::handle_goal(
   }
 
   // Goal JSON check.
+  Json goal_json;
   try {
-    const auto goal_json = Json::parse(goal->goal.data);
-    // Using user-provided OnGoalReceived function.
-    if (on_goal_received_(goal_json)) {
-      return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
-    }
-
-    RCLCPP_INFO(node_->get_logger(), "User callback rejected goal for <%s>.",
-                action_name_.c_str());
+    goal_json = Json::parse(goal->goal.data);
   } catch (const Json::parse_error &error) {
     RCLCPP_ERROR(node_->get_logger(),
                  "Rejecting goal for <%s>; JSON parse error: %s",
                  action_name_.c_str(), error.what());
+    return refuse_with_reason(
+        uuid, std::string(NOT_VALID_JSON_REASON) + " " + error.what());
+  }
+  if (!goal_json.is_object()) {
+    RCLCPP_ERROR(node_->get_logger(),
+                 "Rejecting goal for <%s>; goal data is not a JSON object.",
+                 action_name_.c_str());
+    return refuse_with_reason(uuid, NOT_A_JSON_OBJECT_REASON);
+  }
+
+  try {
+    // Using user-provided OnGoalReceived function.
+    const GoalVerdict verdict = on_goal_received_(goal_json);
+    if (verdict.accepted) {
+      return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
+    }
+    RCLCPP_INFO(node_->get_logger(), "User callback rejected goal for <%s>.",
+                action_name_.c_str());
+    return refuse_with_reason(
+        uuid, verdict.reason.empty() ? MISSING_REASON : verdict.reason);
   } catch (const std::exception &error) {
     RCLCPP_ERROR(node_->get_logger(),
                  "Rejecting goal for <%s>; callback threw: %s",
                  action_name_.c_str(), error.what());
+    return refuse_with_reason(
+        uuid, std::string("on_goal_received raised: ") + error.what());
   } catch (...) {
     RCLCPP_ERROR(node_->get_logger(),
                  "Rejecting goal for <%s>; callback threw unknown exception.",
                  action_name_.c_str());
+    return refuse_with_reason(
+        uuid, "on_goal_received raised an unknown exception.");
   }
+}
 
-  return rclcpp_action::GoalResponse::REJECT;
+// Every refusal travels with a reason, even a missing one, so that it shows
+// on the wire; a plain ROS rejection would carry no text at all.
+rclcpp_action::GoalResponse GentlerActionServer::refuse_with_reason(
+    const rclcpp_action::GoalUUID &uuid, const std::string &reason) {
+  std::lock_guard<std::mutex> lock(refusal_mutex_);
+  refusal_reasons_[uuid] = reason;
+  return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
 }
 
 rclcpp_action::CancelResponse GentlerActionServer::handle_cancel(
@@ -160,6 +184,24 @@ rclcpp_action::CancelResponse GentlerActionServer::handle_cancel(
 
 void GentlerActionServer::handle_accepted(
     const std::shared_ptr<GoalHandle> goal_handle) {
+  // A refused goal ends here, so it never replaces the goal that is running.
+  std::optional<std::string> refusal_reason;
+  {
+    std::lock_guard<std::mutex> lock(refusal_mutex_);
+    const auto refusal = refusal_reasons_.find(goal_handle->get_goal_id());
+    if (refusal != refusal_reasons_.end()) {
+      refusal_reason = refusal->second;
+      refusal_reasons_.erase(refusal);
+    }
+  }
+  if (refusal_reason) {
+    auto result = std::make_shared<BaseAction::Result>();
+    result->success = false;
+    result->failure_reason = *refusal_reason;
+    goal_handle->abort(result);
+    return;
+  }
+
   if (stop_requested_.load()) {
     return;
   }
@@ -236,12 +278,12 @@ void GentlerActionServer::execute(
       }
 
       // If no need to tamper with the goal, run the user-specified InnerLoop.
-      const auto loop_status = loop_inner_();
+      const LoopResult loop_result = loop_inner_();
       if (stop_requested_.load()) {
         return;
       }
 
-      if (loop_status == LoopStatus::RUNNING) {
+      if (loop_result.status == LoopStatus::RUNNING) {
         auto feedback = std::make_shared<BaseAction::Feedback>();
         feedback->feedback.data = give_feedback_();
         goal_handle->publish_feedback(feedback);
@@ -249,12 +291,14 @@ void GentlerActionServer::execute(
         continue;
       }
 
-      result->success = loop_status == LoopStatus::SUCCESS;
+      result->success = loop_result.status == LoopStatus::SUCCESS;
       if (result->success) {
         goal_handle->succeed(result);
         RCLCPP_INFO(node_->get_logger(), "Goal for <%s> succeeded.",
                     action_name_.c_str());
       } else {
+        result->failure_reason =
+            loop_result.reason.empty() ? MISSING_REASON : loop_result.reason;
         goal_handle->abort(result);
         RCLCPP_INFO(node_->get_logger(), "Goal for <%s> failed.",
                     action_name_.c_str());

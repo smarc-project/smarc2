@@ -76,6 +76,11 @@ if(BUILD_TESTING)
   set(ament_cmake_copyright_FOUND TRUE)
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_gentler_action_server test/test_gentler_action_server.cpp
+    TIMEOUT 60)
+  target_link_libraries(test_gentler_action_server gentler_action_server)
 endif()
 
 ament_package()

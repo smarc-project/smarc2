@@ -64,6 +64,7 @@ class EvoloTargetInspect {
   using GentlerActionServer = smarc_action_base_cpp::GentlerActionServer;
   using Json = GentlerActionServer::Json;
   using LoopStatus = GentlerActionServer::LoopStatus;
+  using LoopResult = GentlerActionServer::LoopResult;
 
   bool on_goal_received(const Json& goal) {
     reset_backend_cache();
@@ -84,7 +85,7 @@ class EvoloTargetInspect {
     has_action_start_time_ = true;
   }
 
-  LoopStatus loop_inner() {
+  LoopResult loop_inner() {
     if (!msg_is_fresh(last_status_, backend_status_max_age_s_)) {
       // feedback_ = "BACKEND_STATUS_STALE!";
       feedback_ = "WAITING_FOR_BACKEND_STATUS";
@@ -97,12 +98,12 @@ class EvoloTargetInspect {
 
     if (status.target_lost) {
       feedback_ = "BACKEND_LOST_THE_TARGET!";
-      return LoopStatus::FAILURE;
+      return {LoopStatus::FAILURE, feedback_};
     }
 
     if (status.plan_available) {
       if (!candidate_control_is_safe_to_forward()) {
-        return LoopStatus::FAILURE;
+        return {LoopStatus::FAILURE, feedback_};
       }
 
       ctrl_odom_pub_->publish(*last_backend_control_);

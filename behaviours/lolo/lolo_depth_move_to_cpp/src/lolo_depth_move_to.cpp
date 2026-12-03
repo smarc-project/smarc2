@@ -86,8 +86,10 @@ class AUVDepthMoveTo {
   using GentlerActionServer = smarc_action_base_cpp::GentlerActionServer;
   using Json = GentlerActionServer::Json;
   using LoopStatus = GentlerActionServer::LoopStatus;
+  using LoopResult = GentlerActionServer::LoopResult;
+  using GoalVerdict = GentlerActionServer::GoalVerdict;
 
-  bool on_goal_received(const Json& goal) {
+  GoalVerdict on_goal_received(const Json& goal) {
     feedback_ = "IDLE";
     goal_json_ = goal.dump();
     RCLCPP_INFO(node_->get_logger(), "Received goal: %s",
@@ -98,7 +100,7 @@ class AUVDepthMoveTo {
       
       if (!goal.contains("waypoint")) {
         RCLCPP_ERROR(node_->get_logger(), "Failed to parse goal ");
-        return false;
+        return {false, "The goal has no waypoint."};
       }
 
       Json waypoint = goal["waypoint"];
@@ -118,17 +120,21 @@ class AUVDepthMoveTo {
 
       if(failed_to_parse) {
         RCLCPP_ERROR(node_->get_logger(), "Failed to parse goal ");
-        return false;
+        return {false, "The waypoint needs latitude, longitude, target-depth, "
+                       "min-altitude, rpm and timeout."};
       }
 
       if(goal_depth_.data > limits_max_depth) {
         RCLCPP_ERROR(node_->get_logger(), "Goal not allowed. Max depth too deep");
-        return false;
+        return {false, "Goal not allowed. Max depth too deep"};
       }
 
       if(goal_timeout_ < 0 || goal_timeout_ > limits_max_timeout_secs) {
-        RCLCPP_ERROR(node_->get_logger(), "Timeout too large");
-        return false;
+        const std::string reason =
+            "The timeout must be between 0 and " +
+            std::to_string(static_cast<int>(limits_max_timeout_secs)) + " s.";
+        RCLCPP_ERROR(node_->get_logger(), "%s", reason.c_str());
+        return {false, reason};
       }
 
       if(goal_altitude_.data < limits_min_altitude ) {
@@ -147,12 +153,13 @@ class AUVDepthMoveTo {
       } catch (const tf2::TransformException & ex) {
         RCLCPP_WARN(node_->get_logger(), "Could not transform to %s: %s",
             target_frame_.c_str(), ex.what());
-          return false;
+          return {false,
+                  "Could not transform to " + target_frame_ + ": " + ex.what()};
       }
 
     } catch (const std::runtime_error& ex) {
         RCLCPP_WARN(node_->get_logger(), "Error in on_goal_received ");
-        return false;
+        return {false, std::string("Error in on_goal_received: ") + ex.what()};
     }
 
     return true;
@@ -168,7 +175,7 @@ class AUVDepthMoveTo {
     action_start_time_ = node_->get_clock()->now();
   }
 
-  LoopStatus loop_inner() {
+  LoopResult loop_inner() {
     std::lock_guard<std::mutex> lock(mutex_); //Prevent feedback from updating while checking timeouts
 
     rclcpp::Time now = node_->get_clock()->now();
@@ -178,14 +185,14 @@ class AUVDepthMoveTo {
     if(now - feedback_odom_received_time_ > rclcpp::Duration::from_seconds(5)) {
       RCLCPP_ERROR(node_->get_logger(), "No position feedback for 5s. Aborting ");
       feedback_ = "FAILURE";
-      return LoopStatus::FAILURE;
+      return {LoopStatus::FAILURE, "No position feedback for 5s."};
     }
 
     //Check action timeout
     if(runtime > rclcpp::Duration::from_seconds(goal_timeout_)) {
       RCLCPP_ERROR(node_->get_logger(), "Action timeout reached ");
       feedback_ = "FAILURE";
-      return LoopStatus::FAILURE;
+      return {LoopStatus::FAILURE, "Action timeout reached"};
     }
 
     //Check distance to goal
@@ -202,7 +209,7 @@ class AUVDepthMoveTo {
     if(d > limits_max_waypoint_dist) {
       RCLCPP_INFO(node_->get_logger(), "Goal too far away");
       feedback_ = "ERROR";
-      return LoopStatus::FAILURE;
+      return {LoopStatus::FAILURE, "Goal too far away"};
     }
 
     feedback_ = "Distance to goal: " + 
