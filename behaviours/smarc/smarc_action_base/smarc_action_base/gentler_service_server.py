@@ -65,7 +65,7 @@ class GentlerServiceServer:
         self._on_set_received: Callable[[dict], tuple[bool, str] | bool] = on_set_received
 
         self._user_failure: bool = False  # set when on_set_received threw; stays until restart
-        self._last_set_uuid: str | None = None
+        self._last_set_uuid: str = ''
 
         # The service and both timers share one mutually exclusive group, so two
         # calls that arrive together are answered one after the other.
