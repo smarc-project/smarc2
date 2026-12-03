@@ -43,16 +43,16 @@ class ScriptedService:
         return self.answer
 
 
-def envelope(uuid: str, **params: object) -> str:
-    return json.dumps({'task-uuid': uuid, 'name': SERVICE, 'agents': ['/sam0'], 'params': params})
+def request(uuid: str, **params: object) -> BaseService.Request:
+    return BaseService.Request(task_uuid=uuid, params=json.dumps(params))
 
 
 def call(node: Node,
-         text: str,
+         req: BaseService.Request,
          service: str = SERVICE) -> BaseService.Response:
     client = node.create_client(BaseService, service)
     assert client.wait_for_service(timeout_sec=5.0)
-    future = client.call_async(BaseService.Request(envelope=String(data=text)))
+    future = client.call_async(req)
     assert wait_for(future.done)
     node.destroy_client(client)
     return future.result()
@@ -74,7 +74,7 @@ def listen(node: Node,
 def test_accepted_set_reaches_the_callback_with_no_reason(ros_graph: MakeNode,
                                                           answer: tuple[bool, str] | bool) -> None:
     service = ScriptedService(ros_graph('server'), answer=answer)
-    reply = call(ros_graph('client'), envelope('u1', enabled=True, ceiling=5))
+    reply = call(ros_graph('client'), request('u1', enabled=True, ceiling=5))
     assert reply.accepted is True
     assert reply.failure_reason == ''
     assert service.sets == [{'enabled': True, 'ceiling': 5}]
@@ -82,7 +82,7 @@ def test_accepted_set_reaches_the_callback_with_no_reason(ros_graph: MakeNode,
 
 def test_refused_set_replies_the_callbacks_reason(ros_graph: MakeNode) -> None:
     service = ScriptedService(ros_graph('server'), answer=(False, 'ceiling below floor'))
-    reply = call(ros_graph('client'), envelope('u1', enabled=True))
+    reply = call(ros_graph('client'), request('u1', enabled=True))
     assert reply.accepted is False
     assert reply.failure_reason == 'ceiling below floor'
     assert service.sets == [{'enabled': True}]
@@ -93,7 +93,7 @@ def test_a_refusal_without_a_reason_is_sent_as_missing(ros_graph: MakeNode,
                                                        answer: tuple[bool | None, str] | bool | None) -> None:
     """An empty reason and None both come back as MISSING_REASON."""
     ScriptedService(ros_graph('server'), answer=answer)
-    reply = call(ros_graph('client'), envelope('u1'))
+    reply = call(ros_graph('client'), request('u1'))
     assert reply.accepted is False
     assert reply.failure_reason == GentlerActionServer.MISSING_REASON
 
@@ -104,12 +104,12 @@ def test_a_wrong_answer_type_fails_loudly_and_latches(ros_graph: MakeNode,
     """A return value that is not (bool, str), bool or None counts as on_set_received raising."""
     service = ScriptedService(ros_graph('server'), answer=answer)
     client = ros_graph('client')
-    reply = call(client, envelope('u1'))
+    reply = call(client, request('u1'))
     assert reply.accepted is False
     assert 'expected' in reply.failure_reason
 
     service.answer = (True, '')
-    reply = call(client, envelope('u2'))
+    reply = call(client, request('u2'))
     assert reply.accepted is False
     assert reply.failure_reason == GentlerServiceServer.FAILED_REASON
 
@@ -117,21 +117,28 @@ def test_a_wrong_answer_type_fails_loudly_and_latches(ros_graph: MakeNode,
 def test_bad_json_is_refused_without_calling_back(ros_graph: MakeNode) -> None:
     service = ScriptedService(ros_graph('server'))
     client = ros_graph('client')
-    reply = call(client, '{not json')
-    assert reply.accepted is False
-    assert reply.failure_reason.startswith(f'{GentlerServiceServer.NOT_VALID_JSON_REASON} ')
-    for not_an_object in ([1], 'x'):
-        reply = call(client, json.dumps(not_an_object))
+    for not_json in ('{not json', ''):
+        reply = call(client, BaseService.Request(task_uuid='u1', params=not_json))
         assert reply.accepted is False
-        assert reply.failure_reason == GentlerServiceServer.NOT_A_JSON_OBJECT_REASON
-    reply = call(client, json.dumps({'params': {}}))
-    assert reply.accepted is False
-    assert reply.failure_reason == GentlerServiceServer.NO_TASK_UUID_REASON
-    reply = call(client, json.dumps({'task-uuid': 'u1', 'params': [1]}))
-    assert reply.accepted is False
-    assert reply.failure_reason == GentlerServiceServer.PARAMS_NOT_A_JSON_OBJECT_REASON
+        assert reply.failure_reason.startswith(f'{GentlerServiceServer.NOT_VALID_JSON_REASON} ')
+    for not_an_object in ([1], 'x'):
+        reply = call(client, BaseService.Request(task_uuid='u1', params=json.dumps(not_an_object)))
+        assert reply.accepted is False
+        assert reply.failure_reason == GentlerServiceServer.PARAMS_NOT_A_JSON_OBJECT_REASON
     assert service.sets == []
-    assert call(client, envelope('u2', enabled=False)).accepted is True
+    assert call(client, request('u2', enabled=False)).accepted is True
+
+
+def test_an_empty_task_uuid_is_accepted_and_tags_feedback_empty(ros_graph: MakeNode) -> None:
+    service = ScriptedService(ros_graph('server'))
+    client = ros_graph('client')
+    feedback = listen(client, SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC)
+    assert wait_for(lambda: client.count_publishers(SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC) > 0)
+    assert call(client, request('', enabled=True)).accepted is True
+    assert service.sets == [{'enabled': True}]
+    service.server.send_feedback('fence is up')
+    assert wait_for(lambda: feedback)
+    assert json.loads(feedback[-1][1])['task-uuid'] == ''
 
 
 def test_a_callback_exception_latches_and_says_so_once(ros_graph: MakeNode) -> None:
@@ -141,13 +148,13 @@ def test_a_callback_exception_latches_and_says_so_once(ros_graph: MakeNode) -> N
     heartbeats = listen(client, SmarcTopics.WARA_PS_SERVICE_HB_TOPIC)
     # The one feedback goes out once; a subscriber that has not matched yet would miss it.
     assert wait_for(lambda: client.count_publishers(SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC) > 0)
-    reply = call(client, envelope('u1'))
+    reply = call(client, request('u1'))
     assert reply.accepted is False
     assert reply.failure_reason == 'on_set_received raised: boom'
 
     service.throw = False
     for uuid in ('u2', 'u3'):
-        reply = call(client, envelope(uuid, enabled=True))
+        reply = call(client, request(uuid, enabled=True))
         assert reply.accepted is False
         assert reply.failure_reason == GentlerServiceServer.FAILED_REASON
     assert service.sets == []
@@ -166,7 +173,7 @@ def test_heartbeat_is_the_name_a_caller_calls(ros_graph: MakeNode) -> None:
     assert wait_for(lambda: heard)
     assert heard[-1][1] == '/sam0/fence'
 
-    reply = call(officer, envelope('u1', enabled=True), service=heard[-1][1])
+    reply = call(officer, request('u1', enabled=True), service=heard[-1][1])
     assert reply.accepted is True
     assert service.sets == [{'enabled': True}]
 
@@ -204,9 +211,9 @@ def test_feedback_carries_the_last_accepted_sets_uuid(ros_graph: MakeNode) -> No
     client = ros_graph('client', namespace='/sam0')
     feedback = listen(client, SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC)
     assert wait_for(lambda: client.count_publishers(SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC) > 0)
-    assert call(client, envelope('u1')).accepted
+    assert call(client, request('u1')).accepted
     service.answer = (False, 'no')
-    assert call(client, envelope('u2')).accepted is False
+    assert call(client, request('u2')).accepted is False
 
     service.server.send_feedback('fence is up')
     assert wait_for(lambda: feedback)
@@ -219,8 +226,8 @@ def test_feedback_carries_the_last_accepted_sets_uuid(ros_graph: MakeNode) -> No
 
 def test_two_clients_call_the_same_service(ros_graph: MakeNode) -> None:
     service = ScriptedService(ros_graph('server'))
-    first = call(ros_graph('officer'), envelope('u1', enabled=True))
-    second = call(ros_graph('someone_else'), envelope('u2', enabled=False))
+    first = call(ros_graph('officer'), request('u1', enabled=True))
+    second = call(ros_graph('someone_else'), request('u2', enabled=False))
     assert first.accepted and second.accepted
     assert second.failure_reason == ''
     assert service.sets == [{'enabled': True}, {'enabled': False}]
@@ -239,6 +246,6 @@ def test_feedback_sent_while_taking_a_set_carries_that_sets_uuid(ros_graph: Make
     client = ros_graph('client', namespace='/sam0')
     feedback = listen(client, SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC)
     assert wait_for(lambda: client.count_publishers(SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC) > 0)
-    assert call(client, envelope('u1')).accepted
+    assert call(client, request('u1')).accepted
     assert wait_for(lambda: feedback)
     assert json.loads(feedback[-1][1])['task-uuid'] == 'u1'

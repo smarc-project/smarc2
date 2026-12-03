@@ -13,7 +13,7 @@ from smarc_msgs.srv import BaseService
 
 
 class GentlerServiceServer:
-    r"""A smarc_msgs/srv/BaseService server. The request is a WARA-PS task as a JSON string.
+    r"""A smarc_msgs/srv/BaseService server. The request is a task_uuid and the params as a JSON object.
 
     On a node in namespace /sam:
 
@@ -22,7 +22,9 @@ class GentlerServiceServer:
     is called with:
 
         ros2 service call /sam/smarc/srv/geofence smarc_msgs/srv/BaseService \
-          "{envelope: {data: '{\"task-uuid\": \"1234\", \"name\": \"set-geofence\", \"agents\": [\"sam\"], \"params\": {\"waypoints\": [{\"latitude\": 58.840, \"longitude\": 17.651}, {\"latitude\": 58.841, \"longitude\": 17.653}, {\"latitude\": 58.839, \"longitude\": 17.654}], \"ceiling-altitude\": 0.0, \"floor-altitude\": -20.0}}'}}"
+          "{task_uuid: '1234', params: '{\"waypoints\": [{\"latitude\": 58.840, \"longitude\": 17.651}, {\"latitude\": 58.841, \"longitude\": 17.653}, {\"latitude\": 58.839, \"longitude\": 17.654}], \"ceiling-altitude\": 0.0, \"floor-altitude\": -20.0}'}"
+
+    task_uuid is the task-uuid of the WARA-PS command the call answers, and may be empty.
 
     Your on_set_received function gets the params as a dict:
 
@@ -38,16 +40,18 @@ class GentlerServiceServer:
     If on_set_received raises, this call and every later one is refused until the node restarts.
 
     Call set_running(True) while the service is doing something (a geofence is set)
-    and set_running(False) when it stops. It starts out not running.
+    and set_running(False) when it stops. While running, the server publishes its
+    name, /sam/smarc/srv/geofence, on Topics.WARA_PS_SERVICE_RUNNING_HB_TOPIC once a second.
+    It starts out not running.
 
-    Call send_feedback('fence is up') to tell the caller how it is going.
+    send_feedback('fence is up') publishes
+    {"service": "/sam/smarc/srv/geofence", "task-uuid": "1234", "feedback": "fence is up"}
+    on Topics.WARA_PS_SERVICE_FEEDBACK_TOPIC.
     """
 
     HEARTBEAT_PERIOD_S = 1.0
     FAILED_REASON = 'A callback of this service failed earlier. Fix it and restart the service.'
-    NOT_VALID_JSON_REASON = 'Envelope is not valid JSON:'
-    NOT_A_JSON_OBJECT_REASON = 'Envelope must be a JSON object.'
-    NO_TASK_UUID_REASON = 'Envelope has no task-uuid.'
+    NOT_VALID_JSON_REASON = 'Params is not valid JSON:'
     PARAMS_NOT_A_JSON_OBJECT_REASON = 'Params must be a JSON object.'
 
     def __init__(self,
@@ -89,17 +93,20 @@ class GentlerServiceServer:
         self._feedback_pub = node.create_publisher(String, SmarcTopics.WARA_PS_SERVICE_FEEDBACK_TOPIC, 5)
 
     def set_running(self, running: bool) -> None:
-        """True while the service is doing something (a geofence is set), False once it stops."""
+        """True while the service is doing something (a geofence is set), False once it stops.
+
+        While True, the service's name is published on Topics.WARA_PS_SERVICE_RUNNING_HB_TOPIC once a second.
+        """
         if running:
             self._running_hb_timer.reset()
         else:
             self._running_hb_timer.cancel()
 
     def send_feedback(self, feedback: str) -> None:
-        """Send a line of feedback, tagged with the task-uuid of the request it is about.
+        """Publish {service, task-uuid, feedback} on Topics.WARA_PS_SERVICE_FEEDBACK_TOPIC.
 
-        Called from inside on_set_received, that is the request being answered.
-        Called any other time, it is the last accepted request.
+        Called from inside on_set_received, the task-uuid is the request being answered.
+        Called any other time, it is the last accepted request's.
         """
         self._feedback_pub.publish(String(data=json.dumps({
             'service': self._service_name,
@@ -116,18 +123,10 @@ class GentlerServiceServer:
             return response
 
         try:
-            task = json.loads(request.envelope.data)
+            params = json.loads(request.params)
         except json.JSONDecodeError as e:
             response.failure_reason = f'{self.NOT_VALID_JSON_REASON} {e}'
             return response
-        if not isinstance(task, dict):
-            response.failure_reason = self.NOT_A_JSON_OBJECT_REASON
-            return response
-        # send_feedback tags every message with this uuid.
-        if 'task-uuid' not in task:
-            response.failure_reason = self.NO_TASK_UUID_REASON
-            return response
-        params = task.get('params', {})
         if not isinstance(params, dict):
             response.failure_reason = self.PARAMS_NOT_A_JSON_OBJECT_REASON
             return response
@@ -135,7 +134,7 @@ class GentlerServiceServer:
         # While on_set_received runs, feedback is about this request. If it is
         # refused, feedback goes back to the last accepted request's uuid.
         last_accepted_uuid = self._last_set_uuid
-        self._last_set_uuid = task['task-uuid']
+        self._last_set_uuid = request.task_uuid
         try:
             accepted, reason = split_verdict(self._on_set_received(params))
         except Exception as e:

@@ -63,7 +63,7 @@ client.get_ready()                # forget this goal, so send() works again
 
 ## GentlerServiceServer
 
-A `smarc_msgs/srv/BaseService` server. The request is a WARA-PS task as a JSON string, and the reply is `accepted` and a `failure_reason`.
+A `smarc_msgs/srv/BaseService` server. The request is a `task_uuid` and the `params` as a JSON object, and the reply is `accepted` and a `failure_reason`.
 
 ```python
 from smarc_action_base.gentler_service_server import GentlerServiceServer
@@ -75,10 +75,10 @@ On a node in namespace `/sam`, this sets a geofence:
 
 ```bash
 ros2 service call /sam/smarc/srv/geofence smarc_msgs/srv/BaseService \
-  "{envelope: {data: '{\"task-uuid\": \"1234\", \"name\": \"set-geofence\", \"agents\": [\"sam\"], \"params\": {\"waypoints\": [{\"latitude\": 58.840, \"longitude\": 17.651}, {\"latitude\": 58.841, \"longitude\": 17.653}, {\"latitude\": 58.839, \"longitude\": 17.654}], \"ceiling-altitude\": 0.0, \"floor-altitude\": -20.0}}'}}"
+  "{task_uuid: '1234', params: '{\"waypoints\": [{\"latitude\": 58.840, \"longitude\": 17.651}, {\"latitude\": 58.841, \"longitude\": 17.653}, {\"latitude\": 58.839, \"longitude\": 17.654}], \"ceiling-altitude\": 0.0, \"floor-altitude\": -20.0}'}"
 ```
 
-`on_set_received(params)` gets the params as a dict:
+`task_uuid` is the task-uuid of the WARA-PS command the call answers, and may be empty. `on_set_received(params)` gets the params as a dict:
 
 ```python
 {'waypoints': [{'latitude': 58.840, 'longitude': 17.651},
@@ -90,10 +90,8 @@ ros2 service call /sam/smarc/srv/geofence smarc_msgs/srv/BaseService \
 
 and returns `(True, '')` to accept the request, or `(False, 'why not')` to refuse it. The caller gets `accepted=True`, or `accepted=False` with the reason in `failure_reason`. If `on_set_received` raises, that call and every later one is refused until the node restarts.
 
-- `set_running(True)` while the service is doing something (a geofence is set), and `set_running(False)` when it stops. It starts out not running.
-- `send_feedback('fence is up')` tells the caller how it is going.
-
-Other nodes see the service on three topics, each a `std_msgs/String`. Once a second it publishes its full name (`/sam/smarc/srv/geofence`) on `Topics.WARA_PS_SERVICE_HB_TOPIC`, and also on `Topics.WARA_PS_SERVICE_RUNNING_HB_TOPIC` while it is running. `send_feedback` publishes `{"service": "/sam/smarc/srv/geofence", "task-uuid": "1234", "feedback": "fence is up"}` on `Topics.WARA_PS_SERVICE_FEEDBACK_TOPIC`.
+- `set_running(True)` while the service is doing something (a geofence is set), and `set_running(False)` when it stops. While running, the server publishes its name, `/sam/smarc/srv/geofence`, on `Topics.WARA_PS_SERVICE_RUNNING_HB_TOPIC` once a second. It starts out not running.
+- `send_feedback('fence is up')` publishes `{"service": "/sam/smarc/srv/geofence", "task-uuid": "1234", "feedback": "fence is up"}` on `Topics.WARA_PS_SERVICE_FEEDBACK_TOPIC`. Called from inside `on_set_received`, the task-uuid is the call being answered; any other time, the last accepted call's.
 
 Tests live in `tests/` and run against a real server on a private `ROS_DOMAIN_ID`: `python3 -m pytest` from this directory, or `colcon test --packages-select smarc_action_base`. The `ros_graph` fixture that gives each test that private graph is `smarc_action_base.testing`; another package's tests use it with `from smarc_action_base.testing import ros_graph` in their `conftest.py`.
 
