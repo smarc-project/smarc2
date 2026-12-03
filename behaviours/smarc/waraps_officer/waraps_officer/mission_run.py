@@ -2,8 +2,10 @@
 
 ``start_run`` builds the run from a parsed ``Seq`` or ``Conc`` and names the
 leaves that start together. ``next_after_leaf`` is called once a leaf has left
-the officer's executing list, and says what follows. The officer does the
-sending and cancelling; this module only keeps the tree's state.
+the officer's executing list, and says what follows. ``ActiveMission`` is the
+mission around that run, from its start-tst until its final response: how it
+ends and why. The officer does the sending, cancelling and publishing; this
+module only keeps the state.
 """
 
 from __future__ import annotations
@@ -11,7 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
-from waraps_officer.commands import Conc, Leaf, Seq
+from waraps_officer.commands import Conc, Leaf, Mission, Seq
+from waraps_officer.replies import TaskReply, TaskResponse
 from waraps_officer.tasks import WaraPSTaskStates
 
 
@@ -55,6 +58,68 @@ class MissionRun:
             self.by_uuid[node.tst_node.task_uuid] = node
         for child in node.children:
             self._index(child)
+
+
+@dataclass
+class ActiveMission:
+    """A mission the officer accepted and has not answered the end of yet.
+
+    run hands out leaves until the mission stops, then it is None: a stopped
+    mission starts nothing new and only waits for its running leaves to answer
+    their cancels.
+    started_s is on the officer's clock, the same one advance_tasks is given.
+    """
+
+    command: Mission
+    run: MissionRun | None
+    started_s: float
+    end_response: TaskResponse | None = None
+    fail_reason: str | None = None
+
+    def run_has_leaf(self, task_uuid: str) -> bool:
+        """True while the run still hands out leaves and task_uuid is one of them."""
+        return self.run is not None and task_uuid in self.run.by_uuid
+
+    def expired(self, now_s: float) -> bool:
+        # A mission already stopping is only waiting for its cancels; its timeout has done its job.
+        if self.run is None:
+            return False
+        return now_s - self.started_s > self.command.timeout_s
+
+    def note_failure(self, task_uuid: str, task_name: str, reason: str) -> None:
+        """The first leaf that fails is why its mission failed, if the mission fails."""
+        if not self.run_has_leaf(task_uuid) or self.fail_reason is not None:
+            return
+        self.fail_reason = f'{task_name}: {reason}'
+
+    def stop(self, response: TaskResponse, fail_reason: str) -> bool:
+        """Start no more leaves, and remember how the mission ends. False if that did not change.
+
+        The first reason wins: a failed leaf is why, not the cancels that followed
+        it. A mission already stopping as finished can still be escalated to
+        failed by an abort, never back.
+        """
+        if self.run is not None:
+            self.run = None
+            self.end_response = response
+        elif response is TaskResponse.FAILED and self.end_response is TaskResponse.FINISHED:
+            self.end_response = response
+        else:
+            return False
+        if response is TaskResponse.FAILED:
+            self.fail_reason = self.fail_reason or fail_reason
+        return True
+
+    def final_reply(self, agent_uuid: str) -> TaskReply:
+        """The TST's final response on its tst-uuid. A finished mission carries no fail-reason."""
+        reason = self.fail_reason if self.end_response is TaskResponse.FAILED else ''
+        return TaskReply(
+            agent_uuid=agent_uuid,
+            com_uuid=self.command.com_uuid,
+            task_uuid=self.command.tst_uuid,
+            response=self.end_response,
+            fail_reason=reason,
+        )
 
 
 def start_run(root: Seq | Conc) -> tuple[MissionRun, NextSteps]:
