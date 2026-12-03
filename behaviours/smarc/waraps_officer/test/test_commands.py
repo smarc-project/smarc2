@@ -109,13 +109,14 @@ def test_a_tst_with_an_empty_seq_or_conc_anywhere_is_refused():
         assert mission(tst) == Rejection('c', '', 'empty seq or conc in mission')
 
 
-def test_a_service_command_is_a_start_tasks_shape_and_sends_its_whole_task():
+def test_a_service_command_is_a_start_tasks_shape_and_sends_its_params():
     called = parse_service_command({
         'com-uuid': 'c', 'task-uuid': 't',
         'task': {'name': 'fence-keeper', 'agents': ['/sam0'], 'params': {'on': True}},
     })
-    assert called == CallService('c', 't', 'fence-keeper',
-                                 {'name': 'fence-keeper', 'agents': ['/sam0'], 'params': {'on': True}, 'task-uuid': 't'})
+    assert called == CallService('c', 't', 'fence-keeper', {'on': True})
+    no_params = parse_service_command({'com-uuid': 'c', 'task-uuid': 't', 'task': {'name': 'fence-keeper'}})
+    assert no_params == CallService('c', 't', 'fence-keeper', {})
 
 
 def test_service_command_rejections_carry_its_uuids():

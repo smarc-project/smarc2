@@ -135,15 +135,17 @@ A goal sent to an action server is `json.dumps` of the task's `params`, untouche
 
 ### Services
 
-A service is a `GentlerServiceServer` (`smarc_action_base`): a task without the one-client limit of an action server, and without signals. WARA-PS has no services, so they have their own topics and never show up in `tasks-available`. Same idea as tasks otherwise: a service that heartbeats on `WARA_PS_SERVICE_HB_TOPIC` is listed, and one that goes quiet for `task_liveliness_timeout` is forgotten. The name is the last segment of the ROS service name, `_` written as `-`.
+A service is a `GentlerServiceServer` (`smarc_action_base`). WARA-PS has no services, so they have their own topics and are not listed in `tasks-available`. A service that publishes its name on `WARA_PS_SERVICE_HB_TOPIC` is listed in `services-available`, and dropped after `task_liveliness_timeout` without one. Its WARA-PS name is the last part of its ROS name, with `_` written as `-`: `/sam/smarc/srv/geofence` is `geofence`.
 
 A service command on `WARA_PS_SRV_COMMAND_TOPIC` has a `start-task`'s shape, without the `command` word:
 
 ```json
-{"com-uuid": "c1", "task-uuid": "t1", "task": {"name": "fence-keeper", "params": {"polygon": []}}}
+{"com-uuid": "c1", "task-uuid": "t1", "task": {"name": "geofence", "params": {"reset-geofence": true, "reset-islands": true}}}
 ```
 
-The officer calls the service with the `task` object as the envelope, the command's `task-uuid` added, and does not wait for it: the answer is picked up on the next tick. It answers on `WARA_PS_SRV_RESPONSE_TOPIC` in the task response shape. An accepted call answers `finished`, since a service answers once and never again; whether it keeps doing something is on its running heartbeat. A refusal answers `failed` with the service's `failure_reason` as `fail-reason` (`missing reason` from a service that gave none). An unknown name answers `failed`, `service not available`, and a call left unanswered for `service_answer_timeout_s` answers `failed`, `service did not answer`; an answer after that is dropped. Vehicle health does not gate services: anyone on the ROS graph can call them anyway.
+The officer calls the service with the command's `task-uuid` and the task's `params` (`{}` if there are none), and does not wait for the answer. When the answer arrives, the officer publishes a task response on `WARA_PS_SRV_RESPONSE_TOPIC`: `finished` if the service accepted, or `failed` with the service's `failure_reason` as `fail-reason`. A service answers once, so an accepted call is `finished` even if the service keeps doing something; that shows in `services-executing`.
+
+The officer also answers `failed` with `service not available` when no service has that name, and with `service did not answer` after `service_answer_timeout_s` without an answer (a later answer is dropped). Vehicle health does not stop a service call, since any node on the ROS graph can call the service directly anyway.
 
 | Constant | |
 |---|---|
@@ -154,7 +156,7 @@ The officer calls the service with the `task` object as the envelope, the comman
 | `WARA_PS_SRV_RESPONSE_TOPIC` | one per command |
 | `WARA_PS_SRV_FEEDBACK_TOPIC` | each service feedback, as `{agent-uuid, task-uuid, name, feedback}` |
 | `WARA_PS_SRV_EXECUTION_INFO_TOPIC` | every pulse. `{name, rate, type: ServiceExecutionInfo, stamp, services-available, services-executing}`, each row `{name, last_seen, ros_name}` |
-| `WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC` | every pulse. A JSON list of the names in `services-executing`, e.g. `["fence-keeper"]`: services whose running heartbeat is fresh. |
+| `WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC` | every pulse. A JSON list of the names in `services-executing`, e.g. `["geofence"]`: services whose running heartbeat is fresh. |
 
 ## waraps_agents_to_ros
 
