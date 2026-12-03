@@ -86,11 +86,6 @@
 -  DUBINS_SERVICE :  'mission/dubins_service'
 -  UTM_LATLON_CONVERSION_SERVICE :  'mission/utm_latlon_conversion_service'
 -  GEOFENCE_CHECKER_SERVICE :  'mission/geofence_checker'
--  MISSION_COMPLETE_TOPIC :  'mission/complete'
--  MISSION_CONTROL_TOPIC :  'mission/mission_control'
--  BT_COMMAND_TOPIC :  'mission/bt_command'
--  BT_TIP_TOPIC :  'mission/bt_tip'
--  BT_LAST_WP_TOPIC :  'mission/last_wp'
 -  GOTO_WP_ACTION :  'mission/goto_wp_action'
 -  GOTO_GEOPOINT_ACTION :  '/mission/move_to'
 ## Topics in file: [messages/sam_msgs/msg/Topics.msg](messages/sam_msgs/msg/Topics.msg)

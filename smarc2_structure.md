@@ -356,14 +356,6 @@ The **robot_name parameter** given to all launch files: test_robot
 
 ## [smarc_bringups](./scripts/smarc_bringups)
 
-### [dummies.launch](./scripts/smarc_bringups/launch/dummies.launch)
-
-#### /DUMMY_vehicle_ready
-
-##### Publishers
-
-- **/test_robot/core/vehicle_ready** :: *std_msgs/msg/Bool*
-
 ### [speaking_joy.launch](./scripts/smarc_bringups/launch/speaking_joy.launch)
 
 #### /test_robot/joy

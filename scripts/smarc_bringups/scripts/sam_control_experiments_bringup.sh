@@ -30,10 +30,6 @@ then
     tmux new-window -t $SESSION:6 -n 'description'
     tmux select-window -t $SESSION:6
     tmux send-keys "ros2 launch sam_description sam_description.launch robot_name:=$ROBOT_NAME" C-m
-    # dummy stuff to temporarily let other stuff work
-    # tmux new-window -t $SESSION:9 -n 'dummies'
-    # tmux select-window -t $SESSION:9
-    # tmux send-keys "ros2 launch smarc_bringups dummies.launch robot_name:=$ROBOT_NAME" C-m
 else
     # SAM's drivers and internal comms
     tmux new-window -t $SESSION:0 -n 'core'
@@ -90,7 +86,6 @@ tmux send-keys "ros2 launch mqtt_bridge demo.launch.py" C-m
 
 tmux new-window -t $SESSION:6 -n 'hydropoint client'
 tmux select-window -t $SESSION:6
-# tmux send-keys "ros2 launch smarc_bringups dummies.launch robot_name:=$ROBOT_NAME" C-m
 tmux send-keys "ros2 launch sam_path_planning hydroppoint_client.launch robot_name:=$ROBOT_NAME" C-m
 #
 # utility stuff like dubins planning and lat/lon conversions that other stuff rely on
