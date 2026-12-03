@@ -37,7 +37,7 @@ class AUVDepthMoveTo {
             std::bind(&AUVDepthMoveTo::loop_inner, this),
             std::bind(&AUVDepthMoveTo::feedback, this),
             smarc_action_base_cpp::GentlerActionServer::Config(2.0)),
-            georef_(node.get()) 
+            georef_(node_.get()) 
   {
     //Limits for checking if goal is valid
     node_->declare_parameter("max_waypoint_dist", 1000.0);
