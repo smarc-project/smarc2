@@ -25,16 +25,17 @@ def test_ping_query_and_signals():
 
 
 def test_exec_rejections():
-    assert parse_exec_command({}).reason == "Invalid command: missing 'command' key"
+    assert parse_exec_command({}).reason == "missing 'command' key"
     assert parse_exec_command({'command': 'nope', 'com-uuid': 'c'}).reason == 'unknown command: nope'
-    assert parse_exec_command({'command': 'start-task', 'com-uuid': 'c'}).reason == 'task not found'
-    assert parse_exec_command({'command': 'start-task', 'com-uuid': 'c', 'task': {'name': 'wait'}}).reason == 'task not found'
+    needs = "start-task needs 'task-uuid' and a 'task' with a 'name'"
+    assert parse_exec_command({'command': 'start-task', 'com-uuid': 'c'}).reason == needs
+    assert parse_exec_command({'command': 'start-task', 'com-uuid': 'c', 'task': {'name': 'wait'}}).reason == needs
     missing = parse_exec_command({'command': 'start-task', 'com-uuid': 'c', 'task-uuid': 't',
                                    'task': {'name': 'custom-task', 'params': {}}})
-    assert missing.reason == "Rejected: Custom task missing 'action-name' in params"
-    assert parse_exec_command({'command': 'signal-task', 'com-uuid': 'c'}).reason == 'task not found'
+    assert missing == Rejection('c', 't', "custom-task missing 'action-name' in params")
+    assert parse_exec_command({'command': 'signal-task', 'com-uuid': 'c'}).reason == "missing 'task-uuid'"
     assert parse_exec_command({'command': 'signal-task', 'com-uuid': 'c', 'task-uuid': 't', 'signal': '$nope'}).reason == 'invalid signal'
-    assert parse_exec_command({'command': 'query-task', 'com-uuid': 'c'}).reason == 'task not found'
+    assert parse_exec_command({'command': 'query-task', 'com-uuid': 'c'}).reason == "missing 'task-uuid'"
     assert parse_exec_command({'command': 'signal-unit', 'com-uuid': 'c', 'signal': '$nope'}).reason == 'invalid signal'
     assert parse_exec_command({'command': 'signal-unit', 'com-uuid': 'c', 'signal': '$cancel_abort'}).reason == 'invalid signal'
 
@@ -66,21 +67,21 @@ def test_tst_flat_seq_merges_common_params_and_rejects_the_rest():
     assert mission.root.children[0].params['rpm'] == 100   # the leaf wins over common-params
     assert mission.root.children[1].params == {'rpm': 300}
 
-    assert parse_tst({'command': 'start-tst', 'com-uuid': 'c'}).reason == 'task not found'
-    assert parse_tst({'command': 'start-tst', 'com-uuid': 'c', 'tst': {'name': 'seq', 'children': [{}]}}).reason == 'Rejected: malformed task in mission'
+    assert parse_tst({'command': 'start-tst', 'com-uuid': 'c'}).reason == "missing 'tst'"
+    malformed = parse_tst({'command': 'start-tst', 'com-uuid': 'c', 'tst': {'name': 'seq', 'tst-uuid': 'm', 'children': [{}]}})
+    assert malformed == Rejection('c', 'm', 'malformed task in mission')
     bad_timeout = {'command': 'start-tst', 'com-uuid': 'c', 'tst': {'name': 'seq', 'params': {'timeout': 'soon'}, 'children': []}}
-    assert parse_tst(bad_timeout).reason == 'Rejected: Mission timeout value should be a float representing seconds'
+    assert parse_tst(bad_timeout).reason == 'mission timeout should be a number of seconds'
 
 
-def test_a_bad_leaf_deep_in_a_mission_rejects_it_with_the_commands_com_uuid():
+def test_a_bad_leaf_deep_in_a_mission_rejects_it_with_the_commands_com_uuid_and_tst_uuid():
     bad_leaf = {'name': 'custom-task', 'task-uuid': 'x', 'params': {}}
     rejected = parse_tst({
         'command': 'start-tst',
         'com-uuid': 'c',
-        'tst': {'name': 'seq', 'children': [{'name': 'conc', 'children': [bad_leaf]}]},
+        'tst': {'name': 'seq', 'tst-uuid': 'm', 'children': [{'name': 'conc', 'children': [bad_leaf]}]},
     })
-    assert rejected.com_uuid == 'c'
-    assert rejected.reason == "Rejected: Custom task missing 'action-name' in params"
+    assert rejected == Rejection('c', 'm', "custom-task missing 'action-name' in params")
 
 
 def test_leaves_walks_the_tree_in_order():
@@ -102,4 +103,4 @@ def test_a_tst_with_an_empty_seq_or_conc_anywhere_is_refused():
         {'name': 'seq', 'children': [wait, {'name': 'seq', 'children': [{'name': 'conc', 'children': []}]}]},
         {'name': 'conc', 'params': {'stop-on-first': True}, 'children': [{'name': 'seq', 'children': []}, wait]},
     ):
-        assert mission(tst) == Rejection('c', 'Rejected: empty seq or conc in mission')
+        assert mission(tst) == Rejection('c', '', 'empty seq or conc in mission')
