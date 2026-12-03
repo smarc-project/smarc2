@@ -1,5 +1,4 @@
 string ABORT_TOPIC = 'smarc/abort' #empty
-string BT_HEARTBEAT_TOPIC = 'smarc/heartbeat' #empty
 
 int8 VEHICLE_HEALTH_READY = 0
 int8 VEHICLE_HEALTH_WAITING = 1
@@ -15,7 +14,6 @@ string POS_LATLON_TOPIC = 'smarc/latlon' #geopoint
 string BATTERY_PERCENT_TOPIC = 'smarc/battery_percent' #float32
 string DEPTH_TOPIC = 'smarc/depth' #float32
 string ALTITUDE_TOPIC = 'smarc/altitude' #float32
-string BT_STATUS_TOPIC = 'smarc/bt_status' #string
 
 string HUMAN_LOG_TOPIC = 'smarc/human_log' #string
 string HUMAN_LOG_SIGNAL_TOPIC = 'smarc/human_log/signal' #bool
@@ -41,7 +39,6 @@ string WARA_PS_SENSOR_ALTITUDE_TOPIC = 'waraps/sensor/altitude'
 string WARA_PS_SENSOR_ROLL_TOPIC = 'waraps/sensor/roll'
 string WARA_PS_SENSOR_PITCH_TOPIC = 'waraps/sensor/pitch'
 string WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC = 'waraps/sensor/executing_tasks'
-string WARA_PS_SENSOR_BT_TOPIC = 'waraps/sensor/bt'
 string WARA_PS_SENSOR_HEALTH_TOPIC = 'waraps/sensor/health' # JSON string "ready", "waiting" or "error", from VEHICLE_HEALTH_TOPIC
 
 ## Level 2

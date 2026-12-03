@@ -31,7 +31,6 @@ class SAMSMARCPublisher(Node):
         self.get_logger().info(f'Using odom frame: {self.odom_frame}')
 
         self._create_abort_pubsub()
-        self._create_bt_heartbeat_pubsub()
         self._create_altitude_pubsub()
         self._create_battery_status_pubsub()
 
@@ -43,13 +42,6 @@ class SAMSMARCPublisher(Node):
 
     def abort_callback(self, msg):
         self.abort_pub.publish(msg)
-
-    def _create_bt_heartbeat_pubsub(self):
-        self.bt_heartbeat_pub = self.create_publisher(Empty, SmarcTopics.BT_HEARTBEAT_TOPIC, 10)
-        self.bt_heartbeat_sub = self.create_subscription(Empty, SamTopics.HEARTBEAT_TOPIC, self.heartbeat_callback, 10)
-
-    def heartbeat_callback(self, msg):
-        self.bt_heartbeat_pub.publish(msg)
 
     def _create_vehicle_health_pubsub(self):
         self.vehicle_health_pub = self.create_publisher(Int8, SmarcTopics.VEHICLE_HEALTH_TOPIC, 10)
