@@ -156,8 +156,8 @@ class Ros2WarapsOfficer:
         """An async client on one service. The answer arrives in the future's callback, never by waiting."""
         client = self._node.create_client(BaseService, ros_name)
 
-        def call(envelope: str, on_answer: ServiceAnswer) -> None:
-            future = client.call_async(BaseService.Request(envelope=String(data=envelope)))
+        def call(task_uuid: str, params: str, on_answer: ServiceAnswer) -> None:
+            future = client.call_async(BaseService.Request(task_uuid=task_uuid, params=params))
             future.add_done_callback(lambda done: _hand_over(done.result(), on_answer))
 
         return call

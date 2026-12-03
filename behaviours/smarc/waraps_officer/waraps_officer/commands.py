@@ -51,12 +51,11 @@ class StartTask:
 
 @dataclass(frozen=True)
 class CallService:
-    """A service command: call the service with this envelope. The envelope is the
-    command's task object as sent, with the command's task-uuid in it."""
+    """A service command: call the named service with the task's params."""
     com_uuid: str
     task_uuid: str
     name: str
-    envelope: dict
+    params: dict
 
 
 @dataclass(frozen=True)
@@ -147,17 +146,14 @@ def parse_exec_command(command: dict) -> Rejection | Ping | QueryTask | SignalTa
 
 
 def parse_service_command(command: dict) -> Rejection | CallService:
-    """A service command has a start-task's shape on its own topic, so it needs no 'command' word.
-
-    The task object goes to the service whole (name, agents, params, whatever the
-    sender put in), because what it means is the service's business.
-    """
+    """A service command is shaped like a start-task, without the 'command' key, on its own topic."""
     com_uuid = command.get('com-uuid', '')
     task_uuid = command.get('task-uuid', '')
     task = command.get('task')
     if not isinstance(task, dict) or not task.get('name') or 'task-uuid' not in command:
         return Rejection(com_uuid, task_uuid, "a service command needs 'task-uuid' and a 'task' with a 'name'")
-    return CallService(com_uuid, task_uuid, task['name'], {**task, 'task-uuid': task_uuid})
+    params = task['params'] if isinstance(task.get('params'), dict) else {}
+    return CallService(com_uuid, task_uuid, task['name'], params)
 
 
 def parse_tst(command: dict) -> Rejection | SignalUnit | Mission:
