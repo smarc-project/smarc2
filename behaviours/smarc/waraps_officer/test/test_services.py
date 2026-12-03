@@ -12,13 +12,13 @@ LIVELINESS_S = 3.0
 
 
 class FakeCaller:
-    """Records each envelope; the test answers it, or does not."""
+    """Records each call's (task_uuid, params); the test answers it, or does not."""
 
     def __init__(self) -> None:
-        self.calls: list[tuple[dict, ServiceAnswer]] = []
+        self.calls: list[tuple[tuple[str, dict], ServiceAnswer]] = []
 
-    def __call__(self, envelope: str, on_answer: ServiceAnswer) -> None:
-        self.calls.append((json.loads(envelope), on_answer))
+    def __call__(self, task_uuid: str, params: str, on_answer: ServiceAnswer) -> None:
+        self.calls.append(((task_uuid, json.loads(params)), on_answer))
 
 
 class ServicesRig:
@@ -63,17 +63,19 @@ def _rig_with_one_service() -> ServicesRig:
     return rig
 
 
-def test_a_command_calls_the_service_with_the_task_and_its_uuid():
+def test_a_command_calls_the_service_with_its_task_uuid_and_params():
     rig = _rig_with_one_service()
     rig.command(params={'polygon': [1, 2]}, agents=['/sam0'])
-    [(envelope, _)] = rig.callers[SERVICE_ROS_NAME].calls
-    assert envelope == {
-        'name': SERVICE_WARAPS_NAME,
-        'params': {'polygon': [1, 2]},
-        'agents': ['/sam0'],
-        'task-uuid': 't',
-    }
+    [(sent, _)] = rig.callers[SERVICE_ROS_NAME].calls
+    assert sent == ('t', {'polygon': [1, 2]})
     assert rig.responses == []
+
+
+def test_a_command_without_params_calls_with_empty_params():
+    rig = _rig_with_one_service()
+    rig.command()
+    [(sent, _)] = rig.callers[SERVICE_ROS_NAME].calls
+    assert sent == ('t', {})
 
 
 def test_the_caller_is_made_once_when_the_service_is_first_heard():

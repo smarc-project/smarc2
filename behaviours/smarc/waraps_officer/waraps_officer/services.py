@@ -1,10 +1,9 @@
 """The officer's side of GentlerServiceServer: SMaRC services over WARA-PS. No rclpy.
 
-A service is a task without the one-client limit of an action server, and
-without signals: one command, one call, one response. ``WarapsServices`` learns
-the services from their heartbeat, calls the one a service command names, and
-answers on the service response topic. What a service keeps doing after it
-answered is on its running heartbeat, which becomes services-executing.
+``WarapsServices`` learns the services from their heartbeats. A service command
+becomes one call to the service it names, and the service's answer is published
+on the service response topic. Services that publish a running heartbeat are
+listed in services-executing.
 """
 
 import json
@@ -17,8 +16,8 @@ from waraps_officer.tasks import AvailableTask, find_by_name, forget_silent, rec
 
 # Called with the service's (accepted, failure_reason) once it answers.
 ServiceAnswer = Callable[[bool, str], None]
-# Sends one envelope (JSON) to one service, and hands its answer to the ServiceAnswer later.
-ServiceCaller = Callable[[str, ServiceAnswer], None]
+# Calls one service with (task_uuid, params as JSON), and hands its answer to the ServiceAnswer later.
+ServiceCaller = Callable[[str, str, ServiceAnswer], None]
 
 
 # Compared by identity: two calls with the same command and stamp are still two calls.
@@ -97,7 +96,7 @@ class WarapsServices:
         def store(accepted: bool, reason: str) -> None:
             pending.answer = (accepted, reason)
 
-        self._callers[service.ros_name](json.dumps(command.envelope), store)
+        self._callers[service.ros_name](command.task_uuid, json.dumps(command.params), store)
 
     def forward_feedback(self, feedback_json: str) -> None:
         """A service's send_feedback, under its WARA-PS name and the task-uuid it carries."""
