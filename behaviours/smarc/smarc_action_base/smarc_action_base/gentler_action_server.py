@@ -34,7 +34,7 @@ def split_verdict(user_result: tuple[bool | None, str] | bool | None) -> tuple[b
 class GentlerActionServer(SMARCActionServer):
     r"""A smarc_msgs/action/BaseAction server that runs your functions. The goal is a JSON string.
 
-    On a node in namespace /sam:
+    On a node in namespace /evolo:
 
         server = GentlerActionServer(node, 'move_to',
                                      on_goal_received, on_cancel_received,
@@ -43,12 +43,15 @@ class GentlerActionServer(SMARCActionServer):
 
     is sent a goal with:
 
-        ros2 action send_goal /sam/move_to smarc_msgs/action/BaseAction \
-          "{goal: {data: '{\"latitude\": 58.84, \"longitude\": 17.65}'}}" --feedback
+        ros2 action send_goal /evolo/move_to smarc_msgs/action/BaseAction \
+          "{goal: {data: '{\"waypoint\": {\"latitude\": 58.840, \"longitude\": 17.651}, \"speed\": \"fast\"}'}}" --feedback
 
     and calls your functions like this:
 
-    on_goal_received(goal) gets the goal as a dict, {'latitude': 58.84, 'longitude': 17.65},
+    on_goal_received(goal) gets the goal as a dict,
+
+        {'waypoint': {'latitude': 58.840, 'longitude': 17.651}, 'speed': 'fast'}
+
     and returns (True, '') to accept it or (False, 'why not') to refuse it.
 
     prepare_loop() runs once after you accept.

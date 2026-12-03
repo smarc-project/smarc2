@@ -1,7 +1,7 @@
 """Send a goal to a smarc_msgs/action/BaseAction server and check on it from your own loop.
 
     client = GentlerActionClient(node, 'move_to', timeout_s=120.0)
-    if client.server_alive() and client.send(json.dumps({'latitude': 58.84, 'longitude': 17.65})):
+    if client.server_alive() and client.send(json.dumps({'waypoint': {'latitude': 58.840, 'longitude': 17.651}, 'speed': 'fast'})):
         report = client.poll()
         while report.running:
             print(report.feedback)

@@ -18,16 +18,16 @@ server = GentlerActionServer(node, 'move_to',
                              loop_frequency=5.0)
 ```
 
-On a node in namespace `/sam`, this sends it a goal:
+On a node in namespace `/evolo`, this sends it a goal:
 
 ```bash
-ros2 action send_goal /sam/move_to smarc_msgs/action/BaseAction \
-  "{goal: {data: '{\"latitude\": 58.84, \"longitude\": 17.65}'}}" --feedback
+ros2 action send_goal /evolo/move_to smarc_msgs/action/BaseAction \
+  "{goal: {data: '{\"waypoint\": {\"latitude\": 58.840, \"longitude\": 17.651}, \"speed\": \"fast\"}'}}" --feedback
 ```
 
 and the server calls your functions like this:
 
-- `on_goal_received(goal)` gets the goal as a dict, `{'latitude': 58.84, 'longitude': 17.65}`, and returns `(True, '')` to accept it or `(False, 'why not')` to refuse it.
+- `on_goal_received(goal)` gets the goal as a dict, `{'waypoint': {'latitude': 58.840, 'longitude': 17.651}, 'speed': 'fast'}`, and returns `(True, '')` to accept it or `(False, 'why not')` to refuse it.
 - `prepare_loop()` runs once after you accept.
 - `loop_inner()` then runs `loop_frequency` times a second. It returns `(None, '')` to keep going, `(True, '')` when the goal has succeeded, or `(False, 'why')` when it has failed.
 - `give_feedback()` runs after each `loop_inner()` that keeps going, and returns the feedback string the client sees.
@@ -42,7 +42,7 @@ from smarc_action_base.gentler_action_client import GentlerActionClient
 
 client = GentlerActionClient(node, 'move_to', timeout_s=120.0)
 
-if client.server_alive() and client.send(json.dumps({'latitude': 58.84, 'longitude': 17.65})):
+if client.server_alive() and client.send(json.dumps({'waypoint': {'latitude': 58.840, 'longitude': 17.651}, 'speed': 'fast'})):
     report = client.poll()
     while report.running:
         node.get_logger().info(report.feedback)
