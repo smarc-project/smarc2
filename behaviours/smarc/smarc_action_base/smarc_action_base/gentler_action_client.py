@@ -70,8 +70,9 @@ class GentlerActionClient(SMARCActionClient):
     def server_alive(self, timeout_s: float = 1.0) -> bool:
         """Wait up to timeout_s for the server. True and READY if it is there, False and DISCONNECTED if not.
 
-        The wait is wall time, so it also ends while the sim clock is paused.
+        The wait is wall time, so it ends while the sim clock is paused.
         """
+        # rclpy's wait_for_server counts this timeout with Python's time.sleep.
         return self._setup(num_iters=1, timeout=timeout_s)
 
     def get_ready(self) -> None:
