@@ -6,7 +6,7 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
 from std_msgs.msg import String
 
-from smarc_action_base.gentler_action_server import GentlerActionServer, split_verdict
+from smarc_action_base.gentler_action_server import GentlerActionServer, _wrong_return_reason, split_verdict
 from smarc_action_base.smarc_action_base import combine_ns_and_action
 from smarc_msgs.msg import Topics as SmarcTopics
 from smarc_msgs.srv import BaseService
@@ -136,7 +136,7 @@ class GentlerServiceServer:
         last_accepted_uuid = self._last_set_uuid
         self._last_set_uuid = request.task_uuid
         try:
-            accepted, reason = split_verdict(self._on_set_received(params))
+            user_result = self._on_set_received(params)
         except Exception as e:
             # Code that threw may have left the service half changed, so every
             # later call is refused until the node restarts. The heartbeat keeps
@@ -146,6 +146,14 @@ class GentlerServiceServer:
             self.send_feedback(self.FAILED_REASON)
             # set_running is left as it was: a geofence that was set may still be enforced.
             response.failure_reason = f'on_set_received raised: {e}'
+            return response
+        try:
+            accepted, reason = split_verdict(user_result)
+        except TypeError as error:
+            self._node.get_logger().error(f'on_set_received returned the wrong type:\n {error}')
+            self._user_failure = True
+            self.send_feedback(self.FAILED_REASON)
+            response.failure_reason = _wrong_return_reason('on_set_received', error)
             return response
         # None counts as a refusal. A refusal with an empty reason is sent as
         # MISSING_REASON, so the caller can tell that no reason was given.
