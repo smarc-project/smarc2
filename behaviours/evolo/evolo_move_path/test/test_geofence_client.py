@@ -8,10 +8,10 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 
 from evolo_move_path.client import EvoloMovePathClient
+from smarc_action_base.gentler_service_client import GentlerServiceClient, ServiceReport
 from smarc_action_base.testing import MakeNode, wait_for
 from smarc_basic.geofence_node import GeofenceNode
 from smarc_msgs.msg import Topics as SmarcTopics
-from smarc_msgs.srv import BaseService
 
 NAMESPACE = '/test_robot'
 
@@ -35,14 +35,18 @@ def test_client_sets_ceiling_1000_and_floor_0(ros_graph: MakeNode) -> None:
     )
     fence = GeofenceNode(server_node)
     caller_node: Node = ros_graph('geofence_caller', namespace=NAMESPACE)
-    client = caller_node.create_client(BaseService, SmarcTopics.GEOFENCE_SERVICE_TOPIC)
-    assert client.wait_for_service(timeout_sec=5.0)
 
-    replies: list[tuple[str, BaseService.Response]] = []
+    replies: list[tuple[str, ServiceReport]] = []
     sender = EvoloMovePathClient.__new__(EvoloMovePathClient)
-    sender._geofence_client = client
+    sender._geofence = GentlerServiceClient(caller_node, SmarcTopics.GEOFENCE_SERVICE_TOPIC)
     sender.get_logger = lambda: _Log()
-    sender._log_geofence_reply = lambda name, response: replies.append((name, response))
+    sender._log_geofence_reply = lambda name, report: replies.append((name, report))
+
+    def logged() -> list[tuple[str, ServiceReport]]:
+        # The node's timer is what logs a reply. This object was built with __new__, so poll it here.
+        EvoloMovePathClient._poll_geofence(sender)
+        return replies
+
     try:
         EvoloMovePathClient._send_polygons_to_geofence(sender, [{
             'name': 'keep',
@@ -54,7 +58,7 @@ def test_client_sets_ceiling_1000_and_floor_0(ros_graph: MakeNode) -> None:
                 {'lat': 59.1, 'lon': 18.0},
             ],
         }])
-        assert wait_for(lambda: replies), 'the evolo client never got a reply'
+        assert wait_for(logged), 'the evolo client never got a reply'
         name, response = replies[0]
         assert name == 'keep'
         assert response.accepted, response.failure_reason
