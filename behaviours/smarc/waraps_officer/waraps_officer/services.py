@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from waraps_officer.commands import CallService, Rejection, parse_json_object, parse_service_command
 from waraps_officer.replies import ServiceExecutionInfo, ServiceFeedback, ServiceRow, TaskReply, TaskResponse
-from waraps_officer.tasks import AvailableTask, find_by_name, forget_silent, record_from_heartbeat, waraps_task_name
+from waraps_officer.tasks import HeardServer, find_by_name, forget_silent, record_from_heartbeat, waraps_name
 
 # Called with the service's (accepted, failure_reason) once it answers.
 ServiceAnswer = Callable[[bool, str], None]
@@ -55,8 +55,8 @@ class WarapsServices:
         self._publish_executing = publish_executing
         # By ROS service name. A service heartbeats what an action server does (name, ros_name,
         # last seen), so it is kept in the same record.
-        self.available: dict[str, AvailableTask] = {}
-        self.running: dict[str, AvailableTask] = {}
+        self.available: dict[str, HeardServer] = {}
+        self.running: dict[str, HeardServer] = {}
         self._callers: dict[str, ServiceCaller] = {}
         self._pending: list[_PendingCall] = []
 
@@ -108,7 +108,7 @@ class WarapsServices:
         self._publish_feedback(ServiceFeedback(
             agent_uuid=self._agent_uuid(),
             task_uuid=payload.get('task-uuid'),
-            name=waraps_task_name(service),
+            name=waraps_name(service),
             feedback=feedback,
         ))
 
@@ -154,5 +154,5 @@ class WarapsServices:
         self._publish_response(TaskReply(self._agent_uuid(), command.com_uuid, command.task_uuid, response, fail_reason))
 
 
-def _service_row(service: AvailableTask) -> ServiceRow:
+def _service_row(service: HeardServer) -> ServiceRow:
     return ServiceRow(service.name, service.last_seen, service.ros_name)
