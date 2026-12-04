@@ -8,7 +8,6 @@ import rclpy
 from rclpy.node import Node
 from rclpy.time import Time, Duration
 from rclpy.executors import MultiThreadedExecutor
-from builtin_interfaces.msg import Time as TimeMsg
 
 from geographic_msgs.msg import GeoPoint, GeoPath, GeoPointStamped
 from geographic_msgs.srv import GetGeoPath
@@ -17,7 +16,8 @@ from visualization_msgs.msg import Marker, MarkerArray
 
 from smarc_msgs.msg import Topics as SmarcTopics
 from smarc_msgs.msg import GeofenceStatusStamped, GeofencePolygonsStamped
-from smarc_action_base.gentler_action_server import GentlerActionServer
+from smarc_action_base.gentler_service_server import GentlerServiceServer
+from smarc_basic.geofence_params import parse_fence_change
 from smarc_georef_cpp import GeorefUtils, TransformException
 
 
@@ -48,28 +48,6 @@ class GeofenceNode():
         self._geofence_polygons_pub = self._node.create_publisher(GeofencePolygonsStamped, SmarcTopics.GEOFENCE_POLYGONS_TOPIC, 10)
         self._rviz_pub = self._node.create_publisher(MarkerArray, SmarcTopics.GEOFENCE_POLYGONS_TOPIC+'/rviz', 10)
 
-        self._start_as = GentlerActionServer(
-            node,
-            "smarc_start_geofence",
-            self._on_goal_received_start,
-            self._on_cancel_received_start,
-            lambda: None,
-            lambda: (True, ''),
-            lambda: "Geofence node running",
-            loop_frequency = 5
-        )
-
-        self._stop_as = GentlerActionServer(
-            node,
-            "smarc_stop_geofence",
-            self._on_goal_received_stop,
-            lambda: True,
-            lambda: None,
-            lambda: (True, ''),
-            lambda: "Geofence node stopped",
-            loop_frequency = 5
-        )
-
         self._check_fence_srv = node.create_service(GetGeoPath, SmarcTopics.CHECK_GEOFENCE_SERVICE_TOPIC, self._check_fence_srv_cb)
 
 
@@ -83,7 +61,6 @@ class GeofenceNode():
 
         self._ceiling_altitude : float | None = None
         self._floor_altitude : float | None = None # aka depth for underwater vehicles
-        self._fence_start_time : TimeMsg | None = None
 
         self._georef = GeorefUtils(node=self._node)
         self._logged_utm_frame = False
@@ -101,6 +78,9 @@ class GeofenceNode():
         self._node.declare_parameter('polygon_publish_period', 5.0)
         self._polygon_publish_period = self._node.get_parameter('polygon_publish_period').get_parameter_value().double_value
         self._polygon_pub_timer = self._node.create_timer(self._polygon_publish_period, self._publish_geofence_polygons)
+
+        # Created last: a set can arrive as soon as the service exists, and it needs everything above.
+        self._service = GentlerServiceServer(node, SmarcTopics.GEOFENCE_SERVICE_TOPIC, self._on_set_received)
 
 
     def valid_geofence_setup(self) -> bool:
@@ -220,69 +200,56 @@ class GeofenceNode():
 
         
 
-    def _on_goal_received_start(self, goal_request: dict) -> tuple[bool, str]:
+    def _on_set_received(self, params: dict) -> tuple[bool, str]:
         try:
-            wps = goal_request['waypoints']
-            if len(wps) < 3:
-                self._node.get_logger().error("Geofence action server requires at least 3 waypoints to define a geofence")
-                return False, 'Geofence action server requires at least 3 waypoints to define a geofence.'
-            
-            try:
-                inside = bool(goal_request['stay-inside'])
-            except KeyError:
-                self._node.get_logger().warn("No 'stay-inside' field in geofence goal, defaulting to stay_inside=True")
-                inside = True
+            change = parse_fence_change(params)
+        except ValueError as e:
+            self._node.get_logger().warn(f"Refused geofence set: {e}")
+            # The reason only: the caller, the officer and the plugin already say it was refused.
+            return False, str(e)
 
-            poly = [(GeoPoint(latitude=float(wp['latitude']), longitude=float(wp['longitude']))) for wp in wps]
-            if inside:
-                self._fences.append(poly)
-            else:
-                self._islands.append(poly)
+        # Everything is worked out on locals and assigned together at the end: the status and
+        # polygon timers and the check service run outside the service's callback group and may
+        # be reading now. The polygon publisher builds its own message for the same reason.
+        fences = [] if change.reset_fences else self._fences
+        islands = [] if change.reset_islands else self._islands
+        ceiling = None if change.reset_fences else self._ceiling_altitude
+        floor = None if change.reset_fences else self._floor_altitude
 
-            ceiling = float(goal_request['ceiling-altitude'])
-            floor = float(goal_request['floor-altitude'])
-            if ceiling > floor:
-                self._ceiling_altitude = ceiling 
-                self._floor_altitude = floor
+        # A second polygon adds to the fence instead of replacing it, as the start action did;
+        # to replace, the same set also says reset-geofence or reset-islands.
+        if change.polygon is not None:
+            if change.stay_inside:
+                fences = fences + [change.polygon]
             else:
+                islands = islands + [change.polygon]
+            # The limits belong to the whole fence, so the last polygon's limits win.
+            ceiling = change.ceiling_altitude
+            floor = change.floor_altitude
+            if ceiling is None:
                 self._node.get_logger().warn("Ceiling altitude is not greater than floor altitude, ignoring altitude limits")
-                self._ceiling_altitude = None
-                self._floor_altitude = None
-            self._fence_start_time = self._node.get_clock().now().to_msg()
-            self._node.get_logger().info(f"Geofence defined with {len(self._fences)} fences and {len(self._islands)} islands, ceiling altitude {self._ceiling_altitude}, floor altitude {self._floor_altitude}")
-            self._publish_geofence_polygons()
-            return True, ''
 
-        except Exception as e:
-            self._node.get_logger().error(f"Error parsing geofence waypoints: {e}")
-            return False, f'Error parsing geofence waypoints: {e}'
-        
-    def _on_goal_received_stop(self, goal_request: dict) -> tuple[bool, str]:
-        fence_reset = bool(goal_request['reset-geofence'])
-        if fence_reset:
-            self._fences = []
-            self._floor_altitude = None
-            self._ceiling_altitude = None
-        
-        island_reset = bool(goal_request['reset-islands'])
-        if island_reset:
-            self._islands = []
-
-        self._fence_start_time = None
-        self._node.get_logger().info(f"Geofence stopped. Fences reset: {fence_reset}, Islands reset: {island_reset}")
+        self._fences, self._islands, self._ceiling_altitude, self._floor_altitude = fences, islands, ceiling, floor
+        self._node.get_logger().info(f"Geofence has {len(self._fences)} fences and {len(self._islands)} islands, ceiling altitude {self._ceiling_altitude}, floor altitude {self._floor_altitude}")
         self._publish_geofence_polygons()
+        self._send_fence_state()
         return True, ''
-        
-    def _on_cancel_received_start(self):
-        self._fences = []
-        self._islands = []
-        self._ceiling_altitude = None
-        self._floor_altitude = None
-        self._fence_start_time = None
-        self._node.get_logger().info("Geofence cleared")
-        self._publish_geofence_polygons()
-        return True
-    
+
+    def _send_fence_state(self) -> None:
+        # Running means a fence is set: the status topic says inside or outside, not inactive for lack of one.
+        active = self.valid_geofence_setup()
+        self._service.set_running(active)
+        # Every accepted set gets its feedback, even one that left the fence as it was:
+        # feedback carries the set's uuid, and that caller is waiting to hear the state.
+        if active:
+            points = sum(len(polygon) for polygon in self._fences + self._islands)
+            self._service.send_feedback(f"on, {points} points in {len(self._fences)} fences and {len(self._islands)} islands")
+        else:
+            self._service.send_feedback("off")
+
+    def shutdown(self) -> None:
+        self._georef.shutdown()
+
     def _point_is_safe(self, point: GeoPoint) -> PointInPolyResults:
         if not self.valid_geofence_setup(): return PointInPolyResults.INVALID
 
@@ -391,63 +358,10 @@ def main() -> None:
     except KeyboardInterrupt:
         node.get_logger().info("Shutting down")
     finally:
-        geofence_node._georef.shutdown()
+        geofence_node.shutdown()
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
-
-
-def test_action():
-    import json
-    from smarc_action_base.bt_action_client_action import A_ActionClient
-    from py_trees.trees import BehaviourTree
-
-    goal = {
-        "waypoints": [
-            {"latitude": 59.0, "longitude": 18.0, "altitude": 0},
-            {"latitude": 59.0, "longitude": 18.1, "altitude": 0},
-            {"latitude": 59.1, "longitude": 18.1, "altitude": 0},
-            {"latitude": 59.1, "longitude": 18.0, "altitude": 0},
-        ],
-        "ceiling_altitude": 20.0,
-        "floor_altitude": 8.0,
-    }
-    goal = json.dumps(goal)
-
-    rclpy.init()
-    node = Node("geofence_test_client")
-    action_client = A_ActionClient(node, "start_geofence")
-    action_client.setup()
-    action_client.set_goal(goal)
-
-    tree = BehaviourTree(action_client)
-    node.create_timer(10, tree.tick)
-
-    latlonpub = node.create_publisher(GeoPoint, SmarcTopics.POS_LATLON_TOPIC, 10)
-    alt = 0.1
-    lat = 59.05
-    def publish_test_position():
-        nonlocal alt, lat, node
-        if alt < 19:
-            alt += 1.0
-        else:
-            lat += 0.01
-        msg = GeoPoint(latitude=lat, longitude=18.05, altitude=alt)
-        node.get_logger().info(f"Publishing test position: {msg}")
-        latlonpub.publish(msg)
-
-    node.create_timer(0.5, publish_test_position)
-
-    executor = MultiThreadedExecutor()
-    executor.add_node(node)
-    rclpy.spin(node, executor=executor)
-    rclpy.shutdown()
-
-    
-    
-    
-
-
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ from transforms3d.euler import euler2quat
 from smarc_msgs.msg import GeofencePolygonsStamped
 from sensor_msgs.msg import NavSatFix
 from smarc_msgs.msg import Topics as SmarcTopics
-from rclpy.action import ActionClient as RosActionClient
+from smarc_msgs.srv import BaseService
 
 
 class EvoloMovePathClient(Node):
@@ -68,8 +68,7 @@ class EvoloMovePathClient(Node):
         self.odom_sub     = self.create_subscription(
             Odometry, SmarcTopics.ODOM_TOPIC, self._odom_callback, 10)
 
-        self._geofence_start_client = RosActionClient(
-            self, BaseAction, 'smarc_start_geofence')
+        self._geofence_client = self.create_client(BaseService, SmarcTopics.GEOFENCE_SERVICE_TOPIC)
 
         self.robot_path_msg = Path()
         self.robot_path_msg.header.frame_id = self.frame_id
@@ -272,27 +271,37 @@ class EvoloMovePathClient(Node):
     # ─────────────────────────────────────────────────────────────────────────
     # Goal dispatch
     # ─────────────────────────────────────────────────────────────────────────
-    def _send_polygons_to_geofence(self, polygons: list):
-        if not self._geofence_start_client.wait_for_server(timeout_sec=5.0):
-            self.get_logger().warn('smarc_start_geofence not available, skipping')
+    def _send_polygons_to_geofence(self, polygons: list[dict]) -> None:
+        if not self._geofence_client.wait_for_service(timeout_sec=5.0):
+            self.get_logger().warn('geofence service not available, skipping')
             return
         for poly_def in polygons:
-            goal_msg = BaseAction.Goal()
-            payload = {
-                'stay_inside': poly_def['stay_inside'],
-                'ceiling_altitude': 1000.0,
-                'floor_altitude':   0.0,
+            # One set per polygon: the geofence adds each to what it already has.
+            # Kebab-case keys are what the geofence reads; the old underscore ones never matched.
+            params = {
+                'stay-inside': poly_def['stay_inside'],
+                'ceiling-altitude': 1000.0,
+                'floor-altitude':   0.0,
                 'waypoints': [
                     {'latitude': pt['lat'], 'longitude': pt['lon'], 'altitude': 0.0}
                     for pt in poly_def['points']
                 ],
             }
-            goal_msg.goal.data = json.dumps(payload)
+            request = BaseService.Request(params=json.dumps(params))
             self.get_logger().info(
                 f"Sending polygon '{poly_def['name']}' to geofence "
                 f"(stay_inside={poly_def['stay_inside']})"
             )
-            self._geofence_start_client.send_goal_async(goal_msg)
+            future = self._geofence_client.call_async(request)
+            future.add_done_callback(
+                lambda done, name=poly_def['name']: self._log_geofence_reply(name, done.result()))
+
+    def _log_geofence_reply(self, polygon_name: str, response: BaseService.Response) -> None:
+        # A refused polygon is not enforced, and the mission would otherwise run without it silently.
+        if response.accepted:
+            self.get_logger().info(f"Geofence took polygon '{polygon_name}'")
+        else:
+            self.get_logger().error(f"Geofence refused polygon '{polygon_name}': {response.failure_reason}")
 
 
     def _publish_payload_polygons(self, polygons):
