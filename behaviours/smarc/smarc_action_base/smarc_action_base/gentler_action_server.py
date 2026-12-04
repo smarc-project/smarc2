@@ -22,6 +22,8 @@ def split_verdict(user_result: tuple[bool | None, str] | bool | None) -> tuple[b
     # callback. Taking its truthiness would quietly accept it, and a
     # reason that is not a str would crash the reply that carries it.
     if isinstance(user_result, tuple):
+        if len(user_result) != 2:
+            raise TypeError(f"expected (bool, str), bool or None, got {user_result!r}")
         verdict, reason = user_result
         if (verdict is not None and not isinstance(verdict, bool)) or not isinstance(reason, str):
             raise TypeError(f"expected (bool, str), bool or None, got {user_result!r}")

@@ -727,7 +727,7 @@ def test_split_verdict_reads_tuples_and_bare_values(answer: object,
     assert split_verdict(answer) == verdict
 
 
-@pytest.mark.parametrize('answer', ['yes', [True, ''], ('no', ''), (False, 5), (1, '')])
+@pytest.mark.parametrize('answer', ['yes', [True, ''], ('no', ''), (False,), (False, 5), (1, '')])
 def test_split_verdict_refuses_anything_else(answer: object) -> None:
     """Its truthiness would quietly accept, and a non-str reason would crash the reply."""
     with pytest.raises(TypeError):
