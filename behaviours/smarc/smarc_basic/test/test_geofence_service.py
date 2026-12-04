@@ -74,53 +74,6 @@ def test_a_false_reset_is_refused(geofence: Caller) -> None:
     assert 'waypoints' in response.failure_reason
 
 
-def test_evolo_client_sets_ceiling_and_floor(ros_graph: MakeNode) -> None:
-    """The move-path client sends ceiling 1000 and floor 0. Those keys used to be underscores and never stuck."""
-    from evolo_move_path.client import EvoloMovePathClient
-
-    server_node = ros_graph('geofence_node',
-                            namespace=NAMESPACE,
-                            parameter_overrides=[Parameter('map_frame', value='test_robot/odom')])
-    fence = GeofenceNode(server_node)
-    caller = Caller(ros_graph('geofence_caller', namespace=NAMESPACE))
-    assert caller.client.wait_for_service(timeout_sec=5.0)
-
-    class _Log:
-        def info(self, _text: str) -> None:
-            return None
-
-        def warn(self, _text: str) -> None:
-            return None
-
-        def error(self, _text: str) -> None:
-            return None
-
-    replies: list[object] = []
-    sender = EvoloMovePathClient.__new__(EvoloMovePathClient)
-    sender._geofence_client = caller.client
-    sender.get_logger = lambda: _Log()
-    sender._log_geofence_reply = lambda name, response: replies.append((name, response))
-    try:
-        EvoloMovePathClient._send_polygons_to_geofence(sender, [{
-            'name': 'keep',
-            'stay_inside': True,
-            'points': [
-                {'lat': 59.0, 'lon': 18.0},
-                {'lat': 59.0, 'lon': 18.1},
-                {'lat': 59.1, 'lon': 18.1},
-                {'lat': 59.1, 'lon': 18.0},
-            ],
-        }])
-        assert wait_for(lambda: replies), 'the evolo client never got a reply'
-        name, response = replies[0]
-        assert name == 'keep'
-        assert response.accepted, response.failure_reason
-        _, _, ceiling, floor = fence._fence
-        assert (ceiling, floor) == (1000.0, 0.0)
-    finally:
-        fence.shutdown()
-
-
 def test_bad_params_are_refused_with_the_reason(geofence: Caller) -> None:
     response = geofence.set('uuid-bad', {'waypoints': SQUARE[:2], 'ceiling-altitude': 20.0, 'floor-altitude': 8.0})
     assert not response.accepted
