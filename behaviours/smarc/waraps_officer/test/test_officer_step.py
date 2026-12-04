@@ -136,6 +136,19 @@ def start(
     return published.exec_response[-1]
 
 
+def signal_task(
+    officer: WarapsOfficer,
+    task_uuid: str,
+    signal: str,
+    now: float,
+    com_uuid: str = 's',
+) -> None:
+    """Send a signal-task for task_uuid."""
+    text = json.dumps({'command': 'signal-task', 'com-uuid': com_uuid,
+                       'task-uuid': task_uuid, 'signal': signal})
+    officer.handle_exec_command(text, now)
+
+
 def test_started_and_ready_sends_the_goal_then_a_busy_client_rejects_the_next() -> None:
     officer, client, published = officer_with()
     started = start(officer, published)
@@ -755,6 +768,111 @@ def test_enough_on_a_leaf_ends_its_mission_finished_once_the_cancel_lands() -> N
     ]
 
 
+def running_conc_of_move_to_and_wait() -> tuple[WarapsOfficer, dict[str, FakeClient], Published]:
+    officer, clients, published = officer_with_clients([ROS, '/sam0/wait'])
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'conc', 'tst-uuid': 'm', 'params': {'stop-on-first': False}, 'children': [
+            {'name': NAME, 'task-uuid': 'a', 'params': {}},
+            {'name': 'wait', 'task-uuid': 'b', 'params': {}},
+        ]}}), 1.0)
+    officer.advance_tasks(1.1)
+    clients[ROS].state = ActionClientState.RUNNING
+    clients['/sam0/wait'].state = ActionClientState.RUNNING
+    return officer, clients, published
+
+
+def test_abort_on_a_conc_leaf_aborts_its_sibling_too() -> None:
+    officer, clients, published = running_conc_of_move_to_and_wait()
+    signal_task(officer, 'b', '$abort', 1.2)
+    assert clients[ROS].cancels == 1
+    clients[ROS].state = ActionClientState.CANCELLED
+    clients['/sam0/wait'].state = ActionClientState.CANCELLED
+    published.clear()
+    officer.advance_tasks(1.3)
+    assert assert_failed(published.tst_response[0], 'c', 'a') == 'cancelled: $abort on wait'
+    assert assert_failed(published.tst_response[1], 'c', 'b') == 'cancelled: $abort'
+    assert assert_failed(published.tst_response[2], 'c', 'm') == '$abort on wait'
+
+
+def test_abort_on_a_conc_leaf_escalates_its_siblings_enough() -> None:
+    officer, clients, published = running_conc_of_move_to_and_wait()
+    signal_task(officer, 'b', '$enough', 1.2)
+    signal_task(officer, 'a', '$abort', 1.3, com_uuid='s2')
+    clients[ROS].state = ActionClientState.CANCELLED
+    clients['/sam0/wait'].state = ActionClientState.CANCELLED
+    published.clear()
+    officer.advance_tasks(1.4)
+    assert assert_failed(published.tst_response[0], 'c', 'a') == 'cancelled: $abort'
+    assert assert_failed(published.tst_response[1], 'c', 'b') == 'cancelled: $abort on move-to'
+    assert assert_failed(published.tst_response[2], 'c', 'm') == '$abort on move-to'
+
+
+def seq_of_wait_then_move_to(officer: WarapsOfficer) -> None:
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'children': [
+            {'name': 'wait', 'task-uuid': 'a', 'params': {}},
+            {'name': NAME, 'task-uuid': 'b', 'params': {}},
+        ]}}), 1.0)
+    officer.advance_tasks(1.1)
+
+
+def test_enough_on_a_leaf_lets_its_seq_go_on_to_the_next_leaf() -> None:
+    officer, clients, published = officer_with_clients([ROS, '/sam0/wait'])
+    seq_of_wait_then_move_to(officer)
+    clients['/sam0/wait'].state = ActionClientState.RUNNING
+    signal_task(officer, 'a', '$enough', 1.2)
+    clients['/sam0/wait'].state = ActionClientState.CANCELLED
+    published.clear()
+    officer.advance_tasks(1.3)
+    assert [document(reply) for reply in published.tst_response] == [
+        {'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'a', 'response': 'finished'},
+        {'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'b', 'response': 'running'},
+    ]
+    officer.advance_tasks(1.4)
+    clients[ROS].state = ActionClientState.DONE
+    officer.advance_tasks(1.5)
+    assert document(published.tst_response[-1]) == {
+        'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'm', 'response': 'finished'}
+
+
+def test_enough_on_a_conc_child_waits_for_its_sibling_then_the_seq_goes_on() -> None:
+    officer, clients, published = officer_with_clients([ROS, '/sam0/wait'])
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'children': [
+            {'name': 'conc', 'task-uuid': 'k', 'params': {'stop-on-first': False}, 'children': [
+                {'name': NAME, 'task-uuid': 'a', 'params': {}},
+                {'name': 'wait', 'task-uuid': 'b', 'params': {}},
+            ]},
+            {'name': 'wait', 'task-uuid': 'c2', 'params': {}},
+        ]}}), 1.0)
+    officer.advance_tasks(1.1)
+    clients[ROS].state = ActionClientState.RUNNING
+    clients['/sam0/wait'].state = ActionClientState.RUNNING
+    signal_task(officer, 'b', '$enough', 1.2)
+    clients['/sam0/wait'].state = ActionClientState.CANCELLED
+    published.clear()
+    officer.advance_tasks(1.3)
+    assert [document(reply)['task-uuid'] for reply in published.tst_response] == ['b']
+    assert [task.uuid for task in officer.executing] == ['a']
+    clients[ROS].state = ActionClientState.DONE
+    officer.advance_tasks(1.4)
+    assert [(document(reply)['task-uuid'], document(reply)['response']) for reply in published.tst_response] == [
+        ('b', 'finished'), ('a', 'finished'), ('c2', 'running')]
+
+
+def test_abort_on_a_leaf_ends_its_seq_without_starting_the_next_leaf() -> None:
+    officer, clients, published = officer_with_clients([ROS, '/sam0/wait'])
+    seq_of_wait_then_move_to(officer)
+    clients['/sam0/wait'].state = ActionClientState.RUNNING
+    signal_task(officer, 'a', '$abort', 1.2)
+    clients['/sam0/wait'].state = ActionClientState.CANCELLED
+    published.clear()
+    officer.advance_tasks(1.3)
+    assert clients[ROS].sent == []
+    assert assert_failed(published.tst_response[0], 'c', 'a') == 'cancelled: $abort'
+    assert assert_failed(published.tst_response[1], 'c', 'm') == '$abort on wait'
+
+
 def test_aborting_a_direct_task_leaves_a_mission_beside_it_alone() -> None:
     officer, clients, published = officer_with_clients([ROS, '/sam0/wait'])
     officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
@@ -846,3 +964,207 @@ def test_a_server_that_gave_no_reason_is_forwarded_as_it_said() -> None:
     published.clear()
     officer.advance_tasks(1.2)
     assert assert_failed(published.exec_response[0], 'c', 't1') == 'missing reason'
+
+
+def test_pause_or_continue_on_a_stopping_task_is_refused_and_the_stop_stands() -> None:
+    for stop, status in (('$abort', WaraPSTaskStates.ABORTED), ('$enough', WaraPSTaskStates.ENOUGH)):
+        officer, client, published = officer_with(ActionClientState.RUNNING)
+        start(officer, published)
+        officer.executing[0].status = WaraPSTaskStates.RUNNING
+        signal_task(officer, 't1', stop, 1.0)
+        for signal in ('$pause', '$continue'):
+            published.clear()
+            signal_task(officer, 't1', signal, 1.1, com_uuid='p')
+            assert assert_failed(published.exec_response[0], 'p', 't1') == 'task is stopping'
+            assert officer.executing[0].status == status
+        client.state = ActionClientState.CANCELLED
+        officer.advance_tasks(1.2)
+        assert officer.executing == []
+
+
+def test_a_unit_pause_leaves_a_stopping_task_stopping() -> None:
+    officer, client, published = officer_with(ActionClientState.RUNNING)
+    start(officer, published)
+    officer.executing[0].status = WaraPSTaskStates.RUNNING
+    signal_task(officer, 't1', '$abort', 1.0)
+    officer.handle_exec_command(json.dumps({'command': 'signal-unit', 'com-uuid': 'u', 'signal': '$pause'}), 1.1)
+    assert officer.executing[0].status == WaraPSTaskStates.ABORTED
+
+
+def stop_then_signal(first: str, second: str) -> tuple[Published, object]:
+    """A running task gets one stop signal, then a second before the server answers the cancel.
+
+    Then the server cancels the goal.
+    """
+    officer, client, published = officer_with(ActionClientState.RUNNING)
+    start(officer, published)
+    officer.executing[0].status = WaraPSTaskStates.RUNNING
+    signal_task(officer, 't1', first, 1.0, com_uuid='s1')
+    published.clear()
+    signal_task(officer, 't1', second, 1.1, com_uuid='s2')
+    second_reply = published.exec_response[0]
+    client.state = ActionClientState.CANCELLED
+    published.clear()
+    officer.advance_tasks(1.2)
+    assert officer.executing == []
+    return published, second_reply
+
+
+def test_enough_after_abort_is_refused_and_the_end_stays_failed() -> None:
+    published, reply = stop_then_signal('$abort', '$enough')
+    assert assert_failed(reply, 's2', 't1') == 'task is stopping'
+    assert assert_failed(published.exec_response[0], 'c', 't1') == 'cancelled: $abort'
+
+
+def test_abort_after_enough_escalates_the_end_to_failed() -> None:
+    published, reply = stop_then_signal('$enough', '$abort')
+    assert document(reply)['response'] == 'ok'
+    assert assert_failed(published.exec_response[0], 'c', 't1') == 'cancelled: $abort'
+
+
+def test_a_unit_enough_leaves_an_aborting_task_aborting() -> None:
+    officer, client, published = officer_with(ActionClientState.RUNNING)
+    start(officer, published)
+    officer.executing[0].status = WaraPSTaskStates.RUNNING
+    signal_task(officer, 't1', '$abort', 1.0)
+    officer.handle_exec_command(json.dumps({'command': 'signal-unit', 'com-uuid': 'u', 'signal': '$enough'}), 1.1)
+    assert officer.executing[0].status == WaraPSTaskStates.ABORTED
+    client.state = ActionClientState.CANCELLED
+    published.clear()
+    officer.advance_tasks(1.2)
+    assert assert_failed(published.exec_response[0], 'c', 't1') == 'cancelled: $abort'
+
+
+def mission_leaf_stopped_with_enough() -> tuple[WarapsOfficer, FakeClient, Published]:
+    officer, client, published = officer_with()
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'children': [{'name': NAME, 'task-uuid': 'a', 'params': {}}]}}), 1.0)
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.RUNNING
+    signal_task(officer, 'a', '$enough', 1.2, com_uuid='s1')
+    return officer, client, published
+
+
+def test_abort_after_enough_on_a_mission_leaf_fails_the_mission() -> None:
+    officer, client, published = mission_leaf_stopped_with_enough()
+    signal_task(officer, 'a', '$abort', 1.3, com_uuid='s2')
+    client.state = ActionClientState.CANCELLED
+    published.clear()
+    officer.advance_tasks(1.4)
+    assert assert_failed(published.tst_response[0], 'c', 'a') == 'cancelled: $abort'
+    assert assert_failed(published.tst_response[1], 'c', 'm') == '$abort on move-to'
+
+
+def test_a_unit_abort_after_a_leafs_enough_fails_the_leaf_and_the_mission() -> None:
+    officer, client, published = mission_leaf_stopped_with_enough()
+    published.clear()
+    officer.handle_tst_command(json.dumps({'command': 'signal-unit', 'com-uuid': 'u', 'signal': '$abort'}), 1.3)
+    assert officer.executing[0].status == WaraPSTaskStates.ABORTED
+    assert published.tst_feedback[0].feedback == 'cancelling: $abort'
+    client.state = ActionClientState.CANCELLED
+    published.clear()
+    officer.advance_tasks(1.4)
+    assert assert_failed(published.tst_response[0], 'c', 'a') == 'cancelled: $abort'
+    assert assert_failed(published.tst_response[1], 'c', 'm') == '$abort'
+
+
+def test_a_unit_enough_after_a_leafs_abort_does_not_soften_the_mission() -> None:
+    officer, client, published = officer_with()
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'children': [{'name': NAME, 'task-uuid': 'a', 'params': {}}]}}), 1.0)
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.RUNNING
+    signal_task(officer, 'a', '$abort', 1.2, com_uuid='s1')
+    officer.handle_tst_command(json.dumps({'command': 'signal-unit', 'com-uuid': 'u', 'signal': '$enough'}), 1.3)
+    client.state = ActionClientState.CANCELLED
+    published.clear()
+    officer.advance_tasks(1.4)
+    assert assert_failed(published.tst_response[1], 'c', 'm') == '$abort on move-to'
+
+
+def test_a_task_signal_stop_says_cancelling_until_the_server_answers() -> None:
+    for signal, status in (('$abort', 'aborted'), ('$enough', 'enough')):
+        officer, client, published = officer_with(ActionClientState.RUNNING)
+        start(officer, published)
+        officer.executing[0].status = WaraPSTaskStates.RUNNING
+        published.clear()
+        signal_task(officer, 't1', signal, 1.0)
+        heard = [(message.feedback, message.status) for message in published.exec_feedback]
+        assert heard == [(f'cancelling: {signal}', status)]
+
+
+def test_abort_after_enough_on_a_task_says_cancelling_again() -> None:
+    officer, client, published = officer_with(ActionClientState.RUNNING)
+    start(officer, published)
+    officer.executing[0].status = WaraPSTaskStates.RUNNING
+    published.clear()
+    signal_task(officer, 't1', '$enough', 1.0, com_uuid='s1')
+    signal_task(officer, 't1', '$abort', 1.1, com_uuid='s2')
+    assert [(message.feedback, message.status) for message in published.exec_feedback] == [
+        ('cancelling: $enough', 'enough'),
+        ('cancelling: $abort', 'aborted'),
+    ]
+
+
+def seq_then_conc_with_a_server_gone(
+    conc_leaves: list[str],
+    gone: str,
+) -> tuple[WarapsOfficer, dict[str, FakeClient], Published]:
+    """seq[first, conc[conc_leaves]]: the first leaf runs.
+
+    Then one conc leaf's server stops heartbeating before the conc starts.
+    """
+    officer, clients, published = officer_with_clients(['/sam0/first'] + [f'/sam0/{name}' for name in conc_leaves])
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'children': [
+            {'name': 'first', 'task-uuid': 'f'},
+            {'name': 'conc', 'children': [{'name': name, 'task-uuid': name} for name in conc_leaves]},
+        ]}}), 0.0)
+    officer.advance_tasks(0.0)
+    officer.available.pop(f'/sam0/{gone}')
+    clients['/sam0/first'].state = ActionClientState.DONE
+    published.clear()
+    officer.advance_tasks(1.0)
+    return officer, clients, published
+
+
+def test_a_conc_sibling_is_not_started_after_a_leaf_before_it_failed_to_start() -> None:
+    officer, clients, published = seq_then_conc_with_a_server_gone(['gone', 'drive'], gone='gone')
+    officer.advance_tasks(1.1)
+    assert clients['/sam0/drive'].sent == []
+    assert officer.executing == []
+    assert [document(reply)['task-uuid'] for reply in published.tst_response] == ['f', 'gone', 'm']
+    assert assert_failed(published.tst_response[-1], 'c', 'm') == 'gone: task not available'
+
+
+def test_a_mission_that_ends_while_its_step_is_starting_starts_nothing_more() -> None:
+    officer, clients, published = seq_then_conc_with_a_server_gone(['gone', 'drive', 'wait'], gone='gone')
+    assert assert_failed(published.tst_response[-1], 'c', 'm') == 'gone: task not available'
+    assert clients['/sam0/drive'].sent == [] and clients['/sam0/wait'].sent == []
+    assert not any(document(reply)['response'] == 'running' for reply in published.tst_response)
+
+
+def test_a_skipped_leaf_names_the_leaf_that_failed_to_whatever_it_cancels() -> None:
+    # conc[seq[x, conc[b, c]], d]: b's server stops heartbeating, so b fails to start, c is
+    # never sent, and the outer conc cancels d. d's cancel names b, since c never ran.
+    officer, clients, published = officer_with_clients(['/sam0/x', '/sam0/b', '/sam0/c', '/sam0/d'])
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'cm', 'tst': {
+        'name': 'conc', 'tst-uuid': 'm', 'children': [
+            {'name': 'seq', 'children': [
+                {'name': 'x', 'task-uuid': 'x'},
+                {'name': 'conc', 'children': [{'name': 'b', 'task-uuid': 'b'}, {'name': 'c', 'task-uuid': 'c'}]},
+            ]},
+            {'name': 'd', 'task-uuid': 'd'},
+        ]}}), 0.0)
+    officer.advance_tasks(0.0)
+    clients['/sam0/d'].state = ActionClientState.RUNNING
+    officer.available.pop('/sam0/b')
+    clients['/sam0/x'].state = ActionClientState.DONE
+    published.clear()
+    officer.advance_tasks(1.0)
+    assert clients['/sam0/c'].sent == []
+    to_d = [message.feedback for message in published.tst_feedback if message.task_uuid == 'd']
+    assert to_d == ['cancelling: b failed']
+    clients['/sam0/d'].state = ActionClientState.CANCELLED
+    officer.advance_tasks(1.1)
+    assert assert_failed(published.tst_response[-1], 'cm', 'm') == 'b: task not available'
