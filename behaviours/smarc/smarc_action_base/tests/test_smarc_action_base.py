@@ -52,6 +52,24 @@ def test_a_goal_response_after_feedback_keeps_running(ros_graph):
     assert client.state is ActionClientState.RUNNING
 
 
+@pytest.mark.parametrize('ended', [
+    ActionClientState.DONE,
+    ActionClientState.ERROR,
+    ActionClientState.CANCELLED,
+])
+def test_feedback_after_the_result_leaves_the_goal_ended(ros_graph, ended):
+    client = GentlerActionClient(ros_graph('client'), 'wait')
+    client.result_callback = lambda result, status: ended
+    client.state = ActionClientState.ACCEPTED
+    client._wrap_feedback_callback(_feedback('tick 1'))
+    done = Future()
+    done.set_result(SimpleNamespace(result=BaseAction.Result(), status=GoalStatus.STATUS_SUCCEEDED))
+    client._wrap_result_callback(done)
+    client._wrap_feedback_callback(_feedback('tick 2'))
+    assert client.state is ended
+    assert client.feedback_message == 'tick 1'
+
+
 def test_a_result_callback_returning_a_running_state_is_refused(ros_graph):
     client = GentlerActionClient(ros_graph('client'), 'wait')
     client.result_callback = lambda result, status: ActionClientState.RUNNING
