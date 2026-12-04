@@ -525,7 +525,7 @@ class SMARCActionClient(abc.ABC):
             )
         self._result_future.add_done_callback(self._wrap_result_callback)
 
-    def _wrap_cancel_callback(self, user_callback: Callable[..., Any], future: Future):
+    def _wrap_cancel_callback(self, user_callback: Callable[..., Any], cancelled_handle: ClientGoalHandle, future: Future):
         """Wrapper for user's provided callback function.
 
         Formulated based off buried ROS documentation.
@@ -545,13 +545,16 @@ class SMARCActionClient(abc.ABC):
             # otherwise the callback would not be called
             self._logerr("Future result is None which should not occur with callback setup.")
             with self._state_lock:
-                self.state = ActionClientState.ERROR
+                if self._goal_handle is cancelled_handle and self.state in self.RUNNING_STATES:
+                    self.state = ActionClientState.ERROR
             return
         # checking before user to see if goal got cancelled already (duplicate check but necessary)
         self._loginfo(f"{result}")
         if len(result.goals_canceling) > 0:
+            # The response belongs to the handle cancel_goal cancelled.
             with self._state_lock:
-                self.state = ActionClientState.CANCELLED
+                if self._goal_handle is cancelled_handle and self.state in self.RUNNING_STATES:
+                    self.state = ActionClientState.CANCELLED
         else:
             self._loginfo("Goal failed to cancel.")
         user_callback(result)
@@ -566,8 +569,9 @@ class SMARCActionClient(abc.ABC):
             self._loginfo("Cancelling goal in smarc_action_base.")
             with self._state_lock:
                 self.state = ActionClientState.CANCELLING
-            future = self._goal_handle.cancel_goal_async()
-            func = partial(self._wrap_cancel_callback, usr_callback)
+            cancelled = self._goal_handle
+            future = cancelled.cancel_goal_async()
+            func = partial(self._wrap_cancel_callback, usr_callback, cancelled)
             future.add_done_callback(func)
         else:
             self._loginfo("No goal present to cancel. Skipping cancellation.")
