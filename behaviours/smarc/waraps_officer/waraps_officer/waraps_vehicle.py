@@ -5,9 +5,9 @@ Reads the smarc/* vehicle topics and republishes them as JSON Strings under
 ``Topics.WARA_PS_SENSOR_PREFIX`` once per pulse. ``sensor_info`` lists every
 String topic any node under the robot publishes under that prefix, so a
 sensor added by another node (a stick, the officer's executing_tasks) shows
-up without editing this file. Levels in the heartbeat follow who is on the
-graph: ``direct_execution`` while something publishes the direct execution
-info topic, ``tst_execution`` likewise. The payloads are built in ``level1``.
+up without editing this file. The heartbeat lists ``direct_execution`` and
+``tst_execution`` while the officer's health is fresher than
+``stale_after_s``. The payloads are built in ``level1``.
 """
 
 import uuid
@@ -62,6 +62,8 @@ class Ros2WarapsVehicle:
         self._readings: dict[str, Reading] = {}
         # The latest VEHICLE_HEALTH_* value and when it arrived.
         self._health: Reading | None = None
+        # When the officer's health last arrived. Any value counts: an officer in ERROR still answers commands.
+        self._officer_heard_s: float | None = None
         self._heartbeat_pub = node.create_publisher(String, Topics.WARA_PS_HEARTBEAT_TOPIC, 10)
         self._sensor_info_pub = node.create_publisher(String, Topics.WARA_PS_SENSOR_INFO_TOPIC, 10)
         # A sensor topic is created the first time a reading qualifies, so
@@ -72,6 +74,7 @@ class Ros2WarapsVehicle:
         node.create_subscription(GeoPoint, Topics.POS_LATLON_TOPIC, self._store_latlon, 10)
         node.create_subscription(Odometry, Topics.ODOM_TOPIC, self._store_orientation, 10)
         node.create_subscription(Int8, Topics.VEHICLE_HEALTH_TOPIC, lambda msg: self._store_health(msg.data), 10)
+        node.create_subscription(Int8, Topics.OFFICER_HEALTH_TOPIC, lambda _msg: self._store_officer_heard(), 10)
         for vehicle_topic, waraps_topic in (
             (Topics.HEADING_TOPIC, Topics.WARA_PS_SENSOR_HEADING_TOPIC),
             (Topics.COURSE_TOPIC, Topics.WARA_PS_SENSOR_COURSE_TOPIC),
@@ -114,6 +117,9 @@ class Ros2WarapsVehicle:
             self._node.get_logger().warning(f'vehicle health {health} is not a VEHICLE_HEALTH_* value; not publishing it', once=True)
         self._health = Reading(health, self._now_s())
 
+    def _store_officer_heard(self) -> None:
+        self._officer_heard_s = self._now_s()
+
     # ---- outputs ------------------------------------------------------------
 
     def _publish_sensor(self, topic: str, text: str) -> None:
@@ -124,10 +130,13 @@ class Ros2WarapsVehicle:
     def _is_fresh(self, reading: Reading | LatLon | None, now: float) -> bool:
         return reading is not None and fresh(reading.stamp_s, now, self._stale_after_s)
 
-    def current_levels(self) -> list[str]:
+    def current_levels(self, now: float) -> list[str]:
+        # Both levels are the officer's, so one check covers them. A stuck officer still has its
+        # publishers on the graph, so counting them would say it takes commands. Its health stops.
+        officer_alive = fresh(self._officer_heard_s, now, self._stale_after_s)
         return agent_levels(
-            direct_execution=self._node.count_publishers(Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC) > 0,
-            tst_execution=self._node.count_publishers(Topics.WARA_PS_TST_EXEC_INFO_TOPIC) > 0,
+            direct_execution=officer_alive,
+            tst_execution=officer_alive,
         )
 
     def sensor_names(self) -> list[str]:
@@ -136,7 +145,7 @@ class Ros2WarapsVehicle:
 
     def publish_pulse(self) -> None:
         now = self._now_s()
-        self._heartbeat_pub.publish(String(data=heartbeat_json(self._agent, self.current_levels(), now)))
+        self._heartbeat_pub.publish(String(data=heartbeat_json(self._agent, self.current_levels(now), now)))
 
         latlon = self._latlon
         # A stale or NaN position is left out rather than sent as if it were current.

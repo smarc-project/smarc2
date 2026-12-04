@@ -120,22 +120,37 @@ def test_heartbeat_sensors_and_sensor_info(ros_graph, vehicle):
     assert heard.count[Topics.WARA_PS_SENSOR_HEADING_TOPIC] == 0
 
 
-def test_levels_follow_the_graph(ros_graph, vehicle):
+def _fake_officer(node, level):
+    """Advertise both execution info topics and publish level on OFFICER_HEALTH_TOPIC every 0.1 s.
+
+    Cancel the returned timer and the health stops; the publishers stay.
+    """
+    node.create_publisher(String, Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC, 10)
+    node.create_publisher(String, Topics.WARA_PS_TST_EXEC_INFO_TOPIC, 10)
+    health = node.create_publisher(Int8, Topics.OFFICER_HEALTH_TOPIC, 10)
+    return node.create_timer(0.1, lambda: health.publish(Int8(data=level)))
+
+
+def test_levels_follow_the_officers_health(ros_graph, vehicle):
     heard = Listener(ros_graph('listener', ROOT), [Topics.WARA_PS_HEARTBEAT_TOPIC])
     assert wait_for(lambda: heard.last.get(Topics.WARA_PS_HEARTBEAT_TOPIC))['levels'] == ['sensor']
 
-    officer = ros_graph('officer', ROOT)
-    officer.create_publisher(String, Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC, 10)
-    assert wait_for(lambda: heard.last[Topics.WARA_PS_HEARTBEAT_TOPIC]['levels'] == ['sensor', 'direct_execution'])
+    # An officer in another robot's namespace does not count.
+    # Wait 1 s, ten heartbeats at the fixture's 10 Hz; the levels must not change.
+    _fake_officer(ros_graph('officer', '/sam1'), Topics.VEHICLE_HEALTH_READY)
+    time.sleep(1.0)
+    assert heard.last[Topics.WARA_PS_HEARTBEAT_TOPIC]['levels'] == ['sensor']
 
-    officer.create_publisher(String, Topics.WARA_PS_TST_EXEC_INFO_TOPIC, 10)
+    # An officer in ERROR still answers commands, so it still counts.
+    officer = ros_graph('officer', ROOT)
+    pulse = _fake_officer(officer, Topics.VEHICLE_HEALTH_ERROR)
     assert wait_for(lambda: heard.last[Topics.WARA_PS_HEARTBEAT_TOPIC]['levels'] == ['sensor', 'direct_execution', 'tst_execution'])
 
-    # An officer in another robot's namespace does not count.
-    other = ros_graph('officer', '/sam1')
-    other.create_publisher(String, Topics.WARA_PS_TST_EXEC_INFO_TOPIC, 10)
-    officer.destroy_node()
+    # A stuck officer keeps its execution info publishers on the graph; only its health stops.
+    pulse.cancel()
     assert wait_for(lambda: heard.last[Topics.WARA_PS_HEARTBEAT_TOPIC]['levels'] == ['sensor'])
+    assert officer.count_publishers(Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC) > 0
+    assert officer.count_publishers(Topics.WARA_PS_TST_EXEC_INFO_TOPIC) > 0
 
 
 def test_nan_and_stale_readings_are_not_published(ros_graph, vehicle):
