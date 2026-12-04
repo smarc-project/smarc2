@@ -75,6 +75,8 @@ def test_replace_in_one_set() -> None:
     ({'waypoints': SQUARE, 'floor-altitude': 0.0}, 'ceiling-altitude'),
     ({'waypoints': SQUARE, 'ceiling-altitude': 10.0}, 'floor-altitude'),
     ({'reset-geofence': 'yes'}, 'reset-geofence'),
+    ({'reset-geofence': False}, 'waypoints'),
+    ({'reset-islands': False}, 'waypoints'),
 ])
 def test_bad_params_say_what_is_wrong(params: dict, reason: str) -> None:
     with pytest.raises(ValueError, match=reason):

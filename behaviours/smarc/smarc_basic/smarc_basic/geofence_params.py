@@ -35,9 +35,8 @@ def parse_fence_change(params: dict) -> FenceChange:
     reset_fences = _flag(params, 'reset-geofence', False)
     reset_islands = _flag(params, 'reset-islands', False)
     if 'waypoints' not in params:
-        # Without this check an empty set would be accepted and do nothing, which reads as
-        # "fence is up" to whoever sent it.
-        if 'reset-geofence' not in params and 'reset-islands' not in params:
+        # A reset key set to false changes nothing, and the caller would be told the fence is up.
+        if not reset_fences and not reset_islands:
             raise ValueError('params need waypoints to add a polygon, or reset-geofence / reset-islands to clear')
         return FenceChange(reset_fences=reset_fences,
                            reset_islands=reset_islands,

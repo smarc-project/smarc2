@@ -53,14 +53,13 @@ class GeofenceNode():
 
         self._robot_position : GeoPoint | None = None
         self._robot_position_time : Time | None = None
-        self._fences : list[list[GeoPoint]] | list = []
-        self._islands : list[list[GeoPoint]] | list = []
+        # One value: fences, islands, ceiling, floor. A reader copies this once, so a set
+        # that replaces it cannot be seen half-written. Ceiling and floor are the altitude
+        # limits; None means there are none. Floor is depth for an underwater vehicle.
+        self._fence: tuple[list[list[GeoPoint]], list[list[GeoPoint]], float | None, float | None] = ([], [], None, None)
 
         self._fences_in_map : list[list[tuple[float, float, float]]] | list = [] 
         self._islands_in_map : list[list[tuple[float, float, float]]] | list = []
-
-        self._ceiling_altitude : float | None = None
-        self._floor_altitude : float | None = None # aka depth for underwater vehicles
 
         self._georef = GeorefUtils(node=self._node)
         self._logged_utm_frame = False
@@ -84,9 +83,8 @@ class GeofenceNode():
 
 
     def valid_geofence_setup(self) -> bool:
-        if self._fences is None or self._islands is None or (len(self._fences) < 1 and len(self._islands) < 1):
-            return False
-        return True
+        fences, islands, _, _ = self._fence
+        return len(fences) >= 1 or len(islands) >= 1
 
     def pos_latlon_cb(self, msg: GeoPoint):
         self._robot_position_time = self._node.get_clock().now()
@@ -103,17 +101,18 @@ class GeofenceNode():
 
     def publish_geofence_ok(self) -> None:
         now = self._node.get_clock().now()
+        fence = self._fence
         if self._robot_position is None or self._robot_position_time is None:
             self._node.get_logger().info("No robot position received yet...")
             result = PointInPolyResults.INVALID
-        elif not self.valid_geofence_setup():
+        elif len(fence[0]) < 1 and len(fence[1]) < 1:
             self._node.get_logger().info("No valid geofence or island defined yet...")
             result = PointInPolyResults.INVALID
         elif self._robot_position_time + self._max_position_duration < now:
             self._node.get_logger().info(f"Robot position is older than {self._max_position_age}s, not publishing geofence_ok")
             result = PointInPolyResults.INVALID
         else:
-            result = self._point_is_safe(self._robot_position)
+            result = self._point_is_safe(self._robot_position, fence)
             t = f"{self._robot_position_time.seconds_nanoseconds()[0]:.2f}s"
             if result == PointInPolyResults.INSIDE:
                 self._node.get_logger().info(f"Robot is INSIDE t={t}")
@@ -144,8 +143,9 @@ class GeofenceNode():
                 transformed_poly.append((ps.point.x, ps.point.y, point.altitude))
             return transformed_poly
 
-        map_fences = [geopoint_poly_to_map(fence) for fence in self._fences]
-        map_islands = [geopoint_poly_to_map(island) for island in self._islands]
+        fences, islands, _, _ = self._fence
+        map_fences = [geopoint_poly_to_map(fence) for fence in fences]
+        map_islands = [geopoint_poly_to_map(island) for island in islands]
         # A point that did not transform leaves its polygon empty (already logged). Publishing it would
         # read downstream as a fence with no points, so this round publishes nothing; the timer retries.
         if any(not poly for poly in map_fences + map_islands):
@@ -208,13 +208,14 @@ class GeofenceNode():
             # The reason only: the caller, the officer and the plugin already say it was refused.
             return False, str(e)
 
-        # Everything is worked out on locals and assigned together at the end: the status and
-        # polygon timers and the check service run outside the service's callback group and may
-        # be reading now. The polygon publisher builds its own message for the same reason.
-        fences = [] if change.reset_fences else self._fences
-        islands = [] if change.reset_islands else self._islands
-        ceiling = None if change.reset_fences else self._ceiling_altitude
-        floor = None if change.reset_fences else self._floor_altitude
+        # Worked out on locals, then stored as one value. The status and polygon timers and the
+        # check service run outside the service's callback group and may be reading now. A reader
+        # that copied _fence keeps the old set; it cannot see the new polygon with the old ceiling.
+        held_fences, held_islands, held_ceiling, held_floor = self._fence
+        fences = [] if change.reset_fences else held_fences
+        islands = [] if change.reset_islands else held_islands
+        ceiling = None if change.reset_fences else held_ceiling
+        floor = None if change.reset_fences else held_floor
 
         # A second polygon adds to the fence instead of replacing it, as the start action did;
         # to replace, the same set also says reset-geofence or reset-islands.
@@ -229,47 +230,51 @@ class GeofenceNode():
             if ceiling is None:
                 self._node.get_logger().warn("Ceiling altitude is not greater than floor altitude, ignoring altitude limits")
 
-        self._fences, self._islands, self._ceiling_altitude, self._floor_altitude = fences, islands, ceiling, floor
-        self._node.get_logger().info(f"Geofence has {len(self._fences)} fences and {len(self._islands)} islands, ceiling altitude {self._ceiling_altitude}, floor altitude {self._floor_altitude}")
+        self._fence = (fences, islands, ceiling, floor)
+        self._node.get_logger().info(f"Geofence has {len(fences)} fences and {len(islands)} islands, ceiling altitude {ceiling}, floor altitude {floor}")
         self._publish_geofence_polygons()
         self._send_fence_state()
         return True, ''
 
     def _send_fence_state(self) -> None:
         # Running means a fence is set: the status topic says inside or outside, not inactive for lack of one.
-        active = self.valid_geofence_setup()
+        fences, islands, _, _ = self._fence
+        active = len(fences) >= 1 or len(islands) >= 1
         self._service.set_running(active)
         # Every accepted set gets its feedback, even one that left the fence as it was:
         # feedback carries the set's uuid, and that caller is waiting to hear the state.
         if active:
-            points = sum(len(polygon) for polygon in self._fences + self._islands)
-            self._service.send_feedback(f"on, {points} points in {len(self._fences)} fences and {len(self._islands)} islands")
+            points = sum(len(polygon) for polygon in fences + islands)
+            self._service.send_feedback(f"on, {points} points in {len(fences)} fences and {len(islands)} islands")
         else:
             self._service.send_feedback("off")
 
     def shutdown(self) -> None:
         self._georef.shutdown()
 
-    def _point_is_safe(self, point: GeoPoint) -> PointInPolyResults:
-        if not self.valid_geofence_setup(): return PointInPolyResults.INVALID
+    def _point_is_safe(self, point: GeoPoint, fence: tuple | None = None) -> PointInPolyResults:
+        fences, islands, ceiling, floor = self._fence if fence is None else fence
+        if len(fences) < 1 and len(islands) < 1:
+            return PointInPolyResults.INVALID
 
-        if self._ceiling_altitude is not None:
-            if point.altitude > self._ceiling_altitude: return PointInPolyResults.OUTSIDE_CEILING
+        if ceiling is not None:
+            if point.altitude > ceiling: return PointInPolyResults.OUTSIDE_CEILING
 
-        if self._floor_altitude is not None:
-            if point.altitude < self._floor_altitude: return PointInPolyResults.OUTSIDE_FLOOR
+        if floor is not None:
+            if point.altitude < floor: return PointInPolyResults.OUTSIDE_FLOOR
 
-        inside_fences = any(is_point_inside_polygon(point, fence) for fence in self._fences)
+        inside_fences = any(is_point_inside_polygon(point, fence) for fence in fences)
         if not inside_fences: return PointInPolyResults.OUTSIDE_LATLON
 
-        inside_islands = any(is_point_inside_polygon(point, island) for island in self._islands)
+        inside_islands = any(is_point_inside_polygon(point, island) for island in islands)
         if inside_islands: return PointInPolyResults.INSIDE_ISLAND
         
         return PointInPolyResults.INSIDE
     
 
     def _check_fence_srv_cb(self, request: GetGeoPath.Request, response: GetGeoPath.Response):
-        if not self.valid_geofence_setup():
+        fence = self._fence
+        if len(fence[0]) < 1 and len(fence[1]) < 1:
             response.success = False
             response.status = "No geofence or islands defined"
             self._node.get_logger().info(f"Get geofence request response: {response.status}")
@@ -279,19 +284,19 @@ class GeofenceNode():
         valid_end = not (request.goal.altitude == 0.0 and request.goal.latitude == 0.0 and request.goal.longitude == 0.0)
 
         if valid_start and not valid_end:
-            response.success = self._point_is_safe(request.start) == PointInPolyResults.INSIDE
+            response.success = self._point_is_safe(request.start, fence) == PointInPolyResults.INSIDE
             response.status = "Start point is valid" if response.success else "Start point is outside geofence"
             self._node.get_logger().info(response.status)
             return response
         
         if valid_end and not valid_start:
-            response.success = self._point_is_safe(request.goal) == PointInPolyResults.INSIDE
+            response.success = self._point_is_safe(request.goal, fence) == PointInPolyResults.INSIDE
             response.status = "Goal point is valid" if response.success else "Goal point is outside geofence"
             self._node.get_logger().info(response.status)
             return response
         
         if valid_end and valid_start:
-            response.success = self._point_is_safe(request.start) == PointInPolyResults.INSIDE and self._point_is_safe(request.goal) == PointInPolyResults.INSIDE
+            response.success = self._point_is_safe(request.start, fence) == PointInPolyResults.INSIDE and self._point_is_safe(request.goal, fence) == PointInPolyResults.INSIDE
             response.status = "Start and goal points are valid" if response.success else "Start and/or goal point is outside geofence"
             self._node.get_logger().info(response.status)
             return response
