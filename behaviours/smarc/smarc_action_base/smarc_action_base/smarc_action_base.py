@@ -525,7 +525,10 @@ class SMARCActionClient(abc.ABC):
             )
         self._result_future.add_done_callback(self._wrap_result_callback)
 
-    def _wrap_cancel_callback(self, user_callback: Callable[..., Any], cancelled_handle: ClientGoalHandle, future: Future):
+    def _wrap_cancel_callback(self,
+                              user_callback: Callable[..., Any],
+                              cancelled_handle: ClientGoalHandle,
+                              future: Future):
         """Wrapper for user's provided callback function.
 
         Formulated based off buried ROS documentation.
