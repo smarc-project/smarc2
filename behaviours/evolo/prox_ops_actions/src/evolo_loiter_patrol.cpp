@@ -54,6 +54,8 @@ class EvoloLoiterPatrol {
   using GentlerActionServer = smarc_action_base_cpp::GentlerActionServer;
   using Json = GentlerActionServer::Json;
   using LoopStatus = GentlerActionServer::LoopStatus;
+  using LoopResult = GentlerActionServer::LoopResult;
+  using GoalVerdict = GentlerActionServer::GoalVerdict;
   using BaseAction = smarc_msgs::action::BaseAction;
   using ClientGoalHandle = rclcpp_action::ClientGoalHandle<BaseAction>;
 
@@ -66,7 +68,7 @@ class EvoloLoiterPatrol {
     CANCELING,
   };
 
-  bool on_goal_received(const Json& goal) {
+  GoalVerdict on_goal_received(const Json& goal) {
     reset_patrol_state();
     goal_json_ = goal.dump();
 
@@ -78,7 +80,7 @@ class EvoloLoiterPatrol {
       RCLCPP_ERROR(node_->get_logger(), "Rejecting loiter/patrol goal; %s",
                    error.what());
       feedback_ = std::string("GOAL_REJECTED: ") + error.what();
-      return false;
+      return {false, error.what()};
     }
 
     RCLCPP_INFO(node_->get_logger(), "Received loiter/patrol goal: %s",
@@ -98,7 +100,7 @@ class EvoloLoiterPatrol {
     feedback_ = "LOITER_PATROL_STARTING";
   }
 
-  LoopStatus loop_inner() {
+  LoopResult loop_inner() {
     // Wait for move_to server.
     if (!move_to_client_->action_server_is_ready()) {
       const auto waited_s =
@@ -106,7 +108,7 @@ class EvoloLoiterPatrol {
       feedback_ = "WAITING_FOR_MOVE_TO_SERVER";
       if (waited_s > move_to_wait_timeout_s_) {
         feedback_ = "MOVE_TO_SERVER_UNAVAILABLE";
-        return LoopStatus::FAILURE;
+        return {LoopStatus::FAILURE, feedback_};
       }
       return LoopStatus::RUNNING;
     }
@@ -114,7 +116,8 @@ class EvoloLoiterPatrol {
     // If the delegated move_to action has failed, send a FAILURE.
     const auto state = delegate_state();
     if (state == DelegateState::FAILED) {
-      return LoopStatus::FAILURE;
+      std::lock_guard<std::mutex> lock(delegate_mutex_);
+      return {LoopStatus::FAILURE, delegate_failure_reason_};
     }
 
     // If the delegated move_to action succeeded, switch waypoint a-la-niklas.
@@ -148,23 +151,22 @@ class EvoloLoiterPatrol {
     rclcpp_action::Client<BaseAction>::SendGoalOptions options;
     options.goal_response_callback =
         [this, generation](const ClientGoalHandle::SharedPtr& goal_handle) {
+          std::lock_guard<std::mutex> lock(delegate_mutex_);
           // Make sure this callback is from the right move_to generation.
-          if (generation != delegate_generation()) {
+          if (generation != delegate_generation_) {
             return;
           }
 
           // null goal_handle means that move_to rejected the goal. 
           if (!goal_handle) {
-            set_delegate_state(DelegateState::FAILED);
+            delegate_state_ = DelegateState::FAILED;
+            delegate_failure_reason_ = "move_to rejected the goal.";
             feedback_ = "MOVE_TO_GOAL_REJECTED";
             return;
           }
 
-          {
-            std::lock_guard<std::mutex> lock(delegate_mutex_);
-            active_move_to_goal_ = goal_handle;
-            delegate_state_ = DelegateState::RUNNING;
-          }
+          active_move_to_goal_ = goal_handle;
+          delegate_state_ = DelegateState::RUNNING;
         };
 
     options.result_callback =
@@ -190,6 +192,10 @@ class EvoloLoiterPatrol {
           }
 
           delegate_state_ = DelegateState::FAILED;
+          delegate_failure_reason_ =
+              result.result && !result.result->failure_reason.empty()
+                  ? "move_to failed: " + result.result->failure_reason
+                  : "move_to failed.";
           feedback_ = "MOVE_TO_GOAL_FAILED";
         };
 
@@ -308,6 +314,7 @@ class EvoloLoiterPatrol {
   mutable std::mutex delegate_mutex_;
   ClientGoalHandle::SharedPtr active_move_to_goal_;
   DelegateState delegate_state_ = DelegateState::IDLE;
+  std::string delegate_failure_reason_;
   std::size_t delegate_generation_ = 0;
 
   std::string goal_json_;

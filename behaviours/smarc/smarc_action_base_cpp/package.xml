@@ -15,6 +15,7 @@
   <depend>smarc_msgs</depend>
   <depend>nlohmann-json-dev</depend>
 
+  <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
 

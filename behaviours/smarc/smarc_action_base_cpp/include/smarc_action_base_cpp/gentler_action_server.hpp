@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -38,6 +39,29 @@ class GentlerActionServer {
   static constexpr const char *SHUTDOWN_REASON = "The action server is shutting down.";
   static constexpr const char *CANCELLED_REASON = "Cancelled on request.";
   static constexpr const char *PREEMPTED_REASON = "A newer goal replaced this one.";
+  static constexpr const char *NOT_VALID_JSON_REASON = "Goal data is not valid JSON:";
+  static constexpr const char *NOT_A_JSON_OBJECT_REASON = "Goal data must be a JSON object.";
+  // Sent when a refusal or failure comes without a reason, so whoever reads
+  // the task's fail-reason sees that the server's reason is missing.
+  static constexpr const char *MISSING_REASON = "missing reason";
+
+  // on_goal_received's answer. The reason is only sent on a refusal.
+  // A bare bool converts to one with no reason.
+  struct GoalVerdict {
+    GoalVerdict(bool accepted, std::string reason = "")  // NOLINT(google-explicit-constructor)
+        : accepted(accepted), reason(std::move(reason)) {}
+    bool accepted;
+    std::string reason;
+  };
+
+  // loop_inner's answer. The reason is only sent on FAILURE.
+  // A bare LoopStatus converts to one with no reason.
+  struct LoopResult {
+    LoopResult(LoopStatus status, std::string reason = "")  // NOLINT(google-explicit-constructor)
+        : status(status), reason(std::move(reason)) {}
+    LoopStatus status;
+    std::string reason;
+  };
 
   struct Config {
     explicit Config(double loop_frequency_hz = 5.0,
@@ -56,10 +80,10 @@ class GentlerActionServer {
     bool preempt_active_goal;
   };
 
-  using OnGoalReceived = std::function<bool(const Json &)>;
+  using OnGoalReceived = std::function<GoalVerdict(const Json &)>;
   using OnCancelReceived = std::function<bool()>;
   using PrepareLoop = std::function<void()>;
-  using LoopInner = std::function<LoopStatus()>;
+  using LoopInner = std::function<LoopResult()>;
   using GiveFeedback = std::function<std::string()>;
 
   GentlerActionServer(rclcpp::Node::SharedPtr node,
@@ -90,6 +114,8 @@ class GentlerActionServer {
   rclcpp_action::CancelResponse handle_cancel(
       const std::shared_ptr<GoalHandle> goal_handle);
 
+  rclcpp_action::GoalResponse refuse_with_reason(
+      const rclcpp_action::GoalUUID &uuid, const std::string &reason);
   void handle_accepted(const std::shared_ptr<GoalHandle> goal_handle);
   void execute(const std::shared_ptr<GoalHandle> goal_handle);
   // For WARA-PS BT compliance.
@@ -118,6 +144,9 @@ class GentlerActionServer {
   mutable std::mutex goal_mutex_;
   std::shared_ptr<GoalHandle> active_goal_handle_;
   std::thread execution_thread_;
+  // Goals refused in handle_goal, aborted in handle_accepted with this reason.
+  std::mutex refusal_mutex_;
+  std::map<rclcpp_action::GoalUUID, std::string> refusal_reasons_;
 };
 
 }  // namespace smarc_action_base_cpp

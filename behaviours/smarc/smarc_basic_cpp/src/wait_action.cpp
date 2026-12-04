@@ -29,6 +29,8 @@ class WaitAction {
   using GentlerActionServer = smarc_action_base_cpp::GentlerActionServer;
   using Json = GentlerActionServer::Json;
   using LoopStatus = GentlerActionServer::LoopStatus;
+  using LoopResult = GentlerActionServer::LoopResult;
+  using GoalVerdict = GentlerActionServer::GoalVerdict;
 
   void reset() {
     started_waiting_ = rclcpp::Time(0, 0, node_->get_clock()->get_clock_type());
@@ -37,15 +39,18 @@ class WaitAction {
     has_timeout_ = false;
   }
 
-  bool on_goal_received(const Json& goal) {
+  GoalVerdict on_goal_received(const Json& goal) {
     try {
       timeout_s_ = goal.at("timeout").get<double>();
       has_timeout_ = true;
-      return timeout_s_ >= 0.0;
+      if (timeout_s_ < 0.0) {
+        return {false, "The timeout must not be negative."};
+      }
+      return true;
     } catch (const std::exception& error) {
       RCLCPP_ERROR(node_->get_logger(), "Error parsing timeout: %s",
                    error.what());
-      return false;
+      return {false, std::string("Error parsing timeout: ") + error.what()};
     }
   }
 
@@ -69,9 +74,9 @@ class WaitAction {
     return (node_->get_clock()->now() - started_waiting_).seconds();
   }
 
-  LoopStatus loop_inner() {
+  LoopResult loop_inner() {
     if (!has_started_waiting_ || !has_timeout_) {
-      return LoopStatus::FAILURE;
+      return {LoopStatus::FAILURE, "No goal being processed."};
     }
 
     if (elapsed_time() >= timeout_s_) {

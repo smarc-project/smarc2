@@ -97,13 +97,15 @@ class EvoloTargetIntercept {
   using GentlerActionServer = smarc_action_base_cpp::GentlerActionServer;
   using Json = GentlerActionServer::Json;
   using LoopStatus = GentlerActionServer::LoopStatus;
+  using LoopResult = GentlerActionServer::LoopResult;
+  using GoalVerdict = GentlerActionServer::GoalVerdict;
 
-  bool on_goal_received(const Json& goal) {
+  GoalVerdict on_goal_received(const Json& goal) {
     reset_backend_cache();
     goal_json_ = goal.dump();
 
     if (!parse_geofence_goal_override(goal)) {
-      return false;
+      return {false, "geofence_check_enabled must be boolean."};
     }
 
     RCLCPP_INFO(node_->get_logger(),
@@ -125,7 +127,7 @@ class EvoloTargetIntercept {
     has_action_start_time_ = true;
   }
 
-  LoopStatus loop_inner() {
+  LoopResult loop_inner() {
     if (!msg_is_fresh(last_status_, backend_status_max_age_s_)) {
       feedback_ = "WAITING_FOR_BACKEND_STATUS";
       return LoopStatus::RUNNING;
@@ -138,12 +140,12 @@ class EvoloTargetIntercept {
     // Return FAILURE if we've lost the target so the BT goes back to patrol.
     if (status.target_lost) {
       feedback_ = "BACKEND_LOST_THE_TARGET!";
-      return LoopStatus::FAILURE;
+      return {LoopStatus::FAILURE, feedback_};
     }
 
     if (status.plan_available) {
       if (!candidate_control_is_safe_to_forward()) {
-        return LoopStatus::FAILURE;
+        return {LoopStatus::FAILURE, feedback_};
       }
       ctrl_odom_pub_->publish(*last_backend_control_);
       feedback_ = "FORWARDING_BACKEND_CONTROL";
