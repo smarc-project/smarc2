@@ -19,10 +19,12 @@ from transforms3d.euler import euler2quat
 from smarc_msgs.msg import GeofencePolygonsStamped
 from sensor_msgs.msg import NavSatFix
 from smarc_msgs.msg import Topics as SmarcTopics
-from rclpy.action import ActionClient as RosActionClient
+from smarc_action_base.gentler_service_client import GentlerServiceClient, ServiceClientState, ServiceReport
 
 
 class EvoloMovePathClient(Node):
+    # The reply arrives after the call returns. The timer logs it and sends the next polygon.
+    _GEOFENCE_REPLY_PERIOD_S = 0.2
 
     def __init__(self):
         super().__init__('evolo_move_path_client')
@@ -68,8 +70,10 @@ class EvoloMovePathClient(Node):
         self.odom_sub     = self.create_subscription(
             Odometry, SmarcTopics.ODOM_TOPIC, self._odom_callback, 10)
 
-        self._geofence_start_client = RosActionClient(
-            self, BaseAction, 'smarc_start_geofence')
+        self._geofence = GentlerServiceClient(self, SmarcTopics.GEOFENCE_SERVICE_TOPIC)
+        self._geofence_left: list[dict] = []
+        self._geofence_name = ''
+        self.create_timer(self._GEOFENCE_REPLY_PERIOD_S, self._poll_geofence)
 
         self.robot_path_msg = Path()
         self.robot_path_msg.header.frame_id = self.frame_id
@@ -272,27 +276,51 @@ class EvoloMovePathClient(Node):
     # ─────────────────────────────────────────────────────────────────────────
     # Goal dispatch
     # ─────────────────────────────────────────────────────────────────────────
-    def _send_polygons_to_geofence(self, polygons: list):
-        if not self._geofence_start_client.wait_for_server(timeout_sec=5.0):
-            self.get_logger().warn('smarc_start_geofence not available, skipping')
+    def _send_polygons_to_geofence(self, polygons: list[dict]) -> None:
+        if not self._geofence.server_alive(timeout_s=5.0):
+            self.get_logger().warn('geofence service not available, skipping')
             return
-        for poly_def in polygons:
-            goal_msg = BaseAction.Goal()
-            payload = {
-                'stay_inside': poly_def['stay_inside'],
-                'ceiling_altitude': 1000.0,
-                'floor_altitude':   0.0,
-                'waypoints': [
-                    {'latitude': pt['lat'], 'longitude': pt['lon'], 'altitude': 0.0}
-                    for pt in poly_def['points']
-                ],
-            }
-            goal_msg.goal.data = json.dumps(payload)
-            self.get_logger().info(
-                f"Sending polygon '{poly_def['name']}' to geofence "
-                f"(stay_inside={poly_def['stay_inside']})"
-            )
-            self._geofence_start_client.send_goal_async(goal_msg)
+        # One call at a time. The timer sends the next polygon once this reply is in.
+        self._geofence_left = list(polygons)
+        self._send_one_geofence()
+
+    def _send_one_geofence(self) -> None:
+        if not self._geofence_left or self._geofence.state is not ServiceClientState.READY:
+            return
+        poly_def = self._geofence_left.pop(0)
+        # One set per polygon: the geofence adds each to what it already has.
+        # Kebab-case keys are what the geofence reads; the old underscore ones never matched.
+        params = {
+            'stay-inside': poly_def['stay_inside'],
+            'ceiling-altitude': 1000.0,
+            'floor-altitude':   0.0,
+            'waypoints': [
+                {'latitude': pt['lat'], 'longitude': pt['lon'], 'altitude': 0.0}
+                for pt in poly_def['points']
+            ],
+        }
+        self._geofence_name = poly_def['name']
+        self.get_logger().info(
+            f"Sending polygon '{poly_def['name']}' to geofence "
+            f"(stay_inside={poly_def['stay_inside']})"
+        )
+        if not self._geofence.call(params):
+            self._geofence_left.insert(0, poly_def)
+
+    def _poll_geofence(self) -> None:
+        report = self._geofence.poll()
+        if not report.answered:
+            return
+        self._log_geofence_reply(self._geofence_name, report)
+        self._geofence.get_ready()
+        self._send_one_geofence()
+
+    def _log_geofence_reply(self, polygon_name: str, report: ServiceReport) -> None:
+        # A refused polygon is not enforced, and the mission would otherwise run without it silently.
+        if report.accepted:
+            self.get_logger().info(f"Geofence took polygon '{polygon_name}'")
+        else:
+            self.get_logger().error(f"Geofence refused polygon '{polygon_name}': {report.failure_reason}")
 
 
     def _publish_payload_polygons(self, polygons):
