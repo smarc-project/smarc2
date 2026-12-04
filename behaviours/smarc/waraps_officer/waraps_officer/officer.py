@@ -45,7 +45,7 @@ from waraps_officer.level1 import fresh
 from waraps_officer.tasks import (
     WaraPSCommandSignals,
     WaraPSTaskStates,
-    AvailableTask,
+    HeardServer,
     ExecutingTask,
     find_by_name,
     forget_silent,
@@ -97,7 +97,7 @@ class WarapsOfficer:
         self._publish_tst_execution_info = publish_tst_execution_info
         self._publish_executing_tasks = publish_executing_tasks
         self.agent_uuid = ''
-        self.available: dict[str, AvailableTask] = {}
+        self.available: dict[str, HeardServer] = {}
         self.clients: dict[str, object] = {}
         self.executing: list[ExecutingTask] = []
         self._mission: Mission | None = None
@@ -648,7 +648,7 @@ class WarapsOfficer:
 
     # ---- lookups ------------------------------------------------------------
 
-    def _server_for(self, name: str) -> AvailableTask | None:
+    def _server_for(self, name: str) -> HeardServer | None:
         return find_by_name(self.available, name)
 
     def _status_of(self, task_uuid: str) -> str:
