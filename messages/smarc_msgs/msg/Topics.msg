@@ -62,6 +62,11 @@ string WARA_PS_ABORT_TOPIC = 'waraps/abort'
 # Action Server Heartbeat
 string WARA_PS_ACTION_SERVER_HB_TOPIC = 'waraps/action_server_heartbeat'
 
+# Service heartbeats and feedback
+string WARA_PS_SERVICE_HB_TOPIC = 'waraps/service_heartbeat'
+string WARA_PS_SERVICE_RUNNING_HB_TOPIC = 'waraps/service_running_heartbeat'
+string WARA_PS_SERVICE_FEEDBACK_TOPIC = 'waraps/service_feedback'
+
 # MQTT Bridge Heartbeat, std_msgs/Empty while str_json_mqtt_bridge has the broker.
 # Relative to the bridge node's namespace (/<robot_name>/waraps), so it is /<robot_name>/waraps/mqtt_bridge_heartbeat.
 string WARA_PS_MQTT_BRIDGE_HEARTBEAT_TOPIC = 'mqtt_bridge_heartbeat'

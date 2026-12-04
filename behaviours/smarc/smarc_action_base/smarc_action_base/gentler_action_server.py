@@ -16,16 +16,57 @@ from smarc_msgs.action import BaseAction
 from smarc_msgs.msg import Topics as SmarcTopics
 
 
-class GentlerActionServer(SMARCActionServer):
-    """Action server that wraps the BaseAction for gentler interactions.
+def split_verdict(user_result: tuple[bool | None, str] | bool | None) -> tuple[bool | None, str]:
+    """(verdict, reason) from a callback that may still return a bare bool or None."""
+    # Anything else (a list, a string, a tuple holding them) is a bug in the
+    # callback. Taking its truthiness would quietly accept it, and a
+    # reason that is not a str would crash the reply that carries it.
+    if isinstance(user_result, tuple):
+        verdict, reason = user_result
+        if (verdict is not None and not isinstance(verdict, bool)) or not isinstance(reason, str):
+            raise TypeError(f"expected (bool, str), bool or None, got {user_result!r}")
+        return verdict, reason
+    if user_result is not None and not isinstance(user_result, bool):
+        raise TypeError(f"expected (bool, str), bool or None, got {user_result!r}")
+    return user_result, ''
 
-    on_goal_received returns (accepted, reason): (True, '') accepts, (False,
-    reason) refuses. loop_inner returns (status, reason): status None keeps
-    looping, True succeeds, False fails. The reason is only sent on a refusal
-    or failure, in the result's failure_reason, so the officer can tell
-    WARA-PS why a task failed. A bare bool (or None from loop_inner) still
-    works, and a refusal or failure without a reason is sent as
-    MISSING_REASON.
+
+class GentlerActionServer(SMARCActionServer):
+    r"""A smarc_msgs/action/BaseAction server that runs your functions. The goal is a JSON string.
+
+    On a node in namespace /evolo:
+
+        server = GentlerActionServer(node, 'move_to',
+                                     on_goal_received, on_cancel_received,
+                                     prepare_loop, loop_inner, give_feedback,
+                                     loop_frequency=5.0)
+
+    is sent a goal with:
+
+        ros2 action send_goal /evolo/move_to smarc_msgs/action/BaseAction \
+          "{goal: {data: '{\"waypoint\": {\"latitude\": 58.840, \"longitude\": 17.651}, \"speed\": \"fast\"}'}}" --feedback
+
+    and calls your functions like this:
+
+    on_goal_received(goal) gets the goal as a dict,
+
+        {'waypoint': {'latitude': 58.840, 'longitude': 17.651}, 'speed': 'fast'}
+
+    and returns (True, '') to accept it or (False, 'why not') to refuse it.
+
+    prepare_loop() runs once after you accept.
+
+    loop_inner() then runs loop_frequency times a second. It returns (None, '') to keep
+    going, (True, '') when the goal has succeeded, or (False, 'why') when it has failed.
+
+    give_feedback() runs after each loop_inner() that keeps going, and returns the
+    feedback string the client sees.
+
+    on_cancel_received() runs when the client asks to cancel. Return True to stop the
+    loop, False to keep going.
+
+    The client gets the reason from a refusal or a failure in the result's failure_reason.
+    If one of your functions raises, every later goal is refused until the node restarts.
     """
     # A failed callback means the server's own state can no longer be trusted.
     USER_FAILURE_REASON = 'A callback of this action server failed earlier. Fix it and restart the server.'
@@ -33,8 +74,7 @@ class GentlerActionServer(SMARCActionServer):
     CANCELLED_REASON = 'Cancelled on request.'
     NOT_VALID_JSON_REASON = 'Goal data is not valid JSON:'
     NOT_A_JSON_OBJECT_REASON = 'Goal data must be a JSON object.'
-    # Sent when a refusal or failure comes without a reason, so whoever reads
-    # the task's fail-reason sees that the server's reason is missing.
+    # Sent as failure_reason when your function refuses or fails with an empty reason.
     MISSING_REASON = 'missing reason'
 
     def __init__(self,
@@ -61,14 +101,13 @@ class GentlerActionServer(SMARCActionServer):
         self._loop_frequency: float = loop_frequency
 
         self._user_failure = False # will be set to true if a user-given callback fails
-        # Why an accepted goal is really refused, keyed by id() of its Goal message.
-        # A ROS goal rejection carries no text, so a refusal with a reason is
-        # accepted and execution_callback aborts it at once with this in the result.
-        # Goal callbacks run on a reentrant group, so two requests can be between
-        # accept and execute at once; rclpy hands execution_callback the same Goal
-        # object as goal_callback (goal_handle.request), which keys each reason to
-        # its own goal. If rclpy fails to build the goal handle after an accept, the
-        # entry stays behind, and a later Goal that reuses that id would be refused.
+        # A ROS goal rejection carries no text. To send a reason, goal_callback
+        # accepts the goal, stores the reason here, and execution_callback aborts
+        # it at once with that reason in the result. Keyed by id() of the Goal
+        # message: rclpy passes the same object to both callbacks, and two goals
+        # can be between them at once. If rclpy fails to create the goal handle
+        # after the accept, the entry is never removed, and a later goal whose
+        # message gets the same id() would be refused with it.
         self._refusal_reasons : dict[int, str] = {}
 
 
@@ -90,7 +129,7 @@ class GentlerActionServer(SMARCActionServer):
             return self._refuse_with_reason(goal_request, self.NOT_A_JSON_OBJECT_REASON)
 
         try:
-            accepted, reason = self._split_verdict(self._on_goal_received(goal))
+            accepted, reason = split_verdict(self._on_goal_received(goal))
         except Exception as e:
             self._node.get_logger().error(f"Exception occurred in user-supplied goal callback while processing goal request:\n {e}")
             self._user_failure = True
@@ -98,22 +137,9 @@ class GentlerActionServer(SMARCActionServer):
 
         if accepted:
             return GoalResponse.ACCEPT
-        # Every refusal travels with a reason, even a missing one, so that it
-        # shows on the wire; a plain ROS rejection would carry no text at all.
+        # Refused with MISSING_REASON rather than a plain ROS rejection, which
+        # would reach the client with no text at all.
         return self._refuse_with_reason(goal_request, reason or self.MISSING_REASON)
-
-
-    @staticmethod
-    def _split_verdict(user_result: tuple[bool | None, str] | bool | None) -> tuple[bool | None, str]:
-        """(verdict, reason) from a callback that may still return a bare bool or None."""
-        if isinstance(user_result, tuple):
-            verdict, reason = user_result
-            return verdict, reason
-        # Anything else (a list, a string) is a bug in the callback; taking its
-        # truthiness would quietly accept the goal.
-        if user_result is not None and not isinstance(user_result, bool):
-            raise TypeError(f"expected (bool, str), bool or None, got {user_result!r}")
-        return user_result, ''
 
 
     def _refuse_with_reason(self, goal_request: BaseAction.Goal, reason: str) -> GoalResponse:
@@ -143,8 +169,8 @@ class GentlerActionServer(SMARCActionServer):
             return result_msg
 
         def abort_goal_forever(failure_reason: str) -> ActionResult:
-            # A callback crashed. Abort, since cancel is only valid after a cancel
-            # request, and refuse every goal after this one.
+            # One of the user's functions raised. Abort (canceled() is only allowed
+            # after a cancel request) and refuse every goal after this one.
             self._user_failure = True
             return abort_goal(failure_reason)
 
@@ -175,7 +201,7 @@ class GentlerActionServer(SMARCActionServer):
 
         while rclpy.ok() and not goal_handle.is_cancel_requested:
             try:
-                loop_status, reason = self._split_verdict(self._loop_inner())
+                loop_status, reason = split_verdict(self._loop_inner())
             except Exception as e:
                 self._node.get_logger().error(f"Exception occurred in user-supplied loop inner callback:\n {e}")
                 return abort_goal_forever(f"loop_inner raised: {e}")

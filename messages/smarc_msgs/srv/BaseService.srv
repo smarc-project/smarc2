@@ -1,0 +1,8 @@
+# The task-uuid of the WARA-PS command this call answers, or empty when the caller is not one
+string task_uuid
+# A JSON object, e.g. {"waypoints": [...], "ceiling-altitude": 0.0, "floor-altitude": -20.0}
+string params
+---
+# response message
+bool accepted
+string failure_reason   # empty when accepted

@@ -5,39 +5,95 @@ That question is better answered by `behaviours/go_to_geopoint` than in this REA
 
 ## GentlerActionServer and GentlerActionClient
 
-Both sides of `smarc_msgs/action/BaseAction` (goal: JSON string, feedback: string, result: `success` bool and a `failure_reason` string) without subclassing anything.
+Both sides of `smarc_msgs/action/BaseAction`. The goal is a JSON string, the feedback is a string, and the result is `success` and a `failure_reason`.
 
-`GentlerActionServer` takes your callbacks (`on_goal_received`, `on_cancel_received`, `prepare_loop`, `loop_inner`, `give_feedback`) and runs the goal loop for you. See `behaviours/evolo/evolo_deploy_at` for a server.
+### GentlerActionServer
 
-`on_goal_received` returns `(accepted, reason)` and `loop_inner` returns `(status, reason)`, where status is `True` (succeeded), `False` (failed) or `None` (keep looping). The reason is only sent when a goal is refused or fails, in the result's `failure_reason`. ROS can't put text on a goal rejection, so a refused goal is accepted and aborted right away, and the client sees `ERROR` with the reason. A bare bool (or `None` from `loop_inner`) still works, and a refusal or failure without a reason, bare or `(False, '')`, reaches the client as `missing reason` (`GentlerActionServer.MISSING_REASON`). Goal data that is not a JSON object, cancels, crashed callbacks and shutdown fill the reason on their own.
+```python
+from smarc_action_base.gentler_action_server import GentlerActionServer
 
-`GentlerActionClient` is the client you poll from your own loop:
+server = GentlerActionServer(node, 'move_to',
+                             on_goal_received, on_cancel_received,
+                             prepare_loop, loop_inner, give_feedback,
+                             loop_frequency=5.0)
+```
+
+On a node in namespace `/evolo`, this sends it a goal:
+
+```bash
+ros2 action send_goal /evolo/move_to smarc_msgs/action/BaseAction \
+  "{goal: {data: '{\"waypoint\": {\"latitude\": 58.840, \"longitude\": 17.651}, \"speed\": \"fast\"}'}}" --feedback
+```
+
+and the server calls your functions like this:
+
+- `on_goal_received(goal)` gets the goal as a dict, `{'waypoint': {'latitude': 58.840, 'longitude': 17.651}, 'speed': 'fast'}`, and returns `(True, '')` to accept it or `(False, 'why not')` to refuse it.
+- `prepare_loop()` runs once after you accept.
+- `loop_inner()` then runs `loop_frequency` times a second. It returns `(None, '')` to keep going, `(True, '')` when the goal has succeeded, or `(False, 'why')` when it has failed.
+- `give_feedback()` runs after each `loop_inner()` that keeps going, and returns the feedback string the client sees.
+- `on_cancel_received()` runs when the client asks to cancel. Return `True` to stop the loop, `False` to keep going.
+
+The client gets the reason from a refusal or a failure in the result's `failure_reason`. A refused goal reaches the client as `ERROR` with that reason, not as a ROS rejection, because a ROS rejection can't carry text. If one of your functions raises, every later goal is refused until the node restarts. `behaviours/evolo/evolo_deploy_at` is a full example.
+
+### GentlerActionClient
 
 ```python
 from smarc_action_base.gentler_action_client import GentlerActionClient
 
 client = GentlerActionClient(node, 'move_to', timeout_s=120.0)
 
-if client.server_alive() and client.send(json.dumps({'lat': 59.3, 'lon': 18.1})):
+if client.server_alive() and client.send(json.dumps({'waypoint': {'latitude': 58.840, 'longitude': 17.651}, 'speed': 'fast'})):
     report = client.poll()
     while report.running:
         node.get_logger().info(report.feedback)
         ...                       # spin, sleep, whatever your loop does
         report = client.poll()
-    print(report.succeeded, report.state, report.elapsed_s, report.timed_out)
+    print(report.succeeded, report.failure_reason)
 
-client.get_ready()                # forget this goal, allow the next send()
+client.get_ready()                # forget this goal, so send() works again
 ```
 
-- `server_alive()` waits once for the server and moves the client to `READY` or `DISCONNECTED`.
-- `send()` only works from `READY` and returns `False` otherwise.
-- `cancel()` asks the server to stop. A cancel sent before the server has answered the goal request is kept and sent once the goal is accepted.
-- `poll()` returns a `ClientReport` (`state`, `feedback`, `elapsed_s`, `timed_out`, `failure_reason`). `failure_reason` is the server's reason once the goal has failed, been refused or cancelled, and `None` if the server didn't give one. With `timeout_s` set, `poll()` cancels the goal client-side when the server takes longer than that.
-- `GentlerActionClient.RUNNING_STATES` and `GentlerActionClient.FAILURE_STATES` are the two sets of states a loop cares about; `GentlerActionClient.States.DONE` is the only success. One import covers all of it.
+- `server_alive()` waits up to a second for the server. It returns `True` and the client is `READY`, or `False` and it is `DISCONNECTED`.
+- `send(goal_json)` only works when the client is `READY`, and returns `False` otherwise.
+- `cancel()` asks the server to stop. If the server refuses, the goal keeps running and the next report has `cancel_refused` set.
+- `poll()` returns a `ClientReport` with `state`, `feedback`, `elapsed_s`, `timed_out`, `cancel_refused` and `failure_reason`, plus `running`, `finished` and `succeeded`. `failure_reason` is the server's reason once the goal has failed, been refused or been cancelled. With `timeout_s` set, `poll()` cancels the goal once it has run that long.
+- If your loop checks the state itself, `GentlerActionClient.RUNNING_STATES`, `GentlerActionClient.FAILURE_STATES` and `GentlerActionClient.States.DONE` are the states to compare against.
 
 `A_ActionClient` in `bt_action_client_action.py` wraps this client as a py_trees behaviour for the trees that still use one.
 
-Tests live in `tests/` and run against a real server on a private `ROS_DOMAIN_ID`: `python3 -m pytest` from this directory, or `colcon test --packages-select smarc_action_base`.
+## GentlerServiceServer
+
+A `smarc_msgs/srv/BaseService` server. The request is a `task_uuid` and the `params` as a JSON object, and the reply is `accepted` and a `failure_reason`.
+
+```python
+from smarc_action_base.gentler_service_server import GentlerServiceServer
+
+server = GentlerServiceServer(node, 'smarc/srv/geofence', on_set_received)
+```
+
+On a node in namespace `/sam`, this sets a geofence:
+
+```bash
+ros2 service call /sam/smarc/srv/geofence smarc_msgs/srv/BaseService \
+  "{task_uuid: '1234', params: '{\"waypoints\": [{\"latitude\": 58.840, \"longitude\": 17.651}, {\"latitude\": 58.841, \"longitude\": 17.653}, {\"latitude\": 58.839, \"longitude\": 17.654}], \"ceiling-altitude\": 0.0, \"floor-altitude\": -20.0}'}"
+```
+
+`task_uuid` is the task-uuid of the WARA-PS command the call answers, and may be empty. `on_set_received(params)` gets the params as a dict:
+
+```python
+{'waypoints': [{'latitude': 58.840, 'longitude': 17.651},
+               {'latitude': 58.841, 'longitude': 17.653},
+               {'latitude': 58.839, 'longitude': 17.654}],
+ 'ceiling-altitude': 0.0,
+ 'floor-altitude': -20.0}
+```
+
+and returns `(True, '')` to accept the request, or `(False, 'why not')` to refuse it. The caller gets `accepted=True`, or `accepted=False` with the reason in `failure_reason`. If `on_set_received` raises, that call and every later one is refused until the node restarts.
+
+- `set_running(True)` while the service is doing something (a geofence is set), and `set_running(False)` when it stops. While running, the server publishes its name, `/sam/smarc/srv/geofence`, on `Topics.WARA_PS_SERVICE_RUNNING_HB_TOPIC` once a second. It starts out not running.
+- `send_feedback('fence is up')` publishes `{"service": "/sam/smarc/srv/geofence", "task-uuid": "1234", "feedback": "fence is up"}` on `Topics.WARA_PS_SERVICE_FEEDBACK_TOPIC`. Called from inside `on_set_received`, the task-uuid is the call being answered; any other time, the last accepted call's.
+
+Tests live in `tests/` and run against a real server on a private `ROS_DOMAIN_ID`: `python3 -m pytest` from this directory, or `colcon test --packages-select smarc_action_base`. The `ros_graph` fixture that gives each test that private graph is `smarc_action_base.testing`; another package's tests use it with `from smarc_action_base.testing import ros_graph` in their `conftest.py`.
 
 # Library that enforces ROS2 action-client interfaces be implemented using Python Abstract Base Class.
 The library intends to abstract and simplify the registering of callbacks and hide some of the async complexity from the user. 
