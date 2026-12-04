@@ -9,7 +9,7 @@ import json
 from dataclasses import dataclass
 from enum import Enum
 
-from waraps_officer.tasks import AvailableTask, ExecutingTask, TASK_SIGNALS
+from waraps_officer.tasks import HeardServer, ExecutingTask, TASK_SIGNALS
 
 
 class ExecutionInfoKind(Enum):
@@ -194,7 +194,7 @@ def execution_info(
     name: str,
     rate_hz: float,
     stamp_s: float,
-    available: list[AvailableTask],
+    available: list[HeardServer],
     executing: list[ExecutingTask],
 ) -> ExecutionInfo:
     return ExecutionInfo(
@@ -219,7 +219,10 @@ def dumps(
     payload: ExecReply | TaskReply | Feedback | ExecutionInfo | ServiceExecutionInfo | ServiceFeedback
     | list[ExecutingRow],
 ) -> str:
-    """The JSON document for one published record. The executing-tasks and executing-services topics carry a bare list of rows."""
+    """The JSON document for one published record. The executing-tasks topic carries a bare list of rows.
+
+    executing-services is a list of names, not rows. The node encodes that list itself.
+    """
     if isinstance(payload, list):
         return json.dumps([row.document() for row in payload])
     return json.dumps(payload.document())
