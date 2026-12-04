@@ -62,7 +62,7 @@ class MissionRun:
 
 @dataclass
 class ActiveMission:
-    """A mission the officer accepted and has not answered the end of yet.
+    """A mission the officer accepted whose final response has not been sent.
 
     run hands out leaves until the mission stops, then it is None: a stopped
     mission starts nothing new and only waits for its running leaves to answer
@@ -111,7 +111,7 @@ class ActiveMission:
         return True
 
     def final_reply(self, agent_uuid: str) -> TaskReply:
-        """The TST's final response on its tst-uuid. A finished mission carries no fail-reason."""
+        """The reply's task uuid is the TST's uuid. A finished mission carries no fail-reason."""
         reason = self.fail_reason if self.end_response is TaskResponse.FAILED else ''
         return TaskReply(
             agent_uuid=agent_uuid,

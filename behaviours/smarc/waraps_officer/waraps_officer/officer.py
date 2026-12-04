@@ -452,7 +452,7 @@ class WarapsOfficer:
         self._end_mission_once_drained()
 
     def _continue_mission_after(self, task: ExecutingTask, ended: str, now_s: float) -> None:
-        run = None if self._mission is None else self._mission.run
+        run = self._live_run()
         if run is None or task.uuid not in run.by_uuid:
             return
         self._apply_mission_step(next_after_leaf(run, task.uuid, ended), task.name, ended, now_s)
@@ -568,8 +568,9 @@ class WarapsOfficer:
             ))
             self._publish_tst_response(self._failed_reply(command.com_uuid, leaf.task_uuid, reason))
             self._mission.note_failure(leaf.task_uuid, leaf.name, reason)
-            if self._mission.run_has_leaf(leaf.task_uuid):
-                step = next_after_leaf(self._mission.run, leaf.task_uuid, WaraPSTaskStates.ERROR)
+            run = self._live_run()
+            if run is not None and leaf.task_uuid in run.by_uuid:
+                step = next_after_leaf(run, leaf.task_uuid, WaraPSTaskStates.ERROR)
                 self._apply_mission_step(step, leaf.name, WaraPSTaskStates.ERROR, now_s)
             return False
         task = ExecutingTask(
