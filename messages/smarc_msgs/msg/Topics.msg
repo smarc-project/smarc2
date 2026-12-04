@@ -40,8 +40,8 @@ string WARA_PS_SENSOR_ALTITUDE_TOPIC = 'waraps/sensor/altitude'
 string WARA_PS_SENSOR_ROLL_TOPIC = 'waraps/sensor/roll'
 string WARA_PS_SENSOR_PITCH_TOPIC = 'waraps/sensor/pitch'
 string WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC = 'waraps/sensor/executing_tasks'
-string WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC = 'waraps/sensor/executing_services'
 string WARA_PS_SENSOR_HEALTH_TOPIC = 'waraps/sensor/health' # JSON string "ready", "waiting" or "error", from VEHICLE_HEALTH_TOPIC
+string WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC = 'waraps/sensor/executing_services'
 
 ## Level 2
 string WARA_PS_DIRECT_EXECUTION_INFO_TOPIC = 'waraps/direct_execution_info'
