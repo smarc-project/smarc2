@@ -3,7 +3,7 @@
 import json
 
 from waraps_officer.replies import ServiceExecutionInfo, ServiceFeedback, ServiceRow, TaskReply, dumps
-from waraps_officer.services import ServiceAnswer, WarapsServices
+from waraps_officer.services import CancelCall, ServiceAnswer, WarapsServices
 
 SERVICE_ROS_NAME = '/sam0/fence_keeper'
 SERVICE_WARAPS_NAME = 'fence-keeper'
@@ -17,8 +17,9 @@ class FakeCaller:
     def __init__(self) -> None:
         self.calls: list[tuple[tuple[str, dict], ServiceAnswer]] = []
 
-    def __call__(self, task_uuid: str, params: str, on_answer: ServiceAnswer) -> None:
+    def __call__(self, task_uuid: str, params: str, on_answer: ServiceAnswer) -> CancelCall:
         self.calls.append(((task_uuid, json.loads(params)), on_answer))
+        return lambda: None
 
 
 class ServicesRig:

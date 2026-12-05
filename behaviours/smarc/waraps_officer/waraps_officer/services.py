@@ -16,8 +16,11 @@ from waraps_officer.tasks import HeardServer, find_by_name, forget_silent, recor
 
 # Called with the service's (accepted, failure_reason) once it answers.
 ServiceAnswer = Callable[[bool, str], None]
+# Drops a call the officer has already failed for taking too long.
+CancelCall = Callable[[], None]
 # Calls one service with (task_uuid, params as JSON), and hands its answer to the ServiceAnswer later.
-ServiceCaller = Callable[[str, str, ServiceAnswer], None]
+# The returned function drops that call.
+ServiceCaller = Callable[[str, str, ServiceAnswer], CancelCall]
 
 
 # Compared by identity: two calls with the same command and stamp are still two calls.
@@ -27,6 +30,8 @@ class _PendingCall:
     sent_s: float
     # (accepted, failure_reason), set by the service client's callback. The tick replies.
     answer: tuple[bool, str] | None = None
+    # Drops the call once this one has been failed for taking too long.
+    cancel: CancelCall | None = None
 
 
 class WarapsServices:
@@ -86,17 +91,15 @@ class WarapsServices:
         if service is None:
             self._respond(command, TaskResponse.FAILED, 'service not available')
             return
-        # The client's callback only stores the answer, and reply_to_calls replies on the next
-        # tick, so the officer's loop never waits on a service. rclpy runs that callback as its
-        # own executor task, outside the node's callback group; storing one field keeps it safe
-        # even if the node is ever spun multi-threaded.
+        # poll stores the answer and reply_to_calls on this tick sends it.
         pending = _PendingCall(command, now_s)
         self._pending.append(pending)
 
         def store(accepted: bool, reason: str) -> None:
             pending.answer = (accepted, reason)
 
-        self._callers[service.ros_name](command.task_uuid, json.dumps(command.params), store)
+        pending.cancel = self._callers[service.ros_name](
+            command.task_uuid, json.dumps(command.params), store)
 
     def forward_feedback(self, feedback_json: str) -> None:
         """A service's send_feedback, under its WARA-PS name and the task-uuid it carries."""
@@ -145,6 +148,9 @@ class WarapsServices:
                 self._respond(pending.command, response, reason)
             elif now_s - pending.sent_s > self._answer_timeout_s:
                 self._respond(pending.command, TaskResponse.FAILED, 'service did not answer')
+                # The slot still holds the call. Drop it, or the next command for this service waits forever.
+                if pending.cancel is not None:
+                    pending.cancel()
             else:
                 continue
             self._pending.remove(pending)

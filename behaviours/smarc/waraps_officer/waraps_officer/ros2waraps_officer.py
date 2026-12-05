@@ -9,13 +9,13 @@ import json
 import rclpy
 from rclpy.node import Node
 from smarc_action_base.gentler_action_client import GentlerActionClient
+from smarc_action_base.gentler_service_client import GentlerServiceClient, ServiceClientState
 from smarc_msgs.msg import Topics
-from smarc_msgs.srv import BaseService
 from std_msgs.msg import Empty, Int8, String
 
 from waraps_officer.replies import dumps
 from waraps_officer.officer import WarapsOfficer
-from waraps_officer.services import ServiceAnswer, ServiceCaller, WarapsServices
+from waraps_officer.services import CancelCall, ServiceAnswer, ServiceCaller, WarapsServices
 
 
 class Ros2WarapsOfficer:
@@ -29,6 +29,7 @@ class Ros2WarapsOfficer:
         tick_rate = node.declare_parameter('tick_rate', 10.0).get_parameter_value().double_value
         answer_timeout_s = node.declare_parameter('service_answer_timeout_s', 5.0).get_parameter_value().double_value
         self._node = node
+        self._service_slots: list[_ServiceSlot] = []
 
         self._direct_info_pub = node.create_publisher(String, Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC, 10)
         self._tst_info_pub = node.create_publisher(String, Topics.WARA_PS_TST_EXEC_INFO_TOPIC, 10)
@@ -149,19 +150,20 @@ class Ros2WarapsOfficer:
         self._services.publish_status(now_s)
 
     def _tick(self) -> None:
+        for slot in self._service_slots:
+            slot.poll()
         now_s = self._now_s()
         self._officer.advance_tasks(now_s)
         self._services.reply_to_calls(now_s)
+        # After the timeouts have dropped their calls. A send before that runs a command already failed.
+        for slot in self._service_slots:
+            slot.send_waiting()
 
     def _service_caller(self, ros_name: str) -> ServiceCaller:
-        """An async client on one service. The answer arrives in the future's callback, never by waiting."""
-        client = self._node.create_client(BaseService, ros_name)
-
-        def call(task_uuid: str, params: str, on_answer: ServiceAnswer) -> None:
-            future = client.call_async(BaseService.Request(task_uuid=task_uuid, params=params))
-            future.add_done_callback(lambda done: _hand_over(done.result(), on_answer))
-
-        return call
+        """One GentlerServiceClient for this service. The tick reads the reply."""
+        slot = _ServiceSlot(self._node, ros_name)
+        self._service_slots.append(slot)
+        return slot.call
 
     def _learn_agent_uuid_once(self, msg: String) -> None:
         """The agent uuid never changes, so stop listening once the officer has it."""
@@ -170,10 +172,56 @@ class Ros2WarapsOfficer:
             self._level1_sub = None
 
 
-def _hand_over(response: BaseService.Response | None, on_answer: ServiceAnswer) -> None:
-    """A call that came back without a response (cancelled) is left to the answer timeout."""
-    if response is not None:
-        on_answer(response.accepted, response.failure_reason)
+class _ServiceSlot:
+    """Calls to one service, one at a time. A second command waits until the reply is in."""
+
+    def __init__(self, node: Node, ros_name: str) -> None:
+        self._client = GentlerServiceClient(node, ros_name)
+        self._waiting: list[tuple[str, dict, ServiceAnswer]] = []
+        self._on_answer: ServiceAnswer | None = None
+
+    def call(self, task_uuid: str, params: str, on_answer: ServiceAnswer) -> CancelCall:
+        item = (task_uuid, json.loads(params), on_answer)
+        self._waiting.append(item)
+        self._send_next()
+
+        def cancel() -> None:
+            if item in self._waiting:
+                self._waiting.remove(item)
+                return
+            # Already sent. Ignore the late reply. The next tick sends whatever is still queued.
+            if self._on_answer is on_answer:
+                self._on_answer = None
+                self._client.get_ready()
+
+        return cancel
+
+    def poll(self) -> None:
+        """Take a reply that is in. The tick sends the next call after the timeouts have been walked."""
+        report = self._client.poll()
+        if report.answered and self._on_answer is not None:
+            answer = self._on_answer
+            self._on_answer = None
+            self._client.get_ready()
+            answer(report.accepted, report.failure_reason)
+
+    def send_waiting(self) -> None:
+        self._send_next()
+
+    def _send_next(self) -> None:
+        if self._on_answer is not None or not self._waiting:
+            return
+        # The client starts disconnected. A service that has not shown up yet stays queued,
+        # and the officer's answer timeout fails it.
+        if self._client.state is ServiceClientState.DISCONNECTED and not self._client.server_alive(timeout_s=0.0):
+            return
+        if self._client.state is not ServiceClientState.READY:
+            return
+        task_uuid, params, on_answer = self._waiting.pop(0)
+        if not self._client.call(params, task_uuid=task_uuid):
+            self._waiting.insert(0, (task_uuid, params, on_answer))
+            return
+        self._on_answer = on_answer
 
 
 def main(args: list[str] | None = None) -> None:
