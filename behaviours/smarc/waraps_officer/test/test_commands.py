@@ -1,6 +1,7 @@
 """Every rejection string the parser can hand back, and what a parsed TST looks like."""
 
 from waraps_officer.commands import (
+    CallService,
     Conc,
     Leaf,
     Mission,
@@ -13,6 +14,8 @@ from waraps_officer.commands import (
     StartTask,
     leaves,
     parse_exec_command,
+    parse_json_object,
+    parse_service_command,
     parse_tst,
 )
 
@@ -104,3 +107,32 @@ def test_a_tst_with_an_empty_seq_or_conc_anywhere_is_refused():
         {'name': 'conc', 'params': {'stop-on-first': True}, 'children': [{'name': 'seq', 'children': []}, wait]},
     ):
         assert mission(tst) == Rejection('c', '', 'empty seq or conc in mission')
+
+
+def test_a_service_command_is_a_start_tasks_shape_and_sends_its_params():
+    called = parse_service_command({
+        'com-uuid': 'c', 'task-uuid': 't',
+        'task': {'name': 'fence-keeper', 'agents': ['/sam0'], 'params': {'on': True}},
+    })
+    assert called == CallService('c', 't', 'fence-keeper', {'on': True})
+    no_params = parse_service_command({'com-uuid': 'c', 'task-uuid': 't', 'task': {'name': 'fence-keeper'}})
+    assert no_params == CallService('c', 't', 'fence-keeper', {})
+
+
+def test_service_command_rejections_carry_its_uuids():
+    needs = "a service command needs 'task-uuid' and a 'task' with a 'name'"
+    assert parse_service_command({}) == Rejection('', '', needs)
+    assert parse_service_command({'com-uuid': 'c', 'task': {'name': 'x'}}) == Rejection('c', '', needs)
+    assert parse_service_command({'com-uuid': 'c', 'task-uuid': 't', 'task': {}}) == Rejection('c', 't', needs)
+    assert parse_service_command({'com-uuid': 'c', 'task-uuid': 't', 'task': 'x'}) == Rejection('c', 't', needs)
+    not_an_object = "a service command's 'params' must be a JSON object"
+    for params in ('on', ['on'], None):
+        command = {'com-uuid': 'c', 'task-uuid': 't', 'task': {'name': 'x', 'params': params}}
+        assert parse_service_command(command) == Rejection('c', 't', not_an_object)
+
+
+def test_parse_json_object_is_empty_for_anything_but_an_object():
+    assert parse_json_object('{"a": 1}') == {'a': 1}
+    assert parse_json_object('[1]') == {}
+    assert parse_json_object('nope') == {}
+    assert parse_json_object(None) == {}

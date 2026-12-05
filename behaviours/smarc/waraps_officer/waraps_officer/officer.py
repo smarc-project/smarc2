@@ -25,6 +25,7 @@ from waraps_officer.commands import (
     StartTask,
     leaves,
     parse_exec_command,
+    parse_json_object,
     parse_tst,
 )
 from waraps_officer.health import health_is_ready, health_label, officer_health
@@ -44,9 +45,11 @@ from waraps_officer.level1 import fresh
 from waraps_officer.tasks import (
     WaraPSCommandSignals,
     WaraPSTaskStates,
-    AvailableTask,
+    HeardServer,
     ExecutingTask,
-    waraps_task_name,
+    find_by_name,
+    forget_silent,
+    record_from_heartbeat,
 )
 
 # The last feedback of a task that finished, sent in place of the server's last progress line.
@@ -94,7 +97,7 @@ class WarapsOfficer:
         self._publish_tst_execution_info = publish_tst_execution_info
         self._publish_executing_tasks = publish_executing_tasks
         self.agent_uuid = ''
-        self.available: dict[str, AvailableTask] = {}
+        self.available: dict[str, HeardServer] = {}
         self.clients: dict[str, object] = {}
         self.executing: list[ExecutingTask] = []
         self._mission: Mission | None = None
@@ -122,23 +125,22 @@ class WarapsOfficer:
         return True
 
     def track_action_server(self, ros_name: str, now_s: float) -> None:
-        ros_name = (ros_name or '').strip()
-        if not ros_name:
+        server = record_from_heartbeat(ros_name, now_s)
+        if server is None:
             return
-        name = waraps_task_name(ros_name)
-        self.available[ros_name] = AvailableTask(name, ros_name, now_s)
-        if ros_name not in self.clients:
-            self.clients[ros_name] = self._client_factory(ros_name)
+        self.available[server.ros_name] = server
+        if server.ros_name not in self.clients:
+            self.clients[server.ros_name] = self._client_factory(server.ros_name)
 
     def update_vehicle_health(self, level: int, now_s: float) -> None:
         self._health_value = level
         self._health_stamp_s = now_s
 
     def handle_exec_command(self, command_json: str, now_s: float) -> None:
-        self._dispatch(parse_exec_command(_load(command_json)), now_s, tst=False)
+        self._dispatch(parse_exec_command(parse_json_object(command_json)), now_s, tst=False)
 
     def handle_tst_command(self, command_json: str, now_s: float) -> None:
-        self._dispatch(parse_tst(_load(command_json)), now_s, tst=True)
+        self._dispatch(parse_tst(parse_json_object(command_json)), now_s, tst=True)
 
     def abort_all(self, now_s: float) -> None:
         self._stop_all(WaraPSTaskStates.ABORTED, unit=True, retry=True)
@@ -146,7 +148,9 @@ class WarapsOfficer:
     # ---- time ---------------------------------------------------------------
 
     def publish_status(self, now_s: float) -> None:
-        self._forget_silent_servers(now_s)
+        # A server busy with one of our goals stays known even if it skips heartbeats.
+        busy = frozenset(item.ros_name for item in self.executing)
+        forget_silent(self.available, now_s, self._liveliness_s, keep=busy)
         available = list(self.available.values())
         direct = execution_info(ExecutionInfoKind.DIRECT, self._name, self._rate_hz, now_s, available, self.executing)
         tst = replace(direct, kind=ExecutionInfoKind.TST)
@@ -644,25 +648,14 @@ class WarapsOfficer:
 
     # ---- lookups ------------------------------------------------------------
 
-    def _server_for(self, name: str) -> AvailableTask | None:
-        for task in self.available.values():
-            if task.name == name:
-                return task
-        return None
+    def _server_for(self, name: str) -> HeardServer | None:
+        return find_by_name(self.available, name)
 
     def _status_of(self, task_uuid: str) -> str:
         for task in self.executing:
             if task.uuid == task_uuid:
                 return task.status
         return 'task not found'
-
-    def _forget_silent_servers(self, now_s: float) -> None:
-        # A server running one of our goals is kept even if it misses heartbeats.
-        busy = {item.ros_name for item in self.executing}
-        stale = [ros_name for ros_name, task in self.available.items()
-                 if now_s - task.last_seen > self._liveliness_s and ros_name not in busy]
-        for ros_name in stale:
-            self.available.pop(ros_name, None)
 
     def _mission_expired(self, now_s: float) -> bool:
         # A TST that is already stopping is only waiting for its cancels,
@@ -673,14 +666,6 @@ class WarapsOfficer:
 
     def _health_ready(self, now_s: float) -> bool:
         return health_is_ready(self._health_value, self._health_stamp_s, now_s, self._health_timeout_s)
-
-
-def _load(text: str) -> dict:
-    try:
-        payload = json.loads(text)
-    except (json.JSONDecodeError, TypeError):
-        return {}
-    return payload if isinstance(payload, dict) else {}
 
 
 def _would_undo_stop(signal: str, status: str) -> bool:
