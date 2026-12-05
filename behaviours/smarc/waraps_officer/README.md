@@ -143,7 +143,7 @@ A service command on `WARA_PS_SRV_COMMAND_TOPIC` has a `start-task`'s shape, wit
 {"com-uuid": "c1", "task-uuid": "t1", "task": {"name": "geofence", "params": {"reset-geofence": true, "reset-islands": true}}}
 ```
 
-The officer calls the service with the command's `task-uuid` and the task's `params` (`{}` if there are none), and does not wait for the answer. When the answer arrives, the officer publishes a task response on `WARA_PS_SRV_RESPONSE_TOPIC`: `finished` if the service accepted, or `failed` with the service's `failure_reason` as `fail-reason`. A service answers once, so an accepted call is `finished` even if the service keeps doing something; that shows in `services-executing`.
+The officer calls the service through `GentlerServiceClient`, with the command's `task-uuid` and the task's `params` (`{}` if there are none), and does not wait for the answer. A second command for the same service waits until that reply is in. When the answer arrives, the officer publishes a task response on `WARA_PS_SRV_RESPONSE_TOPIC`: `finished` if the service accepted, or `failed` with the service's `failure_reason` as `fail-reason`. A service answers once, so an accepted call is `finished` even if the service keeps doing something; that shows in `services-executing`.
 
 The officer also answers `failed` with `service not available` when no service has that name, and with `service did not answer` after `service_answer_timeout_s` without an answer (a later answer is dropped). Vehicle health does not stop a service call, since any node on the ROS graph can call the service directly anyway.
 

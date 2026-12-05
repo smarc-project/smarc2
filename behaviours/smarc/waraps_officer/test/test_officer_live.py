@@ -1,6 +1,7 @@
 """Ros2WarapsOfficer on a private graph, with a GentlerActionServer as the task and a GentlerServiceServer as the service."""
 
 import json
+import time
 
 import pytest
 from rclpy.parameter import Parameter
@@ -278,6 +279,37 @@ def test_a_service_is_advertised_apart_from_tasks_and_an_accepted_call_answers_f
     assert sets == [{'polygon': [1, 2]}]
 
 
+def test_a_second_call_waits_until_the_first_reply_is_in(ros_graph):
+    sets = []
+
+    def on_set(params: dict) -> tuple[bool, str]:
+        sets.append(params)
+        if params['n'] == 1:
+            time.sleep(0.3)
+        return True, ''
+
+    _service(ros_graph, on_set)
+    rig = ServiceRig(ros_graph)
+    assert wait_for(rig.advertised)
+    heard: list[dict] = []
+    ros_graph('responses', ROOT).create_subscription(
+        String,
+        Topics.WARA_PS_SRV_RESPONSE_TOPIC,
+        lambda msg: heard.append(json.loads(msg.data)),
+        10,
+    )
+    assert wait_for(lambda: rig.command.get_subscription_count() > 0)
+    for task_uuid, n in (('t1', 1), ('t2', 2)):
+        rig.command.publish(String(data=json.dumps({
+            'com-uuid': task_uuid,
+            'task-uuid': task_uuid,
+            'task': {'name': SERVICE_WARAPS_NAME, 'params': {'n': n}},
+        })))
+    assert wait_for(lambda: len(heard) >= 2, timeout_s=5.0)
+    assert [row['task-uuid'] for row in heard] == ['t1', 't2']
+    assert sets == [{'n': 1}, {'n': 2}]
+
+
 def test_a_refused_call_answers_failed_with_the_services_reason(ros_graph):
     _service(ros_graph, lambda params: (False, 'polygon is not closed'))
     rig = ServiceRig(ros_graph)
@@ -300,8 +332,41 @@ def test_an_unknown_service_answers_not_available(ros_graph):
     assert response['fail-reason'] == 'service not available'
 
 
+def test_a_timed_out_call_does_not_block_the_next(ros_graph):
+    def on_set(params: dict) -> tuple[bool, str]:
+        if params.get('slow'):
+            time.sleep(0.6)
+        return True, ''
+
+    _service(ros_graph, on_set)
+    rig = ServiceRig(ros_graph, service_answer_timeout_s=0.4)
+    assert wait_for(rig.advertised)
+    assert wait_for(lambda: rig.command.get_subscription_count() > 0)
+    rig.command.publish(String(data=json.dumps({
+        'com-uuid': 'slow', 'task-uuid': 'slow',
+        'task': {'name': SERVICE_WARAPS_NAME, 'params': {'slow': True}},
+    })))
+
+    def timed_out() -> dict | None:
+        response = rig.heard.last.get(Topics.WARA_PS_SRV_RESPONSE_TOPIC) or {}
+        return response if response.get('task-uuid') == 'slow' else None
+
+    assert wait_for(timed_out, timeout_s=3.0)['fail-reason'] == 'service did not answer'
+    rig.command.publish(String(data=json.dumps({
+        'com-uuid': 'next', 'task-uuid': 'next',
+        'task': {'name': SERVICE_WARAPS_NAME, 'params': {}},
+    })))
+
+    def finished() -> dict | None:
+        response = rig.heard.last.get(Topics.WARA_PS_SRV_RESPONSE_TOPIC) or {}
+        return response if response.get('task-uuid') == 'next' else None
+
+    response = wait_for(finished, timeout_s=5.0)
+    assert response['response'] == 'finished', response
+
+
 def test_a_service_that_heartbeats_but_never_answers_fails_after_the_timeout(ros_graph):
-    # A heartbeat with no service behind it: the call goes out and nothing answers.
+    # A heartbeat with no service behind it: the call stays queued, and the timeout drops it.
     rig = ServiceRig(ros_graph, service_answer_timeout_s=0.5)
     heartbeats = ros_graph('ghost', ROOT).create_publisher(String, Topics.WARA_PS_SERVICE_HB_TOPIC, 10)
 
