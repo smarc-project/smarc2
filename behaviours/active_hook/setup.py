@@ -20,7 +20,7 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            "searching_sam_action_server = active_hook.searching_sam:main",
+            "search_target_action_server = active_hook.search_target_as:main",
             "approach_target_action_server = active_hook.approach_target_as:main",
         ],
     },

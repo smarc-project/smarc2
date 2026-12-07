@@ -214,7 +214,7 @@ class ApproachTargetAction():
 
 def main():
     rclpy.init()
-    node = Node("approaching_sam_action_server")
+    node = Node("hugger_approach_target_as")
     ApproachTargetAction(node)
 
     executor = MultiThreadedExecutor()

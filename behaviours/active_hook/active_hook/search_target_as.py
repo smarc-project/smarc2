@@ -1,6 +1,6 @@
 #!/usr/bin/python
 """
-searching_sam: spiral search for the target.
+search_target: spiral search for the target.
 
 Climbs to pitch_start, then spirals: constant yaw spin while pitch sweeps
 from pitch_start to pitch_end. Roll is held at 0 the whole time, since
@@ -20,6 +20,7 @@ from collections import namedtuple
 import rclpy
 from rclpy.node import Node
 from rclpy.executors import MultiThreadedExecutor
+from rclpy.time import Time
 
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
@@ -28,70 +29,61 @@ from transforms3d.euler import quat2euler
 
 from smarc_action_base.gentler_action_server import GentlerActionServer
 from active_hook_msgs.msg import Topics as ActiveHookTopics
+from dji_msgs.msg import Topics as DjiTopics
 
 _Attitude = namedtuple("_Attitude", ["x", "y", "z"])   # roll, pitch, yaw in degrees
 
 
-class SearchingSamAction():
+class SearchTargetAction():
     def __init__(self, node: Node):
         self._node = node
 
+        def param_double(n: str, default:float):
+            return self._node.declare_parameter(n, default).get_parameter_value().double_value
+        def param_str(n: str, default:str):
+            return self._node.declare_parameter(n, default).get_parameter_value().string_value
+
         # IMU reports pitch inverted: negative = up, positive = down.
-        self._node.declare_parameter("pitch_start", -50.0)   # up
-        self._node.declare_parameter("pitch_end", 50.0)      # down
-        self._node.declare_parameter("pitch_settle_tolerance", 5.0)
+        self._pitch_start: float = param_double("pitch_start", -50.0)   # up
+        self._pitch_end: float = param_double("pitch_end", 50.0)      # down
+        self._pitch_settle_tolerance: float = param_double("pitch_settle_tolerance", 5.0)
 
-        self._node.declare_parameter("num_turns", 2.0)   # yaw turns for one full pitch_start->pitch_end sweep
+        self._default_num_turns: float = param_double("num_turns", 2.0)   # yaw turns for one full pitch_start->pitch_end sweep
 
-        self._node.declare_parameter("pitch_kp", 0.1)
-        self._node.declare_parameter("roll_kp", 0.06)
-        self._node.declare_parameter("max_pitch_cmd", 0.5)
-        self._node.declare_parameter("max_roll_cmd", 1.0)
+        self._pitch_kp: float = param_double("pitch_kp", 0.1)
+        self._roll_kp: float = param_double("roll_kp", 0.06)
+        self._max_pitch_cmd: float = param_double("max_pitch_cmd", 0.5)
+        self._max_roll_cmd: float = param_double("max_roll_cmd", 1.0)
 
-        self._node.declare_parameter("yaw_rate", 0.7)
+        self._yaw_rate: float = param_double("yaw_rate", 0.7)
 
-        self._node.declare_parameter("timeout", 120.0)   # safety cutoff, seconds
+        self._default_timeout: float = param_double("timeout", 120.0)   # safety cutoff, seconds
 
-        self._node.declare_parameter("detection_topic", "yolo/detections")
-        self._node.declare_parameter("target_class", "sam")
-        self._node.declare_parameter("detection_min_score", 0.5)
-        self._node.declare_parameter("detection_confirm_count", 3)
+        self._default_target_class: str = param_str("target_class", "sam")
+        self._detection_min_score: float = param_double("detection_min_score", 0.5)
+        self._detection_confirm_count: float = param_double("detection_confirm_count", 3)
 
-        self._node.declare_parameter("loop_frequency", 20.0)
-
-        self._pitch_start = self._node.get_parameter("pitch_start").value
-        self._pitch_end = self._node.get_parameter("pitch_end").value
-        self._pitch_settle_tolerance = self._node.get_parameter("pitch_settle_tolerance").value
-
-        self._default_num_turns = self._node.get_parameter("num_turns").value
-
-        self._pitch_kp = self._node.get_parameter("pitch_kp").value
-        self._roll_kp = self._node.get_parameter("roll_kp").value
-        self._max_pitch_cmd = self._node.get_parameter("max_pitch_cmd").value
-        self._max_roll_cmd = self._node.get_parameter("max_roll_cmd").value
-
-        self._yaw_rate = self._node.get_parameter("yaw_rate").value
-
-        self._default_timeout = self._node.get_parameter("timeout").value
-
-        detection_topic = self._node.get_parameter("detection_topic").value
-        self._default_target_class = self._node.get_parameter("target_class").value
-        self._detection_min_score = self._node.get_parameter("detection_min_score").value
-        self._detection_confirm_count = self._node.get_parameter("detection_confirm_count").value
-
-        loop_freq = self._node.get_parameter("loop_frequency").value
+        self._loop_frequency: float = 20.0
 
         self._latest_attitude: _Attitude | None = None
         self._node.create_subscription(
-            Odometry, ActiveHookTopics.ODOM_TOPIC, self._odom_callback, 10
+            Odometry, 
+            ActiveHookTopics.ODOM_TOPIC, 
+            self._odom_callback, 
+            10
         )
 
         self._node.create_subscription(
-            DetectionArray, detection_topic, self._detection_callback, 10
+            DetectionArray, 
+            DjiTopics.YOLO_DETECTIONS, 
+            self._detection_callback, 
+            10
         )
 
         self._cmd_vel_pub = self._node.create_publisher(
-            Twist, ActiveHookTopics.AUTONOMY_CMD_VEL_TOPIC, 10
+            Twist, 
+            ActiveHookTopics.AUTONOMY_CMD_VEL_TOPIC, 
+            10
         )
 
         # goal params 
@@ -99,8 +91,8 @@ class SearchingSamAction():
         self._timeout = self._default_timeout
         self._num_turns = self._default_num_turns
 
-        self._start_time = None
-        self._climbed = False
+        self._start_time: Time | None = None
+        self._climbed: bool = False
 
         self._prev_raw_yaw: float | None = None
         self._yaw_accum: float = 0.0
@@ -108,16 +100,16 @@ class SearchingSamAction():
         self._confirm_streak: int = 0
         self._target_confirmed: bool = False
 
-        self._last_pitch_target = 0.0
+        self._last_pitch_target: float = 0.0
 
         self._action_server = GentlerActionServer(
-            node, "searching_sam",
+            node, "hugger_search_target",
             self._on_goal_received,
             self._on_cancel_received,
             self._prepare_loop,
             self._loop_inner,
             self._give_feedback,
-            loop_frequency=loop_freq,
+            loop_frequency=self._loop_frequency,
         )
 
     def _odom_callback(self, msg: Odometry) -> None:
@@ -233,6 +225,8 @@ class SearchingSamAction():
         return None
 
     def _give_feedback(self) -> str:
+        if self._latest_attitude is None:
+            return "no attitude data yet!"
         phase = "spiral" if self._climbed else "climbing to start"
         return (
             f"[{phase}] roll {self._latest_attitude.x:.0f} | "
@@ -244,8 +238,8 @@ class SearchingSamAction():
 
 def main():
     rclpy.init()
-    node = Node("searching_sam_action_server")
-    SearchingSamAction(node)
+    node = Node("hugger_search_target_as")
+    SearchTargetAction(node)
 
     executor = MultiThreadedExecutor()
     executor.add_node(node)
