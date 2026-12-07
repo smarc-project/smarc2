@@ -108,7 +108,7 @@ else
 fi
 
 ############
-# 2 Behaviours
+# 2 Actions
 ############
 SEARCH_CMD="ros2 run active_hook search_target_action_server  --ros-args \
 -r __ns:=/$ROBOT_NAME \
@@ -119,7 +119,7 @@ APPROACH_CMD="ros2 run active_hook approach_target_action_server  --ros-args \
 -p use_sim_time:=$USE_SIM_TIME"
 
 
-tmux_make_layout "$SESSION" Behaviours "
+tmux_make_layout "$SESSION" Actions "
 col(
   var(SEARCH_CMD),
   var(APPROACH_CMD)
@@ -191,12 +191,9 @@ fi
 ############
 # 4 Camera & Detection
 ############
-
+# TODO yolo needs to be tied up to the alars yolo stack somehow. Havent had time to think about that
+# proper. We dont want to run 2 yolos for 2 cameras when the 2 cams are almost always mutually exclusive...
 if [[ "$YOLO_TEST" == "True" ]]; then
-    YOLO_MODEL="yolo_model_4cls_august.pt"
-    OBJECT_CONFIG_FILE="object_estimation.yaml"
-    MARKERS_VISUALIZATION_ENABLE=True
-
     YOLO_DEVICE="cuda:0"
     YOLO_THRESHOLD=0.5
     YOLO_ENABLE=True
