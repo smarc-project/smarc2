@@ -74,7 +74,7 @@ tmux -2 new-session -d -x 220 -y 60 -s "$SESSION"
 CAPTAIN_CMD="ros2 launch active_hook_captain active_hook_captain.launch.py use_sim_time:=$USE_SIM_TIME"
 MANUAL_CONTROL_ECHO_CMD="ros2 topic echo /$ROBOT_NAME/mavros/manual_control/send mavros_msgs/msg/ManualControl"
 STATE_ECHO_CMD="ros2 topic echo /$ROBOT_NAME/mavros/state mavros_msgs/msg/State"
-SERVICE_CALLER_CMD="ros2 run active_hook_captain active_hook_service_caller --ros-args -r __ns:=/$ROBOT_NAME"
+SERVICE_CALLER_CMD="ros2 run active_hook_captain active_hook_service_caller --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
 
 if [[ "$MODE" == "real" ]]; then
     MAVROS_CMD="ros2 run mavros mavros_node --ros-args -r __ns:=/$ROBOT_NAME \
@@ -108,14 +108,25 @@ else
 fi
 
 ############
-# 2 Behaviours
+# 2 Actions
 ############
-SPIN_TEST_CMD="ros2 run active_hook spin_test_action_server --ros-args -r __ns:=/$ROBOT_NAME"
+SEARCH_CMD="ros2 run active_hook search_target_action_server  --ros-args \
+-r __ns:=/$ROBOT_NAME \
+-p use_sim_time:=$USE_SIM_TIME"
 
-tmux_make_layout "$SESSION" Behaviours "var(SPIN_TEST_CMD)"
+APPROACH_CMD="ros2 run active_hook approach_target_action_server  --ros-args \
+-r __ns:=/$ROBOT_NAME \
+-p use_sim_time:=$USE_SIM_TIME"
+
+
+tmux_make_layout "$SESSION" Actions "
+col(
+  var(SEARCH_CMD),
+  var(APPROACH_CMD)
+)"
 
 ############
-# 3 Drivers 
+# 3 Drivers
 ############
 if [[ "$MODE" == "real" ]]; then
 
@@ -180,18 +191,15 @@ fi
 ############
 # 4 Camera & Detection
 ############
-
+# TODO yolo needs to be tied up to the alars yolo stack somehow. Havent had time to think about that
+# proper. We dont want to run 2 yolos for 2 cameras when the 2 cams are almost always mutually exclusive...
 if [[ "$YOLO_TEST" == "True" ]]; then
-    YOLO_MODEL="yolo_model_4cls_august.pt"
-    OBJECT_CONFIG_FILE="object_estimation.yaml"
-    MARKERS_VISUALIZATION_ENABLE=True
-
     YOLO_DEVICE="cuda:0"
     YOLO_THRESHOLD=0.5
     YOLO_ENABLE=True
 
     YOLO_MODEL="yolo_model_4cls_august.pt" # Options: alars_labeling_training/trained_models
-    OBJECT_CONFIG_FILE="object_estimation.yaml" # Config file to edit each object's parameters for the EKF 
+    OBJECT_CONFIG_FILE="object_estimation.yaml" # Config file to edit each object's parameters for the EKF
     MARKERS_VISUALIZATION_ENABLE=True # Only used for debugging, since we cannot visualize new custom array for the poses in RViz
     if [[ $USE_SIM_TIME = "True" ]]; then
         YOLO_DEVICE="cpu"
