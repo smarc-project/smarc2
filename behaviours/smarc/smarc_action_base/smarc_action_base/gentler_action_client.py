@@ -131,12 +131,16 @@ class GentlerActionClient(SMARCActionClient):
         An answer that arrives after send() or get_ready() is for an older goal
         and is ignored. The base client marks an accepted cancel CANCELLED before
         the result arrives; that is put back to CANCELLING until result_callback.
+        A result that has already landed is not put back to CANCELLING.
         """
         if not self._cancel_open:
             return
         if response is not None and len(response.goals_canceling) > 0:
-            if not self._result_seen:
-                self.state = ActionClientState.CANCELLING
+            # The result can land on another thread between this check and the
+            # write, so both happen under the lock.
+            with self._state_lock:
+                if not self._result_seen:
+                    self.state = ActionClientState.CANCELLING
             return
         # Jazzy answers a user REJECT with ERROR_NONE and an empty list.
         # ERROR_GOAL_TERMINATED means the goal had already ended.
@@ -148,8 +152,9 @@ class GentlerActionClient(SMARCActionClient):
             return
         self._cancel_open = False
         self._cancel_refused = True
-        if self.state is ActionClientState.CANCELLING:
-            self.state = ActionClientState.RUNNING
+        with self._state_lock:
+            if self.state is ActionClientState.CANCELLING:
+                self.state = ActionClientState.RUNNING
 
     def poll(self) -> ClientReport:
         """Current state and feedback. Cancels the goal if the timeout has passed."""

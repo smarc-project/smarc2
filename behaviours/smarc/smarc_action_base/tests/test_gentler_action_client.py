@@ -1,11 +1,13 @@
 """GentlerActionClient against a real GentlerActionServer on a private domain."""
 
 import json
+import threading
 import time
 from collections.abc import Callable
 from types import SimpleNamespace
 
 import pytest
+from action_msgs.msg import GoalStatus
 from rclpy.node import Node
 
 from smarc_action_base.gentler_action_client import GentlerActionClient
@@ -486,6 +488,86 @@ def test_an_accepted_cancel_waits_for_the_result(ros_graph):
     client.state = ActionClientState.CANCELLED
     client._on_cancel_response(accepted)
     assert client.state is ActionClientState.CANCELLED
+
+
+def _result_future(success: bool, status: int):
+    from rclpy.task import Future
+    future = Future()
+    future.set_result(SimpleNamespace(
+        result=SimpleNamespace(success=success, failure_reason=''),
+        status=status))
+    return future
+
+
+def _accepted_cancel_future():
+    from action_msgs.msg import GoalInfo
+    from action_msgs.srv import CancelGoal
+    from rclpy.task import Future
+    response = CancelGoal.Response()
+    response.goals_canceling = [GoalInfo()]
+    future = Future()
+    future.set_result(response)
+    return future
+
+
+def _cancelling(node) -> GentlerActionClient:
+    client = GentlerActionClient(node, ACTION)
+    client.state = ActionClientState.CANCELLING
+    client._cancel_open = True
+    client._goal_handle = object()
+    return client
+
+
+@pytest.mark.parametrize('success, status, ended', [
+    (True, GoalStatus.STATUS_SUCCEEDED, ActionClientState.DONE),
+    (False, GoalStatus.STATUS_ABORTED, ActionClientState.ERROR),
+])
+def test_a_cancel_response_after_the_result_leaves_the_goal_ended(ros_graph, success, status, ended):
+    client = _cancelling(ros_graph('client'))
+    client._wrap_result_callback(_result_future(success, status))
+    assert client.state is ended
+    client._wrap_cancel_callback(client._on_cancel_response, client._goal_handle, _accepted_cancel_future())
+    assert client.state is ended
+
+
+def test_an_old_cancel_response_leaves_the_next_goal_sent(ros_graph):
+    """The result, then get_ready and a new send, then the previous goal's cancel response."""
+    client = _cancelling(ros_graph('client'))
+    cancelled = client._goal_handle
+    client._wrap_result_callback(_result_future(True, GoalStatus.STATUS_SUCCEEDED))
+    client.get_ready()
+    assert client.send('{}')
+    assert client.state is ActionClientState.SENT
+    client._wrap_cancel_callback(client._on_cancel_response, cancelled, _accepted_cancel_future())
+    assert client.state is ActionClientState.SENT
+    from rclpy.task import Future
+    empty = Future()
+    empty.set_result(None)
+    client._wrap_cancel_callback(client._on_cancel_response, cancelled, empty)
+    assert client.state is ActionClientState.SENT
+
+
+def test_a_result_beside_the_cancel_response_is_not_overwritten(ros_graph):
+    """The result is handled on another thread while the cancel response is handled."""
+    client = _cancelling(ros_graph('client'))
+    start = threading.Barrier(2)
+
+    def land_the_result() -> None:
+        start.wait()
+        client._wrap_result_callback(_result_future(True, GoalStatus.STATUS_SUCCEEDED))
+
+    for _ in range(30):
+        client.state = ActionClientState.CANCELLING
+        client._cancel_open = True
+        client._result_seen = False
+        other = threading.Thread(target=land_the_result)
+        other.start()
+        start.wait()
+        client._wrap_cancel_callback(
+            client._on_cancel_response, client._goal_handle, _accepted_cancel_future())
+        other.join()
+        assert client.state is ActionClientState.DONE
+        start.reset()
 
 
 def test_cancel_is_asked_once_and_the_next_goal_sends(ros_graph):
