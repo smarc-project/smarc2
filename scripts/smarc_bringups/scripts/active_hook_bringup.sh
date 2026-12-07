@@ -74,7 +74,7 @@ tmux -2 new-session -d -x 220 -y 60 -s "$SESSION"
 CAPTAIN_CMD="ros2 launch active_hook_captain active_hook_captain.launch.py use_sim_time:=$USE_SIM_TIME"
 MANUAL_CONTROL_ECHO_CMD="ros2 topic echo /$ROBOT_NAME/mavros/manual_control/send mavros_msgs/msg/ManualControl"
 STATE_ECHO_CMD="ros2 topic echo /$ROBOT_NAME/mavros/state mavros_msgs/msg/State"
-SERVICE_CALLER_CMD="ros2 run active_hook_captain active_hook_service_caller --ros-args -r __ns:=/$ROBOT_NAME"
+SERVICE_CALLER_CMD="ros2 run active_hook_captain active_hook_service_caller --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
 
 if [[ "$MODE" == "real" ]]; then
     MAVROS_CMD="ros2 run mavros mavros_node --ros-args -r __ns:=/$ROBOT_NAME \
@@ -110,9 +110,20 @@ fi
 ############
 # 2 Behaviours
 ############
-SPIRAL_SEARCH_CMD="ros2 run active_hook spiral_search_action_server --ros-args -r __ns:=/$ROBOT_NAME"
+SEARCH_CMD="ros2 run active_hook search_target_action_server  --ros-args \
+-r __ns:=/$ROBOT_NAME \
+-p use_sim_time:=$USE_SIM_TIME"
 
-tmux_make_layout "$SESSION" Behaviours "var(SPIRAL_SEARCH_CMD)"
+APPROACH_CMD="ros2 run active_hook approach_target_action_server  --ros-args \
+-r __ns:=/$ROBOT_NAME \
+-p use_sim_time:=$USE_SIM_TIME"
+
+
+tmux_make_layout "$SESSION" Behaviours "
+col(
+  var(SEARCH_CMD),
+  var(APPROACH_CMD)
+)"
 
 ############
 # 3 Drivers
