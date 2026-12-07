@@ -93,6 +93,33 @@ and returns `(True, '')` to accept the request, or `(False, 'why not')` to refus
 - `set_running(True)` while the service is doing something (a geofence is set), and `set_running(False)` when it stops. While running, the server publishes its name, `/sam/smarc/srv/geofence`, on `Topics.WARA_PS_SERVICE_RUNNING_HB_TOPIC` once a second. It starts out not running.
 - `send_feedback('fence is up')` publishes `{"service": "/sam/smarc/srv/geofence", "task-uuid": "1234", "feedback": "fence is up"}` on `Topics.WARA_PS_SERVICE_FEEDBACK_TOPIC`. Called from inside `on_set_received`, the task-uuid is the call being answered; any other time, the last accepted call's.
 
+### GentlerServiceClient
+
+```python
+from smarc_action_base.gentler_service_client import GentlerServiceClient
+
+client = GentlerServiceClient(node, 'smarc/srv/geofence')
+params = {
+    'waypoints': [{'latitude': 58.840, 'longitude': 17.651},
+                  {'latitude': 58.841, 'longitude': 17.653},
+                  {'latitude': 58.839, 'longitude': 17.654}],
+    'ceiling-altitude': 0.0,
+    'floor-altitude': -20.0,
+}
+if client.server_alive() and client.call(params, task_uuid='1234'):
+    report = client.poll()
+    while report.waiting:
+        ...                       # spin, sleep, whatever your loop does
+        report = client.poll()
+    print(report.accepted, report.failure_reason)
+client.get_ready()                # forget this reply, so call() works again
+```
+
+- The client starts `DISCONNECTED`. `server_alive()` waits up to a second. True if the server is there: `DISCONNECTED` becomes `READY`, and `WAITING` or `ANSWERED` stays. False and `DISCONNECTED` if it is not, unless a call is already in flight or a reply is waiting to be read.
+- `call(params, task_uuid='')` sends `params` as the JSON object. It only works when the client is `READY`, and returns `False` otherwise. `task_uuid` may be empty.
+- `poll()` returns a `ServiceReport` with `state`, `accepted` and `failure_reason`. `accepted` and `failure_reason` are the reply, and they stay empty until `answered`. `waiting` is true while the call is out.
+- `get_ready()` forgets the reply so `call()` works again. A reply that arrives after that is ignored. `DISCONNECTED` stays `DISCONNECTED`.
+
 Tests live in `tests/` and run against a real server on a private `ROS_DOMAIN_ID`: `python3 -m pytest` from this directory, or `colcon test --packages-select smarc_action_base`. The `ros_graph` fixture that gives each test that private graph is `smarc_action_base.testing`; another package's tests use it with `from smarc_action_base.testing import ros_graph` in their `conftest.py`.
 
 # Library that enforces ROS2 action-client interfaces be implemented using Python Abstract Base Class.

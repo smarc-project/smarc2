@@ -263,6 +263,7 @@
 -  BATTERY_PERCENT_TOPIC :  'smarc/battery_percent' 
 -  DEPTH_TOPIC :  'smarc/depth' 
 -  ALTITUDE_TOPIC :  'smarc/altitude' 
+-  GEOFENCE_SERVICE_TOPIC :  'smarc/srv/geofence' 
 -  WARA_PS_HEARTBEAT_TOPIC :  'waraps/heartbeat'
 -  WARA_PS_SENSOR_INFO_TOPIC :  'waraps/sensor_info'
 -  WARA_PS_SENSOR_PREFIX :  'waraps/sensor'
