@@ -6,108 +6,101 @@ from collections import namedtuple
 import rclpy
 from rclpy.node import Node
 from rclpy.executors import MultiThreadedExecutor
+from rclpy.time import Time
 
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import CameraInfo
-from yolo_msgs.msg import DetectionArray
+from yolo_msgs.msg import DetectionArray, BoundingBox2D
 from transforms3d.euler import quat2euler
 
 from smarc_action_base.gentler_action_server import GentlerActionServer
 from active_hook_msgs.msg import Topics as ActiveHookTopics
+from dji_msgs.msg import Topics as DjiTopics
 
 _Attitude = namedtuple("_Attitude", ["x", "y", "z"])   # roll, pitch, yaw in degrees
 
 
-class ApproachingSamAction():
+class ApproachTargetAction():
     def __init__(self, node: Node):
         self._node = node
 
-        self._node.declare_parameter("detection_topic", "yolo/detections")
-        self._node.declare_parameter("target_class", "sam")
-        self._node.declare_parameter("detection_min_score", 0.5)
+        def param_double(n: str, default:float):
+            return self._node.declare_parameter(n, default).get_parameter_value().double_value
+        def param_str(n: str, default:str):
+            return self._node.declare_parameter(n, default).get_parameter_value().string_value
 
-        self._node.declare_parameter("camera_info_topic", "front_camera/camera/camera_info")
-        self._node.declare_parameter("image_width", 640.0)    # fallback until camera_info arrives
-        self._node.declare_parameter("image_height", 480.0)   # fallback until camera_info arrives
-        self._node.declare_parameter("yaw_kp", 1.5)
-        self._node.declare_parameter("pitch_kp", 1.0)
+        self._default_target_class:str = param_str("target_class", "sam")
+        self._detection_min_score:float = param_double("detection_min_score", 0.5)
 
-        self._node.declare_parameter("roll_kp", 0.06)
-        self._node.declare_parameter("max_roll_cmd", 1.0)
+        # fallback until camera_info arrives
+        self._image_width:float = param_double("image_width", 640.0)
+        self._image_height:float = param_double("image_height", 480.0)
 
-        self._node.declare_parameter("forward_kp", 2.0)
-        self._node.declare_parameter("max_forward_cmd", 0.85)
-        self._node.declare_parameter("target_bbox_width", 550.0)
+        self._yaw_kp:float = param_double("yaw_kp", 1.5)
+        self._pitch_kp:float = param_double("pitch_kp", 1.0)
+        self._roll_kp:float = param_double("roll_kp", 0.06)
+        self._forward_kp:float = param_double("forward_kp", 2.0)
 
-        self._node.declare_parameter("lost_timeout", 3.0)
-        self._node.declare_parameter("timeout", 120.0)
-        self._node.declare_parameter("loop_frequency", 20.0)
+        self._max_roll_cmd:float = param_double("max_roll_cmd", 1.0)
+        self._max_forward_cmd:float = param_double("max_forward_cmd", 0.85)
+        self._target_bbox_width:float = param_double("target_bbox_width", 550.0)
 
-        self._default_detection_topic = self._node.get_parameter("detection_topic").value
-        self._default_target_class = self._node.get_parameter("target_class").value
-        self._detection_min_score = self._node.get_parameter("detection_min_score").value
+        self._default_lost_timeout:float = param_double("lost_timeout", 3.0)
+        self._default_timeout:float = param_double("timeout", 120.0)
 
-        camera_info_topic = self._node.get_parameter("camera_info_topic").value
-        self._image_width = self._node.get_parameter("image_width").value
-        self._image_height = self._node.get_parameter("image_height").value
-        self._yaw_kp = self._node.get_parameter("yaw_kp").value
-        self._pitch_kp = self._node.get_parameter("pitch_kp").value
-
-        self._roll_kp = self._node.get_parameter("roll_kp").value
-        self._max_roll_cmd = self._node.get_parameter("max_roll_cmd").value
-
-        self._forward_kp = self._node.get_parameter("forward_kp").value
-        self._max_forward_cmd = self._node.get_parameter("max_forward_cmd").value
-        self._target_bbox_width = self._node.get_parameter("target_bbox_width").value
-
-        self._default_lost_timeout = self._node.get_parameter("lost_timeout").value
-        self._default_timeout = self._node.get_parameter("timeout").value
-        loop_freq = self._node.get_parameter("loop_frequency").value
+        loop_freq:float = 20.0
 
         self._node.create_subscription(
-            CameraInfo, camera_info_topic, self._camera_info_callback, 10
+            DetectionArray, 
+            DjiTopics.YOLO_DETECTIONS, 
+            self._detection_callback, 
+            10
         )
         self._node.create_subscription(
-            Odometry, ActiveHookTopics.ODOM_TOPIC, self._odom_callback, 10
+            CameraInfo, 
+            ActiveHookTopics.CAMERA_INFO_TOPIC, 
+            self._camera_info_callback, 
+            10
         )
+        self._node.create_subscription(
+            Odometry, 
+            ActiveHookTopics.ODOM_TOPIC, 
+            self._odom_callback, 
+            10
+        )
+
         self._cmd_vel_pub = self._node.create_publisher(
-            Twist, ActiveHookTopics.AUTONOMY_CMD_VEL_TOPIC, 10
+            Twist, 
+            ActiveHookTopics.AUTONOMY_CMD_VEL_TOPIC, 
+            10
         )
 
         # goal params (can be overridden per-goal, see _on_goal_received)
-        self._target_class = self._default_target_class
-        self._lost_timeout = self._default_lost_timeout
-        self._timeout = self._default_timeout
+        self._target_class:str = self._default_target_class
+        self._lost_timeout:float = self._default_lost_timeout
+        self._timeout:float = self._default_timeout
 
-        self._start_time = None
-        self._latest_bbox = None
-        self._last_seen_time = None
+        self._start_time:Time|None = None
+        self._latest_bbox:BoundingBox2D|None = None
+        self._last_seen_time:Time|None = None
         self._latest_attitude: _Attitude | None = None
 
-        # detection_topic is a goal param now, so the subscription gets
-        # (re)made per goal instead of once up front
-        self._detection_sub = None
-        self._current_detection_topic = None
 
         self._action_server = GentlerActionServer(
-            node, "approaching_sam",
-            self._on_goal_received, self._on_cancel_received,
-            self._prepare_loop, self._loop_inner, self._give_feedback,
+            node, 
+            "hugger_approach_target",
+            self._on_goal_received,
+            self._on_cancel_received,
+            self._prepare_loop, 
+            self._loop_inner, 
+            self._give_feedback,
             loop_frequency=loop_freq,
         )
 
-    def _subscribe_detections(self, topic: str) -> None:
-        if topic == self._current_detection_topic:
-            return
-        if self._detection_sub is not None:
-            self._node.destroy_subscription(self._detection_sub)
-        self._detection_sub = self._node.create_subscription(
-            DetectionArray, topic, self._detection_callback, 10
-        )
-        self._current_detection_topic = topic
-        self._latest_bbox = None
-        self._last_seen_time = None
+    @property
+    def now(self) -> Time:
+        return self._node.get_clock().now()
 
     def _detection_callback(self, msg: DetectionArray) -> None:
         candidates = [
@@ -119,7 +112,7 @@ class ApproachingSamAction():
 
         best = max(candidates, key=lambda det: det.score)
         self._latest_bbox = best.bbox
-        self._last_seen_time = self._node.get_clock().now()
+        self._last_seen_time = self.now
 
     def _odom_callback(self, msg: Odometry) -> None:
         q = msg.pose.pose.orientation
@@ -137,15 +130,6 @@ class ApproachingSamAction():
         self._lost_timeout = float(goal_request.get('lost_timeout', self._default_lost_timeout))
         self._timeout = float(goal_request.get('timeout', self._default_timeout))
 
-        detection_topic = str(goal_request.get('detection_topic', self._default_detection_topic))
-        topic_changed = detection_topic != self._current_detection_topic
-        self._subscribe_detections(detection_topic)
-
-        if topic_changed:
-            # nothing can have arrived on a subscription we just made
-            self._last_seen_time = self._node.get_clock().now()
-            return True
-
         if self._latest_bbox is None:
             self._node.get_logger().error(
                 f"No recent '{self._target_class}' detection yet, rejecting goal"
@@ -159,20 +143,23 @@ class ApproachingSamAction():
         return True
 
     def _prepare_loop(self) -> None:
-        self._start_time = self._node.get_clock().now()
+        self._start_time = self.now
 
     def _loop_inner(self) -> bool | None:
-        elapsed = (self._node.get_clock().now() - self._start_time).nanoseconds / 1e9
+        now = self.now
+        elapsed = (now - self._start_time).nanoseconds / 1e9
         if elapsed >= self._timeout:
             self._node.get_logger().error(f"Approach timed out after {elapsed:.1f}s.")
             self._cmd_vel_pub.publish(Twist())
             return False
 
-        since_seen = (self._node.get_clock().now() - self._last_seen_time).nanoseconds / 1e9
+        if self._last_seen_time is None:
+            self._node.get_logger().error(f"Havent seen '{self._target_class}' yet -- giving up.")
+            return False
+        
+        since_seen = (now - self._last_seen_time).nanoseconds / 1e9
         if since_seen >= self._lost_timeout:
-            self._node.get_logger().error(
-                f"Lost '{self._target_class}' for {since_seen:.1f}s -- giving up."
-            )
+            self._node.get_logger().error(f"Lost '{self._target_class}' for {since_seen:.1f}s -- giving up.")
             self._cmd_vel_pub.publish(Twist())
             return False
 
@@ -228,7 +215,7 @@ class ApproachingSamAction():
 def main():
     rclpy.init()
     node = Node("approaching_sam_action_server")
-    ApproachingSamAction(node)
+    ApproachTargetAction(node)
 
     executor = MultiThreadedExecutor()
     executor.add_node(node)

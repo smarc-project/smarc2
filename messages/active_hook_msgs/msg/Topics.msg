@@ -17,3 +17,6 @@ string MAVROS_IMU_TOPIC='mavros/imu/data'                         # sensor_msgs/
 
 # imu_to_odom output. attitude is in pose.pose.orientation, no separate attitude topic anymore.
 string ODOM_TOPIC='odom'                                          # nav_msgs/msg/Odometry - attitude-only odometry (no position source)
+
+# camera
+string CAMERA_INFO_TOPIC='front_camera/camera/camera_info' # sensors_msgs/msg/CameraInfo

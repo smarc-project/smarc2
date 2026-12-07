@@ -21,7 +21,7 @@ setup(
     entry_points={
         'console_scripts': [
             "searching_sam_action_server = active_hook.searching_sam:main",
-            "approaching_sam_action_server = active_hook.approaching_sam:main",
+            "approach_target_action_server = active_hook.approach_target_as:main",
         ],
     },
 )
