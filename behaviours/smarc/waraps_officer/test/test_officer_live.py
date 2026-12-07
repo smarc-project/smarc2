@@ -279,7 +279,7 @@ def test_a_service_is_advertised_apart_from_tasks_and_an_accepted_call_answers_f
     assert sets == [{'polygon': [1, 2]}]
 
 
-def test_a_second_call_waits_until_the_first_reply_is_in(ros_graph):
+def test_a_second_call_while_the_first_is_out_is_refused(ros_graph):
     sets = []
 
     def on_set(params: dict) -> tuple[bool, str]:
@@ -306,8 +306,11 @@ def test_a_second_call_waits_until_the_first_reply_is_in(ros_graph):
             'task': {'name': SERVICE_WARAPS_NAME, 'params': {'n': n}},
         })))
     assert wait_for(lambda: len(heard) >= 2, timeout_s=5.0)
-    assert [row['task-uuid'] for row in heard] == ['t1', 't2']
-    assert sets == [{'n': 1}, {'n': 2}]
+    by_task = {row['task-uuid']: row for row in heard}
+    assert by_task['t2']['response'] == 'failed'
+    assert by_task['t2']['fail-reason'] == 'service is busy'
+    assert by_task['t1']['response'] == 'finished'
+    assert sets == [{'n': 1}]
 
 
 def test_a_refused_call_answers_failed_with_the_services_reason(ros_graph):
@@ -365,8 +368,8 @@ def test_a_timed_out_call_does_not_block_the_next(ros_graph):
     assert response['response'] == 'finished', response
 
 
-def test_a_service_that_heartbeats_but_never_answers_fails_after_the_timeout(ros_graph):
-    # A heartbeat with no service behind it: the call stays queued, and the timeout drops it.
+def test_a_service_that_heartbeats_but_has_no_server_is_not_ready(ros_graph):
+    # A heartbeat with no service behind it. The call is not queued.
     rig = ServiceRig(ros_graph, service_answer_timeout_s=0.5)
     heartbeats = ros_graph('ghost', ROOT).create_publisher(String, Topics.WARA_PS_SERVICE_HB_TOPIC, 10)
 
@@ -377,7 +380,7 @@ def test_a_service_that_heartbeats_but_never_answers_fails_after_the_timeout(ros
     assert wait_for(advertise)
     response = rig.call(name='ghost')
     assert response['response'] == 'failed'
-    assert response['fail-reason'] == 'service did not answer'
+    assert response['fail-reason'] == 'service is not ready'
 
 
 def test_a_running_service_is_in_services_executing_and_its_feedback_is_forwarded(ros_graph):

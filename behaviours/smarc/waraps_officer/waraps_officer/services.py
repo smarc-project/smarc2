@@ -148,7 +148,7 @@ class WarapsServices:
                 self._respond(pending.command, response, reason)
             elif now_s - pending.sent_s > self._answer_timeout_s:
                 self._respond(pending.command, TaskResponse.FAILED, 'service did not answer')
-                # The slot still holds the call. Drop it, or the next command for this service waits forever.
+                # The slot still holds the call. Drop it, or the client stays on this one.
                 if pending.cancel is not None:
                     pending.cancel()
             else:

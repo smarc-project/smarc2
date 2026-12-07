@@ -155,9 +155,6 @@ class Ros2WarapsOfficer:
         now_s = self._now_s()
         self._officer.advance_tasks(now_s)
         self._services.reply_to_calls(now_s)
-        # After the timeouts have dropped their calls. A send before that runs a command already failed.
-        for slot in self._service_slots:
-            slot.send_waiting()
 
     def _service_caller(self, ros_name: str) -> ServiceCaller:
         """One GentlerServiceClient for this service. The tick reads the reply."""
@@ -173,23 +170,25 @@ class Ros2WarapsOfficer:
 
 
 class _ServiceSlot:
-    """Calls to one service, one at a time. A second command waits until the reply is in."""
+    """One call to one service. Another command while that call is out is refused."""
 
     def __init__(self, node: Node, ros_name: str) -> None:
         self._client = GentlerServiceClient(node, ros_name)
-        self._waiting: list[tuple[str, dict, ServiceAnswer]] = []
         self._on_answer: ServiceAnswer | None = None
 
     def call(self, task_uuid: str, params: str, on_answer: ServiceAnswer) -> CancelCall:
-        item = (task_uuid, json.loads(params), on_answer)
-        self._waiting.append(item)
-        self._send_next()
+        # A list here would hold every command that arrived while the server was still
+        # answering the previous one, and then run them all later.
+        if self._on_answer is not None:
+            on_answer(False, 'service is busy')
+            return lambda: None
+        if not self._send(task_uuid, json.loads(params)):
+            on_answer(False, 'service is not ready')
+            return lambda: None
+        self._on_answer = on_answer
 
         def cancel() -> None:
-            if item in self._waiting:
-                self._waiting.remove(item)
-                return
-            # Already sent. Ignore the late reply. The next tick sends whatever is still queued.
+            # The reply is already late: the officer failed this call for taking too long.
             if self._on_answer is on_answer:
                 self._on_answer = None
                 self._client.get_ready()
@@ -197,7 +196,7 @@ class _ServiceSlot:
         return cancel
 
     def poll(self) -> None:
-        """Take a reply that is in. The tick sends the next call after the timeouts have been walked."""
+        """Take a reply that is in."""
         report = self._client.poll()
         if report.answered and self._on_answer is not None:
             answer = self._on_answer
@@ -205,23 +204,12 @@ class _ServiceSlot:
             self._client.get_ready()
             answer(report.accepted, report.failure_reason)
 
-    def send_waiting(self) -> None:
-        self._send_next()
-
-    def _send_next(self) -> None:
-        if self._on_answer is not None or not self._waiting:
-            return
-        # The client starts disconnected. A service that has not shown up yet stays queued,
-        # and the officer's answer timeout fails it.
+    def _send(self, task_uuid: str, params: dict) -> bool:
         if self._client.state is ServiceClientState.DISCONNECTED and not self._client.server_alive(timeout_s=0.0):
-            return
+            return False
         if self._client.state is not ServiceClientState.READY:
-            return
-        task_uuid, params, on_answer = self._waiting.pop(0)
-        if not self._client.call(params, task_uuid=task_uuid):
-            self._waiting.insert(0, (task_uuid, params, on_answer))
-            return
-        self._on_answer = on_answer
+            return False
+        return self._client.call(params, task_uuid=task_uuid)
 
 
 def main(args: list[str] | None = None) -> None:
