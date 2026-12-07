@@ -22,6 +22,8 @@ def split_verdict(user_result: tuple[bool | None, str] | bool | None) -> tuple[b
     # callback. Taking its truthiness would quietly accept it, and a
     # reason that is not a str would crash the reply that carries it.
     if isinstance(user_result, tuple):
+        if len(user_result) != 2:
+            raise TypeError(f"expected (bool, str), bool or None, got {user_result!r}")
         verdict, reason = user_result
         if (verdict is not None and not isinstance(verdict, bool)) or not isinstance(reason, str):
             raise TypeError(f"expected (bool, str), bool or None, got {user_result!r}")
@@ -29,6 +31,11 @@ def split_verdict(user_result: tuple[bool | None, str] | bool | None) -> tuple[b
     if user_result is not None and not isinstance(user_result, bool):
         raise TypeError(f"expected (bool, str), bool or None, got {user_result!r}")
     return user_result, ''
+
+
+def _wrong_return_reason(callback: str, error: TypeError) -> str:
+    """Failure reason for a callback whose return value split_verdict rejected."""
+    return f'{callback} returned the wrong type: {error}'
 
 
 class GentlerActionServer(SMARCActionServer):
@@ -129,11 +136,17 @@ class GentlerActionServer(SMARCActionServer):
             return self._refuse_with_reason(goal_request, self.NOT_A_JSON_OBJECT_REASON)
 
         try:
-            accepted, reason = split_verdict(self._on_goal_received(goal))
+            user_result = self._on_goal_received(goal)
         except Exception as e:
             self._node.get_logger().error(f"Exception occurred in user-supplied goal callback while processing goal request:\n {e}")
             self._user_failure = True
             return self._refuse_with_reason(goal_request, f"on_goal_received raised: {e}")
+        try:
+            accepted, reason = split_verdict(user_result)
+        except TypeError as error:
+            self._node.get_logger().error(f"on_goal_received returned the wrong type:\n {error}")
+            self._user_failure = True
+            return self._refuse_with_reason(goal_request, _wrong_return_reason('on_goal_received', error))
 
         if accepted:
             return GoalResponse.ACCEPT
@@ -201,10 +214,15 @@ class GentlerActionServer(SMARCActionServer):
 
         while rclpy.ok() and not goal_handle.is_cancel_requested:
             try:
-                loop_status, reason = split_verdict(self._loop_inner())
+                user_result = self._loop_inner()
             except Exception as e:
                 self._node.get_logger().error(f"Exception occurred in user-supplied loop inner callback:\n {e}")
                 return abort_goal_forever(f"loop_inner raised: {e}")
+            try:
+                loop_status, reason = split_verdict(user_result)
+            except TypeError as error:
+                self._node.get_logger().error(f"loop_inner returned the wrong type:\n {error}")
+                return abort_goal_forever(_wrong_return_reason('loop_inner', error))
             
             if loop_status is None:
                 # loop continues, not successful or failed yet

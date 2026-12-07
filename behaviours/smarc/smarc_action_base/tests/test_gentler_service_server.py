@@ -101,12 +101,12 @@ def test_a_refusal_without_a_reason_is_sent_as_missing(ros_graph: MakeNode,
 @pytest.mark.parametrize('answer', ['yes', ('no', ''), (False, 5)])
 def test_a_wrong_answer_type_fails_loudly_and_latches(ros_graph: MakeNode,
                                                       answer: object) -> None:
-    """A return value that is not (bool, str), bool or None counts as on_set_received raising."""
+    """A return value that is not (bool, str), bool or None is reported as the wrong type."""
     service = ScriptedService(ros_graph('server'), answer=answer)
     client = ros_graph('client')
     reply = call(client, request('u1'))
     assert reply.accepted is False
-    assert 'expected' in reply.failure_reason
+    assert reply.failure_reason.startswith('on_set_received returned the wrong type: expected')
 
     service.answer = (True, '')
     reply = call(client, request('u2'))
