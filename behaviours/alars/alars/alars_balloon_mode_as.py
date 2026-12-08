@@ -110,8 +110,8 @@ class BalloonModeAction():
     def _give_feedback(self) -> str:
         feedback = f"Pubbing: {self._last_pubbed_vel} m/s."
         self._node.get_logger().info(feedback)
-        # Here you would typically generate feedback for the action
-        # This is run after each _loop_inner call
+        self._last_pubbed_vel = None
+        # reset the last pubbed vel, so if its not pubbed, it says none later
         return feedback
 
     def _publish_velocity(self, vel_x, vel_y):
