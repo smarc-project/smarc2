@@ -182,8 +182,12 @@ fi
 
 
 ############
-# 2 Action Servers
+# 2 Basic Action Servers
 ############
+ALARS_MOVE_TO_CMD="ros2 run alars alars_move_to_action_server --ros-args -r __ns:=/$ROBOT_NAME \
+-p robot_name:=$ROBOT_NAME \
+-p use_sim_time:=$USE_SIM_TIME"
+
 ALARS_SEARCH_CMD="ros2 run alars alars_search_action_server --ros-args -r __ns:=/$ROBOT_NAME \
 -p robot_name:=$ROBOT_NAME \
 -p use_sim_time:=$USE_SIM_TIME \
@@ -198,90 +202,85 @@ ALARS_FOLLOW_AUV_CMD="ros2 run alars alars_follow_auv_action_server --ros-args -
 -p use_sim_time:=$USE_SIM_TIME \
 -p detection_freshness_threshold:=$EKF_STALENESS_SECONDS"
 
-
-if [[ $USE_SIM_TIME = "True" ]]; then
-    ALARS_RECOVER_SETPOINT_TOLERANCE=0.25
-fi
-ALARS_RECOVER_CMD="ros2 run alars alars_recover_action_server --ros-args -r __ns:=/$ROBOT_NAME \
--p robot_name:=$ROBOT_NAME \
--p use_sim_time:=$USE_SIM_TIME \
--p setpoint_tolerance:=$ALARS_RECOVER_SETPOINT_TOLERANCE \
--p max_rope_length:=$AUV_BUOY_LINE_LENGTH \
--p max_auv_age:=5.0 \
--p max_buoy_age:=5.0"
-
-tmux_make_layout "$SESSION" AlarsActions "
+tmux_make_layout "$SESSION" BasicActions "
 col(
+    var(ALARS_MOVE_TO_CMD),
     var(ALARS_SEARCH_CMD),
-    var(ALARS_FOLLOW_AUV_CMD),
-    var(ALARS_RECOVER_CMD)
+    var(ALARS_FOLLOW_AUV_CMD)
 )"
 
 
-ALARS_MOVE_TO_CMD="ros2 run alars alars_move_to_action_server --ros-args -r __ns:=/$ROBOT_NAME \
--p robot_name:=$ROBOT_NAME \
--p use_sim_time:=$USE_SIM_TIME"
-
-ESTIMATE_LENGTH_AND_DAMPING_CMD="ros2 launch alars estimate_length_and_damping_node_launch.py \
-robot_name:=$ROBOT_NAME \
-use_sim_time:=$USE_SIM_TIME"
-
-HOOK_KF_CMD="ros2 launch sway_controller hook_kalman_filter_node_launch.py \
-robot_name:=$ROBOT_NAME \
+############
+# 3 Experimental Stuff
+############
+LOADCELL_FORCE_ESTIM_CMD="ros2 launch alars_rope_estimation rope_estim.launch.py \
 use_sim_time:=$USE_SIM_TIME \
-camera_calibration_file:=$CAM_CALIBRATION_FILE"
+robot_name:=$ROBOT_NAME\
+"
+BALLOON_MODE_AS_CMD="ros2 run alars alars_balloon_mode_action_server --ros-args -r __ns:=/$ROBOT_NAME \
+-p robot_name:=$ROBOT_NAME \
+-p use_sim_time:=$USE_SIM_TIME \
+"
+tmux_make_layout "$SESSION" Experimental "
+row(
+    var(LOADCELL_FORCE_ESTIM_CMD),
+    var(BALLOON_MODE_AS_CMD)
+)"
 
-PAD_LANDING_CMD="ros2 launch pad_landing_controller pad_landing_controller.launch.py \
-robot_name:=$ROBOT_NAME \
-use_sim_time:=$USE_SIM_TIME"
+
+# No more hook!
+# if [[ $USE_SIM_TIME = "True" ]]; then
+#     ALARS_RECOVER_SETPOINT_TOLERANCE=0.25
+# fi
+# ALARS_RECOVER_CMD="ros2 run alars alars_recover_action_server --ros-args -r __ns:=/$ROBOT_NAME \
+# -p robot_name:=$ROBOT_NAME \
+# -p use_sim_time:=$USE_SIM_TIME \
+# -p setpoint_tolerance:=$ALARS_RECOVER_SETPOINT_TOLERANCE \
+# -p max_rope_length:=$AUV_BUOY_LINE_LENGTH \
+# -p max_auv_age:=5.0 \
+# -p max_buoy_age:=5.0"
+
+# ESTIMATE_LENGTH_AND_DAMPING_CMD="ros2 launch alars estimate_length_and_damping_node_launch.py \
+# robot_name:=$ROBOT_NAME \
+# use_sim_time:=$USE_SIM_TIME"
+
+# HOOK_KF_CMD="ros2 launch sway_controller hook_kalman_filter_node_launch.py \
+# robot_name:=$ROBOT_NAME \
+# use_sim_time:=$USE_SIM_TIME \
+# camera_calibration_file:=$CAM_CALIBRATION_FILE"
+
+# PAD_LANDING_CMD="ros2 launch pad_landing_controller pad_landing_controller.launch.py \
+# robot_name:=$ROBOT_NAME \
+# use_sim_time:=$USE_SIM_TIME"
 
 # ENABLE_LQG=False flies the ZVD feedforward OPEN LOOP - the known-good
 # baseline, and the A/B test for whether the feedback helps. The first
 # closed-loop flight (2026-07-26) diverged, so start here when in doubt:
 #   ENABLE_LQG=False ./dji_bringup2.sh M350 5.0
-ENABLE_LQG=${ENABLE_LQG:-True}
-ALARS_MOVE_TO_DAMPED_CMD="ros2 launch alars alars_move_to_damped_server_launch.py \
-robot_name:=$ROBOT_NAME \
-use_sim_time:=$USE_SIM_TIME \
-enable_lqg:=$ENABLE_LQG"
+# ENABLE_LQG=${ENABLE_LQG:-True}
+# ALARS_MOVE_TO_DAMPED_CMD="ros2 launch alars alars_move_to_damped_server_launch.py \
+# robot_name:=$ROBOT_NAME \
+# use_sim_time:=$USE_SIM_TIME \
+# enable_lqg:=$ENABLE_LQG"
 
-tmux_make_layout "$SESSION" MoveTo "
-col(
-    row(
-        var(ALARS_MOVE_TO_CMD),
-        var(ALARS_MOVE_TO_DAMPED_CMD)
-    ),
-    row(
-        var(ESTIMATE_LENGTH_AND_DAMPING_CMD),
-        var(HOOK_KF_CMD),
-        var(PAD_LANDING_CMD)
-    )
-)"
+# tmux_make_layout "$SESSION" Experimental "
+# col(
+#     row(
+#         var(ALARS_MOVE_TO_DAMPED_CMD)
+#         var(ESTIMATE_LENGTH_AND_DAMPING_CMD),
+#         var(HOOK_KF_CMD),
+#     ),
+#     var(PAD_LANDING_CMD)
+# )"
 
+# Now that ALARS is done, we will likely never use the alars bt
+# ALARS_BT_CMD="ros2 run alars alars_bt --ros-args -r __ns:=/$ROBOT_NAME \
+# -p robot_name:=$ROBOT_NAME \
+# -p use_sim_time:=$USE_SIM_TIME \
+# -p loaded_weight_kg:=$AUV_WEIGHT_KG \
+# -p max_detection_age:=15.0"
 
-############
-# 3 BTs
-############
-VEHICLE_CMD="ros2 launch waraps_officer waraps_vehicle.launch \
-robot_name:=$ROBOT_NAME \
-agent_type:=air \
-pulse_rate:=2.0 \
-use_sim_time:=$USE_SIM_TIME"
-OFFICER_CMD="ros2 launch waraps_officer waraps_officer.launch \
-robot_name:=$ROBOT_NAME \
-pulse_rate:=2.0 \
-use_sim_time:=$USE_SIM_TIME \
-health_timeout_s:=5.0 \
-task_liveliness_timeout:=$OFFICER_TASK_LIVELINESS_TIMEOUT"
-
-
-ALARS_BT_CMD="ros2 run alars alars_bt --ros-args -r __ns:=/$ROBOT_NAME \
--p robot_name:=$ROBOT_NAME \
--p use_sim_time:=$USE_SIM_TIME \
--p loaded_weight_kg:=$AUV_WEIGHT_KG \
--p max_detection_age:=15.0"
-
-ALARS_BT_STATUS_CMD="ros2 topic echo ${ROBOT_NAME}/${dji_topics[ALARS_BT_STATUS_STR_TOPIC]} std_msgs/msg/String --field data"
+# ALARS_BT_STATUS_CMD="ros2 topic echo ${ROBOT_NAME}/${dji_topics[ALARS_BT_STATUS_STR_TOPIC]} std_msgs/msg/String --field data"
 
 # This was fun for a demo, but unlikely to be useful for a long while...
 # ALARS_PING_SEARCH_CMD="ros2 run alars alars_ping_search_action_server --ros-args -r __ns:=/$ROBOT_NAME \
@@ -311,14 +310,7 @@ ALARS_BT_STATUS_CMD="ros2 topic echo ${ROBOT_NAME}/${dji_topics[ALARS_BT_STATUS_
 #     col(3:var(ALARS_PING_SEARCH_CMD), 1:var(SUCCOR_CMD))
 # )"
 
-tmux_make_layout "$SESSION" BTs "
-row(
-    col(
-        var(VEHICLE_CMD),
-        var(OFFICER_CMD)
-    ),
-    col(3:var(ALARS_BT_CMD), 1:var(ALARS_BT_STATUS_CMD))
-)"
+
 
 
 ############
@@ -359,7 +351,7 @@ else
     "
 fi
 
-tmux_make_layout "$SESSION" CamProc "
+tmux_make_layout "$SESSION" YoloProjection "
 row(
     var(YOLO_CMD), 
     var(PROJECTION_CMD)
@@ -368,7 +360,7 @@ row(
 
 
 ############
-# 5 Basic actions
+# 5 Simple actions and services
 ############
 GEOFENCE_CMD="ros2 run smarc_basic geofence_node --ros-args -r __ns:=/$ROBOT_NAME \
 -p use_sim_time:=$USE_SIM_TIME \
@@ -377,12 +369,11 @@ GEOFENCE_CMD="ros2 run smarc_basic geofence_node --ros-args -r __ns:=/$ROBOT_NAM
 HUMAN_LOG_CMD="ros2 run smarc_basic log_action --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
 WAIT_CMD="ros2 run smarc_basic wait_action --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
 
-INTERNET_CHECKER_CMD="ros2 run smarc_utilities internet_checker --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
-
 tmux_make_layout "$SESSION" BasicActions "
 row(
-    col(var(GEOFENCE_CMD), var(HUMAN_LOG_CMD), var(WAIT_CMD)),
-    col(var(INTERNET_CHECKER_CMD))
+    var(GEOFENCE_CMD), 
+    var(HUMAN_LOG_CMD), 
+    var(WAIT_CMD)
 )"
 
 
@@ -413,11 +404,6 @@ NAU_DRIVER7_CMD="ros2 run nau7802_ros2_driver nau7802_ros2_driver --ros-args \
 -p channel_1.raw_values:=[$LC_71_NOLOAD,$LC_71_2900g_LOAD] \
 -p channel_1.kg_values:=[0.0,2.9] \
 -p settling_samples:=2 \
-"
-
-LOADCELL_FORCE_ESTIM_CMD="ros2 launch alars_rope_estimation rope_estim.launch.py \
-use_sim_time:=$USE_SIM_TIME \
-robot_name:=$ROBOT_NAME\
 "
 
 
@@ -455,8 +441,7 @@ if [[ $USE_SIM_TIME = "False" ]]; then
     row(
         col(
             var(NAU_DRIVER1_CMD),
-            var(NAU_DRIVER7_CMD),
-            var(LOADCELL_FORCE_ESTIM_CMD)
+            var(NAU_DRIVER7_CMD)
         ),
         col(
             var(GIMBAL_CAM_DRIVER_CMD),
@@ -472,7 +457,7 @@ else
 fi
 
 ############
-# 7 mqtt bridge, rosboard etc
+# MQTT, Rosboard, wara-ps
 ############
 MQTT_ADDR=20.240.40.232
 MQTT_PORT=1884
@@ -495,11 +480,35 @@ fi
 
 STR_MQTT_BRIDGE_CMD="ros2 launch str_json_mqtt_bridge waraps_bridge.launch robot_name:=$ROBOT_NAME domain:=air realsim:=$REALSIM broker_addr:=$MQTT_ADDR broker_port:=$MQTT_PORT context:=alars"
 ROSBOARD_CMD="ros2 run rosboard rosboard_node --ros-args -r __ns:=/$ROBOT_NAME"
-tmux_make_layout "$SESSION" Bridges "row(var(STR_MQTT_BRIDGE_CMD), var(ROSBOARD_CMD))"
+
+VEHICLE_CMD="ros2 launch waraps_officer waraps_vehicle.launch \
+robot_name:=$ROBOT_NAME \
+agent_type:=air \
+pulse_rate:=2.0 \
+use_sim_time:=$USE_SIM_TIME"
+OFFICER_CMD="ros2 launch waraps_officer waraps_officer.launch \
+robot_name:=$ROBOT_NAME \
+pulse_rate:=2.0 \
+use_sim_time:=$USE_SIM_TIME \
+health_timeout_s:=5.0 \
+task_liveliness_timeout:=$OFFICER_TASK_LIVELINESS_TIMEOUT"
+
+
+tmux_make_layout "$SESSION" ExtComms "
+col(
+    row(
+        var(STR_MQTT_BRIDGE_CMD),
+        var(ROSBOARD_CMD)
+    ),
+    row(
+        var(VEHICLE_CMD),
+        var(OFFICER_CMD)
+    )
+)"
 
 
 ############
-# 8 sim connection
+# sim connection
 ############
 if [[ $USE_SIM_TIME = "True" ]]; then
     ROS_TCP_ENDPOINT_CMD="ros2 run ros_tcp_endpoint default_server_endpoint --ros-args -p tcp_ip:=localhost -p tcp_port:=10000"
