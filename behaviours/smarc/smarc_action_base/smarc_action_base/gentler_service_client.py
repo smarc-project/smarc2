@@ -13,7 +13,9 @@
         while report.waiting:
             ...                       # spin, sleep, whatever your loop does
             report = client.poll()
-        if not report.accepted:
+        if report.state is ServiceClientState.DISCONNECTED:
+            print('the server left')
+        elif not report.accepted:
             print(report.failure_reason)
     client.get_ready()                # forget this reply, so call() works again
 
@@ -62,7 +64,7 @@ class GentlerServiceClient:
     def __init__(self, node: Node, service_name: str) -> None:
         self._node = node
         self._client = node.create_client(BaseService, service_name)
-        # call() is a no until server_alive() has seen the server.
+        # call() looks for the server once when it is DISCONNECTED. It does not wait.
         self._state = ServiceClientState.DISCONNECTED
         self._generation = 0
         self._accepted = False
@@ -100,7 +102,7 @@ class GentlerServiceClient:
         """Forget the last reply so a new call can be sent.
 
         A reply still in flight is ignored when it arrives.
-        DISCONNECTED stays DISCONNECTED: call() waits for server_alive().
+        DISCONNECTED stays DISCONNECTED. call() looks once and does not wait.
         """
         with self._state_lock:
             self._generation += 1
@@ -110,14 +112,19 @@ class GentlerServiceClient:
                 self._state = ServiceClientState.READY
 
     def call(self, params: dict, task_uuid: str = '') -> bool:
-        """Send params as the JSON object the service reads. False unless the client is READY."""
+        """Send params as the JSON object the service reads.
+
+        False when a call is already out or a reply has not been taken (WAITING or ANSWERED),
+        or when the server is not on the graph. A DISCONNECTED client looks for the server once, without waiting.
+        """
         if not isinstance(params, dict):
             raise TypeError('params must be a dict, the JSON object the service reads.')
         # A params value that will not encode fails here, before the client leaves READY.
         request = BaseService.Request(task_uuid=task_uuid, params=json.dumps(params))
+        if self.state is ServiceClientState.DISCONNECTED:
+            self.server_alive(timeout_s=0.0)
         with self._state_lock:
             if self._state is not ServiceClientState.READY:
-                self._node.get_logger().error(f'Not calling the service while {self._state}.')
                 return False
             self._generation += 1
             generation = self._generation
@@ -134,8 +141,22 @@ class GentlerServiceClient:
         return True
 
     def poll(self) -> ServiceReport:
-        """The current reply. Same report until the state changes."""
+        """The current reply. Same report until the state changes.
+
+        A call that is out when the server leaves the graph ends as DISCONNECTED.
+        A reply that arrives after that is ignored.
+        """
+        # Checked outside the lock. A reply that lands first is kept: the state is no longer WAITING.
+        server_left = (
+            self._state is ServiceClientState.WAITING
+            and not self._client.service_is_ready()
+        )
         with self._state_lock:
+            if server_left and self._state is ServiceClientState.WAITING:
+                self._generation += 1
+                self._accepted = False
+                self._failure_reason = ''
+                self._state = ServiceClientState.DISCONNECTED
             return ServiceReport(self._state, self._accepted, self._failure_reason)
 
     def _on_reply(self, generation: int, future: Future) -> None:

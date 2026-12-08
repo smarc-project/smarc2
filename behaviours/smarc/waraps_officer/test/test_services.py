@@ -152,29 +152,14 @@ def test_an_unknown_service_and_a_malformed_command_answer_failed():
     assert rig.callers[SERVICE_ROS_NAME].calls == []
 
 
-def test_a_silent_service_fails_the_call_that_was_waiting():
+def test_a_silent_service_does_not_drop_a_call_that_was_sent():
+    # Leaving the available list is the heartbeat book. The call ends when the client says the server left.
     rig = _rig_with_one_service()
     rig.command(now_s=0.0)
     rig.services.publish_status(LIVELINESS_S + 0.1)
+    rig.services.reply_to_calls(LIVELINESS_S + 0.1)
     assert rig.info[-1]['services-available'] == []
-    rig.services.reply_to_calls(LIVELINESS_S + 0.1)
-    assert rig.responses[-1]['response'] == 'failed'
-    assert rig.responses[-1]['fail-reason'] == 'service not available'
-    assert rig.callers[SERVICE_ROS_NAME].released == ['t']
-    [(_, answer)] = rig.callers[SERVICE_ROS_NAME].calls
-    answer(True, '')
-    rig.services.reply_to_calls(LIVELINESS_S + 1.0)
-    assert len(rig.responses) == 1
-
-
-def test_a_reply_that_arrived_beats_a_service_that_went_silent():
-    rig = _rig_with_one_service()
-    rig.command(now_s=0.0)
-    [(_, answer)] = rig.callers[SERVICE_ROS_NAME].calls
-    rig.services.publish_status(LIVELINESS_S + 0.1)
-    answer(True, '')
-    rig.services.reply_to_calls(LIVELINESS_S + 0.1)
-    assert rig.responses[-1]['response'] == 'finished'
+    assert rig.responses == []
     assert rig.callers[SERVICE_ROS_NAME].released == []
 
 

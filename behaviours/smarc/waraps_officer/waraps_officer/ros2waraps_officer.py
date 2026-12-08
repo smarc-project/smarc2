@@ -177,18 +177,17 @@ class _ServiceSlot:
         self._on_answer: ServiceAnswer | None = None
 
     def call(self, task_uuid: str, params: str, on_answer: ServiceAnswer) -> CancelCall:
-        # A list here would hold every command that arrived while the server was still
-        # answering the previous one, and then run them all later.
-        if self._on_answer is not None:
-            on_answer(False, 'service is busy')
-            return lambda: None
-        if not self._send(task_uuid, json.loads(params)):
-            on_answer(False, 'service is not ready')
+        # Busy, not ready, and the server leaving are the client's states. This only names them for WARA-PS.
+        if not self._client.call(json.loads(params), task_uuid=task_uuid):
+            if self._client.state is ServiceClientState.DISCONNECTED:
+                on_answer(False, 'service is not ready')
+            else:
+                on_answer(False, 'service is busy')
             return lambda: None
         self._on_answer = on_answer
 
         def cancel() -> None:
-            # The officer already failed this call. A reply after that is ignored.
+            # The officer already failed this call for taking too long. A reply after that is ignored.
             if self._on_answer is on_answer:
                 self._on_answer = None
                 self._client.get_ready()
@@ -196,20 +195,19 @@ class _ServiceSlot:
         return cancel
 
     def poll(self) -> None:
-        """Take a reply that is in."""
+        """Hand the client's report to the command that is waiting."""
         report = self._client.poll()
-        if report.answered and self._on_answer is not None:
+        if self._on_answer is None:
+            return
+        if report.answered:
             answer = self._on_answer
             self._on_answer = None
             self._client.get_ready()
             answer(report.accepted, report.failure_reason)
-
-    def _send(self, task_uuid: str, params: dict) -> bool:
-        if self._client.state is ServiceClientState.DISCONNECTED and not self._client.server_alive(timeout_s=0.0):
-            return False
-        if self._client.state is not ServiceClientState.READY:
-            return False
-        return self._client.call(params, task_uuid=task_uuid)
+        elif report.state is ServiceClientState.DISCONNECTED:
+            answer = self._on_answer
+            self._on_answer = None
+            answer(False, 'service not available')
 
 
 def main(args: list[str] | None = None) -> None:

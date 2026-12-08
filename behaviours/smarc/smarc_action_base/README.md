@@ -96,7 +96,7 @@ and returns `(True, '')` to accept the request, or `(False, 'why not')` to refus
 ### GentlerServiceClient
 
 ```python
-from smarc_action_base.gentler_service_client import GentlerServiceClient
+from smarc_action_base.gentler_service_client import GentlerServiceClient, ServiceClientState
 
 client = GentlerServiceClient(node, 'smarc/srv/geofence')
 params = {
@@ -111,13 +111,16 @@ if client.server_alive() and client.call(params, task_uuid='1234'):
     while report.waiting:
         ...                       # spin, sleep, whatever your loop does
         report = client.poll()
-    print(report.accepted, report.failure_reason)
+    if report.state is ServiceClientState.DISCONNECTED:
+        print('the server left')
+    elif report.answered and not report.accepted:
+        print(report.failure_reason)
 client.get_ready()                # forget this reply, so call() works again
 ```
 
 - The client starts `DISCONNECTED`. `server_alive()` waits up to a second. True if the server is there: `DISCONNECTED` becomes `READY`, and `WAITING` or `ANSWERED` stays. False and `DISCONNECTED` if it is not, unless a call is already in flight or a reply is waiting to be read.
-- `call(params, task_uuid='')` sends `params` as the JSON object. It only works when the client is `READY`, and returns `False` otherwise. `task_uuid` may be empty.
-- `poll()` returns a `ServiceReport` with `state`, `accepted` and `failure_reason`. `accepted` and `failure_reason` are the reply, and they stay empty until `answered`. `waiting` is true while the call is out.
+- `call(params, task_uuid='')` sends `params` as the JSON object. It returns `False` while a call is out or a reply has not been taken, and when the server is not on the graph. A `DISCONNECTED` client looks for the server once, without waiting. `task_uuid` may be empty.
+- `poll()` returns a `ServiceReport` with `state`, `accepted` and `failure_reason`. `accepted` and `failure_reason` are the reply, and they stay empty until `answered`. `waiting` is true while the call is out. If the server leaves the graph while the call is out, the state goes back to `DISCONNECTED` and a late reply is ignored.
 - `get_ready()` forgets the reply so `call()` works again. A reply that arrives after that is ignored. `DISCONNECTED` stays `DISCONNECTED`.
 
 Tests live in `tests/` and run against a real server on a private `ROS_DOMAIN_ID`: `python3 -m pytest` from this directory, or `colcon test --packages-select smarc_action_base`. The `ros_graph` fixture that gives each test that private graph is `smarc_action_base.testing`; another package's tests use it with `from smarc_action_base.testing import ros_graph` in their `conftest.py`.
