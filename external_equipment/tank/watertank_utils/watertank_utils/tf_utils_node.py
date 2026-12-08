@@ -5,11 +5,18 @@ from rclpy.node import Node
 from geometry_msgs.msg import TransformStamped
 import tf2_ros
 import math
-from tf_transformations import quaternion_from_euler, quaternion_from_matrix
+from transforms3d.euler import euler2quat
 import numpy as np
 from geodesy import utm
 from rclpy.qos import QoSProfile, QoSDurabilityPolicy, QoSReliabilityPolicy
 from sensor_msgs.msg import NavSatFix
+
+def quaternion_from_euler(roll, pitch, yaw):
+    """Quaternion [x, y, z, w] from fixed-axis roll, pitch, yaw in radians."""
+    # transforms3d returns [w, x, y, z]; ROS messages want x, y, z, w.
+    w, x, y, z = euler2quat(roll, pitch, yaw, axes='sxyz')
+    return [x, y, z, w]
+
 
 class MocapToEnuBroadcaster(Node):
     def __init__(self):
@@ -22,7 +29,9 @@ class MocapToEnuBroadcaster(Node):
             durability=QoSDurabilityPolicy.SYSTEM_DEFAULT
         )
 
-        self.publisher = self.create_publisher(NavSatFix, '/mocap/tank/gps', qos_profile)
+        self.declare_parameter('gps_topic', '/mocap/tank/gps')
+        gps_topic = self.get_parameter('gps_topic').get_parameter_value().string_value
+        self.publisher = self.create_publisher(NavSatFix, gps_topic, qos_profile)
         self.timer = self.create_timer(0.02, self.timer_cb)  # 50Hz
 
         # TF broadcaster
@@ -150,7 +159,7 @@ class MocapToEnuBroadcaster(Node):
         # mat_miqus[:3, :3] = np.array([[0.017026, -0.997751, -0.064837],
         #                               [-0.285556, 0.057293, -0.956648],
         #                               [0.958211, 0.034802, -0.283938]])
-        # q_miqus = quaternion_from_matrix(mat_miqus)
+        # q_miqus = transforms3d.quaternions.mat2quat(mat_miqus[:3, :3])  # returns [w, x, y, z]
         t_miqus.transform.rotation.x = q_miqus[0]
         t_miqus.transform.rotation.y = q_miqus[1]
         t_miqus.transform.rotation.z = q_miqus[2]
