@@ -16,10 +16,15 @@ class FakeCaller:
 
     def __init__(self) -> None:
         self.calls: list[tuple[tuple[str, dict], ServiceAnswer]] = []
+        self.released: list[str] = []
 
     def __call__(self, task_uuid: str, params: str, on_answer: ServiceAnswer) -> CancelCall:
         self.calls.append(((task_uuid, json.loads(params)), on_answer))
-        return lambda: None
+
+        def cancel() -> None:
+            self.released.append(task_uuid)
+
+        return cancel
 
 
 class ServicesRig:
@@ -145,6 +150,32 @@ def test_an_unknown_service_and_a_malformed_command_answer_failed():
     rig.services.handle_command('not json', 0.0)
     assert rig.responses[-1]['response'] == 'failed'
     assert rig.callers[SERVICE_ROS_NAME].calls == []
+
+
+def test_a_silent_service_fails_the_call_that_was_waiting():
+    rig = _rig_with_one_service()
+    rig.command(now_s=0.0)
+    rig.services.publish_status(LIVELINESS_S + 0.1)
+    assert rig.info[-1]['services-available'] == []
+    rig.services.reply_to_calls(LIVELINESS_S + 0.1)
+    assert rig.responses[-1]['response'] == 'failed'
+    assert rig.responses[-1]['fail-reason'] == 'service not available'
+    assert rig.callers[SERVICE_ROS_NAME].released == ['t']
+    [(_, answer)] = rig.callers[SERVICE_ROS_NAME].calls
+    answer(True, '')
+    rig.services.reply_to_calls(LIVELINESS_S + 1.0)
+    assert len(rig.responses) == 1
+
+
+def test_a_reply_that_arrived_beats_a_service_that_went_silent():
+    rig = _rig_with_one_service()
+    rig.command(now_s=0.0)
+    [(_, answer)] = rig.callers[SERVICE_ROS_NAME].calls
+    rig.services.publish_status(LIVELINESS_S + 0.1)
+    answer(True, '')
+    rig.services.reply_to_calls(LIVELINESS_S + 0.1)
+    assert rig.responses[-1]['response'] == 'finished'
+    assert rig.callers[SERVICE_ROS_NAME].released == []
 
 
 def test_a_silent_service_is_forgotten():

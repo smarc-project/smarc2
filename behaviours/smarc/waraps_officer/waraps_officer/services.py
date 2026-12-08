@@ -16,7 +16,7 @@ from waraps_officer.tasks import HeardServer, find_by_name, forget_silent, recor
 
 # Called with the service's (accepted, failure_reason) once it answers.
 ServiceAnswer = Callable[[bool, str], None]
-# Drops a call the officer has already failed for taking too long.
+# Drops a call the officer has already failed. The reply, if it arrives, is ignored.
 CancelCall = Callable[[], None]
 # Calls one service with (task_uuid, params as JSON), and hands its answer to the ServiceAnswer later.
 # The returned function drops that call.
@@ -28,9 +28,10 @@ ServiceCaller = Callable[[str, str, ServiceAnswer], CancelCall]
 class _PendingCall:
     command: CallService
     sent_s: float
+    ros_name: str
     # (accepted, failure_reason), set by the service client's callback. The tick replies.
     answer: tuple[bool, str] | None = None
-    # Drops the call once this one has been failed for taking too long.
+    # Drops the call once this one has been failed, so the next command is not held.
     cancel: CancelCall | None = None
 
 
@@ -92,7 +93,7 @@ class WarapsServices:
             self._respond(command, TaskResponse.FAILED, 'service not available')
             return
         # poll stores the answer and reply_to_calls on this tick sends it.
-        pending = _PendingCall(command, now_s)
+        pending = _PendingCall(command, now_s, service.ros_name)
         self._pending.append(pending)
 
         def store(accepted: bool, reason: str) -> None:
@@ -132,7 +133,7 @@ class WarapsServices:
         self._publish_executing([row.name for row in executing])
 
     def reply_to_calls(self, now_s: float) -> None:
-        """Reply to each call its service answered, and fail the ones that waited past the timeout.
+        """Reply to each call its service answered, and fail one whose service has gone or that waited past the timeout.
 
         An accepted call answers finished, not running: a service sends one response and
         never a second one, so running would wait for an end that does not come. Whether
@@ -146,6 +147,11 @@ class WarapsServices:
                 accepted, reason = answer
                 response = TaskResponse.FINISHED if accepted else TaskResponse.FAILED
                 self._respond(pending.command, response, reason)
+            elif pending.ros_name not in self.available:
+                # The heartbeat stopped. Fail it here, after a reply that already arrived has been taken.
+                self._respond(pending.command, TaskResponse.FAILED, 'service not available')
+                if pending.cancel is not None:
+                    pending.cancel()
             elif now_s - pending.sent_s > self._answer_timeout_s:
                 self._respond(pending.command, TaskResponse.FAILED, 'service did not answer')
                 # The slot still holds the call. Drop it, or the client stays on this one.

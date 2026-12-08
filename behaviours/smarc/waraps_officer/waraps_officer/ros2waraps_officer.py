@@ -188,7 +188,7 @@ class _ServiceSlot:
         self._on_answer = on_answer
 
         def cancel() -> None:
-            # The reply is already late: the officer failed this call for taking too long.
+            # The officer already failed this call. A reply after that is ignored.
             if self._on_answer is on_answer:
                 self._on_answer = None
                 self._client.get_ready()
