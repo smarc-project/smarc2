@@ -22,6 +22,7 @@ on:
     - '**/*.action'
     - '**/*.idl'
     - '.github/workflows/alars-humble.yaml'
+    - '.github/workflows/*.sh'
     - '**/*dji*/**'
     - '**/*alars*/**'
     - '**/*psdk*/**'
@@ -45,6 +46,7 @@ on:
     - '**/*.action'
     - '**/*.idl'
     - '.github/workflows/alars-humble.yaml'
+    - '.github/workflows/*.sh'
     - '**/*dji*/**'
     - '**/*alars*/**'
     - '**/*psdk*/**'
@@ -63,50 +65,11 @@ jobs:
 
       - name: Install ROS 2 Humble
         shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y software-properties-common curl
-          sudo add-apt-repository universe
-
-          export ROS_APT_SOURCE_VERSION=$(
-            curl -s https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest \
-            | grep -F "tag_name" \
-            | awk -F'"' '{print $4}'
-          )
-
-          curl -L -o /tmp/ros2-apt-source.deb \
-            "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.jammy_all.deb"
-
-          sudo dpkg -i /tmp/ros2-apt-source.deb
-
-          # GitHub ubuntu-22.04 runners may contain LLVM's versioned
-          # libunwind development package, which conflicts with Ubuntu's
-          # libunwind-dev required by GStreamer.
-          sudo apt-get remove -y \
-          libunwind-13-dev \
-          libunwind-14-dev \
-          libunwind-15-dev || true
-
-          sudo apt-get update
-          sudo apt-get install -y \
-            ros-humble-ros-base \
-            ros-dev-tools \
-            libunwind-dev
-
-      - name: Check ROS
-        shell: bash
-        run: |
-          source /opt/ros/humble/setup.bash
-          ros2 --help
-
+        run: bash colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/01_install_ros.sh
 
       - name: Get base submodules
         shell: bash
-        working-directory: colcon_ws/src/${{ github.event.repository.name }}
-        run: |
-            git submodule update --init external_packages/mqtt_bridge/
-            git submodule update --init external_packages/ROS-TCP-Endpoint/
-
+        run: bash colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/02_get_base_submodules.sh
 
       - name: Get ALARS submodules
         shell: bash
@@ -115,36 +78,20 @@ jobs:
             git submodule update --init messages/psdk_interfaces
             git submodule update --init perception/smarc_yolo/yolo_ros
 
-            
       - name: Ignore unrelated packages
         shell: bash
-        working-directory: colcon_ws/src/${{ github.event.repository.name }}
-        run: |
-            bash .github/workflows/create_colcon_ignores.sh lolo sam brov evolo proxops tank dead_reckoning smarc_control
-
+        run: bash colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/03_ignore_unrelated_packages_isee.sh
 
       - name: Rosdep
         shell: bash
-        working-directory: colcon_ws
-        run: |
-          sudo apt-get install -y python3-rosdep
-          sudo rosdep init
-          rosdep update
-          source /opt/ros/humble/setup.bash
-          rosdep install --from-paths src --ignore-src -r -y
-          
-
-
+        run: bash colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/04_rosdep.sh
 
       - name: Hacky bits of installation for ALARS
         shell: bash
         working-directory: colcon_ws/src/${{ github.event.repository.name }}
         run: |
             sudo apt remove -y python3-transforms3d
-            pip install --no-input sympy control transforms3d numpy==1.26.4      
-
-
-
+            pip install --no-input sympy control transforms3d numpy==1.26.4
 
       - name: Build workspace
         shell: bash
@@ -152,7 +99,6 @@ jobs:
         run: |
           source /opt/ros/humble/setup.bash
           colcon build --symlink-install
-
 
       - name: Setup tmux logging
         shell: bash
@@ -169,7 +115,6 @@ jobs:
 
           tmux set-hook -g after-split-window \
             "run-shell '$LOGGER \"#{pane_id}\" \"#{session_name}\" \"#{window_index}\" \"#{pane_index}\"'"
-
 
       - name: Run dji_bringup.sh
         shell: bash
@@ -224,8 +169,6 @@ jobs:
           source install/setup.bash
           ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=dji_rope_swingers.yaml -r __ns:=/M350
 
-
-
       - name: Print tmux pane output and kill tmux server
         if: always()
         shell: bash
@@ -233,5 +176,3 @@ jobs:
         run: |
           sh print_tmux_logs.sh
           tmux kill-server
-
-          
