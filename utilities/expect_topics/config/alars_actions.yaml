@@ -1,5 +1,5 @@
 nodes:
-  - name: "alars_bt_node"
+  # - name: "alars_bt_node"
   - name: "alars_search_action_server"
   - name: "alars_follow_auv_action_server"
   - name: "alars_recover_action_server"
@@ -14,7 +14,7 @@ topics:
     content:
       field: "data"
       values: 
-        - "/M350/alars_bt"
+        # - "/M350/alars_bt"
         - "/M350/alars_search"
         - "/M350/alars_follow_auv"
         - "/M350/alars_recover"

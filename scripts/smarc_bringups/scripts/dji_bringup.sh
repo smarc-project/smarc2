@@ -45,7 +45,7 @@ done
 
 FAKE_PSDK=False
 for arg in "$@"; do
-    if [[ "$arg" == "fake_it" ]]; then
+    if [[ "$arg" == "fake_psdk" ]]; then
         echo "A fake version of PSDK will be launched. Useful for testing without a drone connected."
         FAKE_PSDK=True
         break
@@ -139,34 +139,21 @@ CAPTAIN_CMD="ros2 launch dji_captain alars_captain.launch \
     max_load_kg:=$MAX_LOAD_KG \
     min_altitude_above_water:=$MIN_ALTITUDE_ABOVE_WATER \
     rope_length:=$HOOK_LINE_LENGTH"
-    
-
 CAPTAIN_STATUS_CMD="ros2 topic echo /$ROBOT_NAME/${dji_topics[CAPTAIN_STATUS_STR_TOPIC]} std_msgs/msg/String --field data"
-WRAPPER_CMD="ros2 launch psdk_wrapper wrapper.launch.py namespace:=/$ROBOT_NAME/wrapper"
-# DISCOVERY_SERVER_CMD="fast-discovery-server -i 0"
-DISCOVERY_SERVER_CMD="export ZENOH_CONFIG_OVERRIDE='listen/endpoints=[\"tcp/0.0.0.0:7447\"]' && ros2 run rmw_zenoh_cpp rmw_zenohd"
 SERVICE_CALLER_CMD="ros2 run dji_captain service_caller --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME -p robot_name:=$ROBOT_NAME"
 ALARS_SERVICES_CMD="ros2 launch dji_captain alars_services.launch.py robot_name:=$ROBOT_NAME use_sim_time:=$USE_SIM_TIME"
+    
 
-if [[ $FAKE_PSDK == "True" ]]; then
-    WRAPPER_CMD="ros2 run dji_captain psdk_faker --ros-args -r __ns:=/$ROBOT_NAME -p robot_name:=$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
-fi
+
 
 if [[ $USE_SIM_TIME = "False" ]]; then
     tmux_make_layout "$SESSION" Captains "
-    col(
-        1:row(
-            1:var(DISCOVERY_SERVER_CMD),
-            3:var(WRAPPER_CMD)
-        ),
-        3:row(
-            2:var(CAPTAIN_CMD),
-            3:var(CAPTAIN_STATUS_CMD),
-            2:col(
-                var(SERVICE_CALLER_CMD),
-                var(ALARS_SERVICES_CMD)
-            )
-        )
+    row(
+        2:var(CAPTAIN_CMD),
+        3:var(CAPTAIN_STATUS_CMD),
+        2:col(
+            var(SERVICE_CALLER_CMD),
+            var(ALARS_SERVICES_CMD)
     )" 
 else
     tmux_make_layout "$SESSION" Captains "
@@ -182,7 +169,7 @@ fi
 
 
 ############
-# 2 Basic Action Servers
+# 2 Basic Drone Action Servers
 ############
 ALARS_MOVE_TO_CMD="ros2 run alars alars_move_to_action_server --ros-args -r __ns:=/$ROBOT_NAME \
 -p robot_name:=$ROBOT_NAME \
@@ -202,7 +189,7 @@ ALARS_FOLLOW_AUV_CMD="ros2 run alars alars_follow_auv_action_server --ros-args -
 -p use_sim_time:=$USE_SIM_TIME \
 -p detection_freshness_threshold:=$EKF_STALENESS_SECONDS"
 
-tmux_make_layout "$SESSION" BasicActions "
+tmux_make_layout "$SESSION" DroneActions "
 col(
     var(ALARS_MOVE_TO_CMD),
     var(ALARS_SEARCH_CMD),
@@ -369,7 +356,7 @@ GEOFENCE_CMD="ros2 run smarc_basic geofence_node --ros-args -r __ns:=/$ROBOT_NAM
 HUMAN_LOG_CMD="ros2 run smarc_basic log_action --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
 WAIT_CMD="ros2 run smarc_basic wait_action --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
 
-tmux_make_layout "$SESSION" BasicActions "
+tmux_make_layout "$SESSION" SmarcActions "
 row(
     var(GEOFENCE_CMD), 
     var(HUMAN_LOG_CMD), 
@@ -382,6 +369,9 @@ row(
 ############
 # 6 Drivers
 ############
+PSDK_CMD="ros2 launch psdk_wrapper wrapper.launch.py namespace:=/$ROBOT_NAME/wrapper"
+DISCOVERY_SERVER_CMD="export ZENOH_CONFIG_OVERRIDE='listen/endpoints=[\"tcp/0.0.0.0:7447\"]' && ros2 run rmw_zenoh_cpp rmw_zenohd"
+
 LC_11_NOLOAD=43000.0
 LC_11_2900g_LOAD=1487000.0
 LC_12_NOLOAD=-107000.0
@@ -406,55 +396,67 @@ NAU_DRIVER7_CMD="ros2 run nau7802_ros2_driver nau7802_ros2_driver --ros-args \
 -p settling_samples:=2 \
 "
 
+GIMBAL_IP=192.168.1.108
+GIMBAL_PORT=2332
+GSCAM_CONFIG_GIMBAL="rtspsrc location=rtsp://$GIMBAL_IP latency=0 ! \
+rtph264depay ! h264parse ! nvv4l2decoder ! nvvidconv ! \
+video/x-raw,format=BGRx ! \
+videoconvert ! queue max-size-buffers=1 leaky=downstream"
+GIMBAL_CAM_TOPIC_NS=gimbal_camera
+GIMBAL_CAM_VIDEO_CMD="ros2 run gscam gscam_node --ros-args \
+    -p gscam_config:=\"$GSCAM_CONFIG_GIMBAL\" \
+    -p frame_id:=z1_optical_frame \
+    -p image_encoding:=rgb8 \
+    -p sync_sink:=false \
+    -p camera.image_raw.enable_pub_plugins:="['image_transport/raw']" \
+    -r __ns:=/$ROBOT_NAME/$GIMBAL_CAM_TOPIC_NS"
+GIMBAL_CAM_DRIVER_CMD="ros2 launch z1_pro_driver z1_pro_driver_launch.py \
+    robot_name:=$ROBOT_NAME \
+    camera_ip:=$GIMBAL_IP \
+    camera_port:=$GIMBAL_PORT \
+    camera_below_base:=True"
+GIMBAL_CMD_ACTION_CMD="ros2 launch z1_pro_driver z1_pro_action_launch.py \
+    robot_name:=\"$ROBOT_NAME\" \
+    use_sim_time:=$USE_SIM_TIME"
+
 
 if [[ $NO_CAM == "True" ]]; then
     GIMBAL_CAM_VIDEO_CMD="echo 'Camera disabled, not launching gscam node'"
     GIMBAL_CAM_DRIVER_CMD="echo 'Camera disabled, not launching gimbal driver node'"
     GIMBAL_CMD_ACTION_CMD="echo 'Camera disabled, not launching gimbal action server node'"
-else
-    GIMBAL_IP=192.168.1.108
-    GIMBAL_PORT=2332
-    GSCAM_CONFIG_GIMBAL="rtspsrc location=rtsp://$GIMBAL_IP latency=0 ! \
-    rtph264depay ! h264parse ! nvv4l2decoder ! nvvidconv ! \
-    video/x-raw,format=BGRx ! \
-    videoconvert ! queue max-size-buffers=1 leaky=downstream"
-    GIMBAL_CAM_TOPIC_NS=gimbal_camera
-    GIMBAL_CAM_VIDEO_CMD="ros2 run gscam gscam_node --ros-args \
-        -p gscam_config:=\"$GSCAM_CONFIG_GIMBAL\" \
-        -p frame_id:=z1_optical_frame \
-        -p image_encoding:=rgb8 \
-        -p sync_sink:=false \
-        -p camera.image_raw.enable_pub_plugins:="['image_transport/raw']" \
-        -r __ns:=/$ROBOT_NAME/$GIMBAL_CAM_TOPIC_NS"
-    GIMBAL_CAM_DRIVER_CMD="ros2 launch z1_pro_driver z1_pro_driver_launch.py \
-        robot_name:=$ROBOT_NAME \
-        camera_ip:=$GIMBAL_IP \
-        camera_port:=$GIMBAL_PORT \
-        camera_below_base:=True"
-    GIMBAL_CMD_ACTION_CMD="ros2 launch z1_pro_driver z1_pro_action_launch.py \
-        robot_name:=\"$ROBOT_NAME\" \
-        use_sim_time:=$USE_SIM_TIME"
 fi
 
-if [[ $USE_SIM_TIME = "False" ]]; then
-    tmux_make_layout "$SESSION" Drivers "
-    row(
-        col(
-            var(NAU_DRIVER1_CMD),
-            var(NAU_DRIVER7_CMD)
-        ),
-        col(
-            var(GIMBAL_CAM_DRIVER_CMD),
-            var(GIMBAL_CAM_VIDEO_CMD),
-            var(GIMBAL_CMD_ACTION_CMD)
-        )
-    )"
-else
-    tmux_make_layout "$SESSION" Drivers "
-    row(
-        var(GIMBAL_CMD_ACTION_CMD)
-    )"
+if [[ $USE_SIM_TIME = "True" ]]; then
+    GIMBAL_CAM_VIDEO_CMD="echo 'Gimbal camera not used in sim'"
+    GIMBAL_CAM_DRIVER_CMD="echo 'Gimbal driver not used in sim'"
+    GIMBAL_CMD_ACTION_CMD="echo 'Gimbal action server not used in sim'"
+    PSDK_CMD="echo 'psdk wrapper not used in sim. pass fake_psdk to launch a psdk_faker instead if you want to test without a sim too'"
+    DISCOVERY_SERVER_CMD="echo 'zenoh discovery server not used in sim, its nicer to run it manually in a separate terminal and leave it running forever'"
+    NAU_DRIVER1_CMD="echo 'nau driver 1 not used in sim'"
+    NAU_DRIVER7_CMD="echo 'nau driver 7 not used in sim'"
 fi
+
+if [[ $FAKE_PSDK == "True" ]]; then
+    PSDK_CMD="ros2 run dji_captain psdk_faker --ros-args -r __ns:=/$ROBOT_NAME -p robot_name:=$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
+fi
+
+tmux_make_layout "$SESSION" Drivers "
+row(
+    col(
+        var(DISCOVERY_SERVER_CMD),
+        var(PSDK_CMD)
+    ),
+    col(
+        var(NAU_DRIVER1_CMD),
+        var(NAU_DRIVER7_CMD)
+    ),
+    col(
+        var(GIMBAL_CAM_DRIVER_CMD),
+        var(GIMBAL_CAM_VIDEO_CMD),
+        var(GIMBAL_CMD_ACTION_CMD)
+    )
+)"
+
 
 ############
 # MQTT, Rosboard, wara-ps
@@ -508,16 +510,15 @@ col(
 
 
 ############
-# sim connection
+# optional sim connection
 ############
 if [[ $USE_SIM_TIME = "True" ]]; then
     ROS_TCP_ENDPOINT_CMD="ros2 run ros_tcp_endpoint default_server_endpoint --ros-args -p tcp_ip:=localhost -p tcp_port:=10000"
-    if [[ $ON_LINUX = "True" ]]; then
-        MOSQUITTO_CMD="mosquitto -p $MQTT_PORT"
-        tmux_make_layout "$SESSION" SimConnection "row(var(ROS_TCP_ENDPOINT_CMD), var(MOSQUITTO_CMD))"
-    else
-        tmux_make_layout "$SESSION" SimConnection "row(var(ROS_TCP_ENDPOINT_CMD))"
+    MOSQUITTO_CMD="mosquitto -p $MQTT_PORT"
+    if [[ $ON_LINUX = "False" ]]; then
+        MOSQUITTO_CMD="echo 'No mosquitto broker on non-linux.'"
     fi
+    tmux_make_layout "$SESSION" SimConnection "row(var(ROS_TCP_ENDPOINT_CMD), var(MOSQUITTO_CMD))"
 fi
 
 

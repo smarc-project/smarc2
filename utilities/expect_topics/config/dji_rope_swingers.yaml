@@ -1,3 +1,4 @@
+# Commented out in alars-humble.yaml and dji bringup
 nodes:
   - name: "estimate_length_and_damping_node"
   - name: "alars_move_to_damped_server"
