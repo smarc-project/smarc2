@@ -208,10 +208,14 @@ BALLOON_MODE_AS_CMD="ros2 run alars alars_balloon_mode_action_server --ros-args 
 -p robot_name:=$ROBOT_NAME \
 -p use_sim_time:=$USE_SIM_TIME \
 "
+BALLOON_MODE_RUN_CMD="ros2 action send_goal /M350/alars_balloon_mode smarc_msgs/action/BaseAction '{\"goal\": {\"data\": \"{\\\"a\\\": 1}\"}}'"
 tmux_make_layout "$SESSION" Experimental "
 row(
     var(LOADCELL_FORCE_ESTIM_CMD),
-    var(BALLOON_MODE_AS_CMD)
+    col(
+        3:var(BALLOON_MODE_AS_CMD),
+        1:var(BALLOON_MODE_RUN_CMD)
+    )
 )"
 
 
