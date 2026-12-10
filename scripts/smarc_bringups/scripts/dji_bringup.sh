@@ -144,28 +144,16 @@ SERVICE_CALLER_CMD="ros2 run dji_captain service_caller --ros-args -r __ns:=/$RO
 ALARS_SERVICES_CMD="ros2 launch dji_captain alars_services.launch.py robot_name:=$ROBOT_NAME use_sim_time:=$USE_SIM_TIME"
     
 
+tmux_make_layout "$SESSION" Captains "
+row(
+    2:var(CAPTAIN_CMD),
+    3:var(CAPTAIN_STATUS_CMD),
+    2:col(
+        var(SERVICE_CALLER_CMD),
+        var(ALARS_SERVICES_CMD)
+    )
+)" 
 
-
-if [[ $USE_SIM_TIME = "False" ]]; then
-    tmux_make_layout "$SESSION" Captains "
-    row(
-        2:var(CAPTAIN_CMD),
-        3:var(CAPTAIN_STATUS_CMD),
-        2:col(
-            var(SERVICE_CALLER_CMD),
-            var(ALARS_SERVICES_CMD)
-    )" 
-else
-    tmux_make_layout "$SESSION" Captains "
-    row(
-        2:var(CAPTAIN_CMD),
-        3:var(CAPTAIN_STATUS_CMD),
-        2:col(
-            var(SERVICE_CALLER_CMD),
-            var(ALARS_SERVICES_CMD)
-        )
-    )"
-fi
 
 
 ############
