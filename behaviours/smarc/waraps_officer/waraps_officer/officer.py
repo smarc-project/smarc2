@@ -302,7 +302,7 @@ class WarapsOfficer:
             if (
                 aborts_leaf
                 and self._mission is not None
-                and task.tst_uuid == self._mission.command.tst_uuid
+                and task.tst_uuid == self._mission.tst.tst_uuid
             ):
                 reason = f'{signal.signal} on {task.name}'
                 self._stop_mission(TaskResponse.FAILED, reason)
@@ -489,7 +489,7 @@ class WarapsOfficer:
         mission = self._mission
         if mission is None or mission.run is not None:
             return
-        if any(task.tst_uuid == mission.command.tst_uuid for task in self.executing):
+        if any(task.tst_uuid == mission.tst.tst_uuid for task in self.executing):
             return
         self._mission = None
         self._publish_tst_response(mission.final_reply(self.agent_uuid))
@@ -552,7 +552,7 @@ class WarapsOfficer:
 
         True if it was added.
         """
-        command = self._mission.command
+        tst = self._mission.tst
         server = self._server_for(leaf.name)
         busy = None if server is None else self._task_on_server(server.ros_name)
         if server is None or busy is not None:
@@ -562,9 +562,9 @@ class WarapsOfficer:
                 task_uuid=leaf.task_uuid,
                 feedback=reason,
                 status=WaraPSTaskStates.ERROR,
-                tst_uuid=command.tst_uuid,
+                tst_uuid=tst.tst_uuid,
             ))
-            self._publish_tst_response(self._failed_reply(command.com_uuid, leaf.task_uuid, reason))
+            self._publish_tst_response(self._failed_reply(tst.com_uuid, leaf.task_uuid, reason))
             self._mission.note_failure(leaf.task_uuid, leaf.name, reason)
             if self._mission.run_has_leaf(leaf.task_uuid):
                 step = next_after_leaf(self._mission.run, leaf.task_uuid, WaraPSTaskStates.ERROR)
@@ -578,8 +578,8 @@ class WarapsOfficer:
             description=leaf.description,
             status=WaraPSTaskStates.STARTED,
             client=self.clients[server.ros_name],
-            com_uuid=command.com_uuid,
-            tst_uuid=command.tst_uuid,
+            com_uuid=tst.com_uuid,
+            tst_uuid=tst.tst_uuid,
         )
         self.executing.append(task)
         # Each leaf gets a running response when it starts, so the commander sees it

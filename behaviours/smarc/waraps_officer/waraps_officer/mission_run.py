@@ -70,7 +70,7 @@ class ActiveMission:
     started_s is on the officer's clock, the same one advance_tasks is given.
     """
 
-    command: Mission
+    tst: Mission
     run: MissionRun | None
     started_s: float
     end_response: TaskResponse | None = None
@@ -84,7 +84,7 @@ class ActiveMission:
         # A mission already stopping is only waiting for its cancels; its timeout has done its job.
         if self.run is None:
             return False
-        return now_s - self.started_s > self.command.timeout_s
+        return now_s - self.started_s > self.tst.timeout_s
 
     def note_failure(self, task_uuid: str, task_name: str, reason: str) -> None:
         """The first leaf that fails is why its mission failed, if the mission fails."""
@@ -115,8 +115,8 @@ class ActiveMission:
         reason = self.fail_reason if self.end_response is TaskResponse.FAILED else ''
         return TaskReply(
             agent_uuid=agent_uuid,
-            com_uuid=self.command.com_uuid,
-            task_uuid=self.command.tst_uuid,
+            com_uuid=self.tst.com_uuid,
+            task_uuid=self.tst.tst_uuid,
             response=self.end_response,
             fail_reason=reason,
         )

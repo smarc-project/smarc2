@@ -34,15 +34,15 @@ def test_stop_on_first_cancels_the_sibling_after_a_seq_runs_in_order():
 
 
 def _two_leaf_seq(started_s: float = 0.0) -> ActiveMission:
-    mission = parse_tst({
+    tst = parse_tst({
         'command': 'start-tst', 'com-uuid': 'cmd',
         'tst': {'name': 'seq', 'tst-uuid': 'tst', 'params': {'timeout': 10}, 'children': [
             {'name': 'move-to', 'task-uuid': 'a'},
             {'name': 'move-to', 'task-uuid': 'b'},
         ]},
     })
-    run, _ = start_run(mission.root)
-    return ActiveMission(mission, run, started_s)
+    run, _ = start_run(tst.root)
+    return ActiveMission(tst, run, started_s)
 
 
 def test_the_first_failed_leaf_is_the_missions_fail_reason():
