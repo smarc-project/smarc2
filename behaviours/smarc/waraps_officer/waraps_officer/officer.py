@@ -299,7 +299,11 @@ class WarapsOfficer:
             # alone. ActiveMission.stop clears the run, so the TST's leaves are found by tst_uuid.
             status = _STOP_STATUS[signal.signal]
             aborts_leaf = signal.signal == WaraPSCommandSignals.ABORT
-            if aborts_leaf and self._mission is not None and task.tst_uuid == self._mission.command.tst_uuid:
+            if (
+                aborts_leaf
+                and self._mission is not None
+                and task.tst_uuid == self._mission.command.tst_uuid
+            ):
                 reason = f'{signal.signal} on {task.name}'
                 self._stop_mission(TaskResponse.FAILED, reason)
                 for sibling in self.executing:
@@ -452,10 +456,10 @@ class WarapsOfficer:
         self._end_mission_once_drained()
 
     def _continue_mission_after(self, task: ExecutingTask, ended: str, now_s: float) -> None:
-        run = self._live_run()
-        if run is None or task.uuid not in run.by_uuid:
+        if self._mission is None or not self._mission.run_has_leaf(task.uuid):
             return
-        self._apply_mission_step(next_after_leaf(run, task.uuid, ended), task.name, ended, now_s)
+        step = next_after_leaf(self._mission.run, task.uuid, ended)
+        self._apply_mission_step(step, task.name, ended, now_s)
 
     def _apply_mission_step(self, step: NextSteps, ended_name: str, ended_status: str, now_s: float) -> None:
         """Cancel and start what follows leaf ended_name ending with ended_status.
@@ -472,22 +476,16 @@ class WarapsOfficer:
             self._stop_mission(response, 'mission failed')
 
     def _stop_mission(self, response: TaskResponse, fail_reason: str) -> None:
-        """Start no more leaves, and remember whether the TST finished or failed.
+        """Start no more leaves of the TST.
 
-        The TST's own final response goes out once all its running leaves have answered
-        their cancels; until then a new start-tst is refused. The fail-reason is the first
-        one given, so it names the leaf that failed and not the cancels after it. A TST
-        ending finished can still be turned failed by an abort ($abort, or bad vehicle
-        health); a failed one stays failed.
+        Its final response goes out once all its running leaves have answered their
+        cancels; until then a new start-tst is refused.
         """
         if self._mission is not None and self._mission.stop(response, fail_reason):
             self._end_mission_once_drained()
 
     def _end_mission_once_drained(self) -> None:
-        """Send the TST's final response once none of its leaves is executing.
-
-        A finished TST has no fail-reason.
-        """
+        """Send the TST's final response once none of its leaves is executing."""
         mission = self._mission
         if mission is None or mission.run is not None:
             return
@@ -568,9 +566,8 @@ class WarapsOfficer:
             ))
             self._publish_tst_response(self._failed_reply(command.com_uuid, leaf.task_uuid, reason))
             self._mission.note_failure(leaf.task_uuid, leaf.name, reason)
-            run = self._live_run()
-            if run is not None and leaf.task_uuid in run.by_uuid:
-                step = next_after_leaf(run, leaf.task_uuid, WaraPSTaskStates.ERROR)
+            if self._mission.run_has_leaf(leaf.task_uuid):
+                step = next_after_leaf(self._mission.run, leaf.task_uuid, WaraPSTaskStates.ERROR)
                 self._apply_mission_step(step, leaf.name, WaraPSTaskStates.ERROR, now_s)
             return False
         task = ExecutingTask(

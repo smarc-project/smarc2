@@ -50,7 +50,9 @@ def test_the_first_failed_leaf_is_the_missions_fail_reason():
     mission.note_failure('a', 'move-to', 'stuck')
     mission.note_failure('b', 'move-to', 'later')
     assert mission.stop(TaskResponse.FAILED, 'mission failed') is True
-    assert mission.final_reply('agent') == TaskReply('agent', 'cmd', 'tst', TaskResponse.FAILED, 'move-to: stuck')
+    assert mission.final_reply('agent') == TaskReply(
+        'agent', 'cmd', 'tst', TaskResponse.FAILED, 'move-to: stuck',
+    )
 
 
 def test_a_leaf_failing_after_the_mission_stopped_is_not_why_it_failed():
@@ -67,14 +69,18 @@ def test_an_abort_escalates_a_finished_stop_but_nothing_softens_a_failed_one():
     assert mission.stop(TaskResponse.FINISHED, 'enough') is False
     assert mission.stop(TaskResponse.FAILED, 'abort') is True
     assert mission.stop(TaskResponse.FINISHED, 'enough') is False
-    assert mission.final_reply('agent') == TaskReply('agent', 'cmd', 'tst', TaskResponse.FAILED, 'abort')
+    assert mission.final_reply('agent') == TaskReply(
+        'agent', 'cmd', 'tst', TaskResponse.FAILED, 'abort',
+    )
 
 
 def test_a_finished_mission_carries_no_fail_reason():
     mission = _two_leaf_seq()
     mission.note_failure('a', 'move-to', 'stuck')
     mission.stop(TaskResponse.FINISHED, '')
-    assert mission.final_reply('agent') == TaskReply('agent', 'cmd', 'tst', TaskResponse.FINISHED, '')
+    assert mission.final_reply('agent') == TaskReply(
+        'agent', 'cmd', 'tst', TaskResponse.FINISHED, '',
+    )
 
 
 def test_a_mission_expires_on_the_clock_it_is_given_until_it_stops():
