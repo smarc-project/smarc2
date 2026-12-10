@@ -17,6 +17,9 @@ class LandingControl:
     and height measured at the landing gear.
     """
 
+    COMMAND_CUTOFF_HZ = 1.5
+    MAX_COMMAND_RATE_MPS2 = (2.0, 2.0, 0.5)
+
     def __init__(
         self,
         model_path: str | Path,
@@ -26,8 +29,8 @@ class LandingControl:
         z_kp: float = 0.55,
         z_kd: float = 0.30,
         max_up_speed_mps: float = 0.45,
-        command_cutoff_hz: float = 1.5,
-        max_command_rate_mps2: Sequence[float] = (2.0, 2.0, 0.5),
+        command_cutoff_hz: float = COMMAND_CUTOFF_HZ,
+        max_command_rate_mps2: Sequence[float] = MAX_COMMAND_RATE_MPS2,
     ) -> None:
         """Initialize the vehicle model, horizontal LQR and command settings."""
         self.dt, a_xy, b_xy, self.dc_gain = load_discrete_model(model_path)

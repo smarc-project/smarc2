@@ -11,6 +11,10 @@ def generate_launch_description():
     
     default_config = os.path.join(
         get_package_share_directory('pad_landing_controller'), 'config', 'landing_params.yaml')
+    default_model = os.path.join(
+        get_package_share_directory('dji_captain'), 'models', 'M350',
+        'discrete_model', 'discrete_models.yaml')
+    model_path = LaunchConfiguration('model_path')
     robot_name = LaunchConfiguration('robot_name')
     use_sim_time = LaunchConfiguration('use_sim_time')
     config_file = LaunchConfiguration('config_file')
@@ -23,6 +27,8 @@ def generate_launch_description():
         DeclareLaunchArgument('use_sim_time', default_value='false',
                               description='Use /clock for Unity or rosbag playback'),
         DeclareLaunchArgument('config_file', default_value=default_config),
+        DeclareLaunchArgument('model_path', default_value=default_model,
+                              description='Identified discrete vehicle model in YAML format'),
         DeclareLaunchArgument('max_drone_age_s', default_value='0.8',
                               description='Maximum drone odometry age [s]'),
         DeclareLaunchArgument('max_pad_age_s', default_value='1.5',
@@ -37,6 +43,7 @@ def generate_launch_description():
                 config_file,
                 {
                     'robot_name': robot_name,
+                    'landing_lqr_controller.model_path': model_path,
                     'use_sim_time': ParameterValue(use_sim_time, value_type=bool),
                     'landing_relative_state.max_drone_age_s': ParameterValue(
                         max_drone_age_s, value_type=float),

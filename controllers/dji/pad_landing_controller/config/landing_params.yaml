@@ -5,6 +5,34 @@
       max_pad_age_s: 1.5
 
     pad_odometry:
-      # Only for estimation tests (TODO: change later with FSM final descent).
-      enable_dropout_prediction: true
+      # Only in FINAL_DESCENT and TOUCHDOWN.
       max_prediction_s: 10.0
+
+    landing_manager:
+      align_xy_tolerance_m: 0.35
+      align_speed_tolerance_mps: 0.2
+      descent_rate_mps: 0.8
+      descent_pause_xy_m: 0.2
+      descent_pause_speed_mps: 0.6
+      final_descent_height_m: 3.0
+      final_descent_rate_mps: 0.35
+      touchdown_height_m: 0.2
+      touchdown_detection_height_m: 0.25
+      touchdown_xy_tolerance_m: 0.2
+      touchdown_vertical_speed_mps: 0.2
+      estimate_loss_abort_s: 2.0
+      abort_xy_error_m: 6.0
+      abort_safe_height_m: 3.0
+      abort_climb_speed_mps: 0.3
+      abort_climb_duration_s: 5.0
+      turn_off_motors_on_landed: true
+
+    landing_lqr_controller:
+      q_diagonal_xy: [2.0, 2.0, 8.0, 8.0]
+      r_diagonal_xy: [4.0, 4.0]
+      z_kp: 0.55
+      z_kd: 0.30
+
+      max_xy_speed_mps: 1.5
+      max_up_speed_mps: 0.45
+      max_down_speed_mps: 0.35

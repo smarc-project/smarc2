@@ -7,15 +7,19 @@ from .math_utils import (
 )
 import numpy as np
 from copy import deepcopy
+import os
+from enum import Enum
 
+from ament_index_python.packages import get_package_share_directory
 import rclpy
 from rclpy.node import Node
 from rclpy.time import Time
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.executors import MultiThreadedExecutor
 
-from geometry_msgs.msg import Point, PoseWithCovariance, Quaternion
+from geometry_msgs.msg import Point, PoseWithCovariance, Quaternion, TwistStamped
 from nav_msgs.msg import Odometry
+from std_srvs.srv import Trigger
 
 from smarc_action_base.gentler_action_server import GentlerActionServer
 from smarc_georef_cpp import GeorefUtils, TransformException
@@ -28,15 +32,30 @@ from dji_msgs.msg import (
     ObjectPoseWithCovarianceArray,
     Topics as DJITopics,
     Links as DJILinks,
+    PsdkTopics,
 )
+from .landing_control import LandingControl
 from .pad_motion_handler import PadMotionHandler
+
+
+class LandingState(Enum):
+    IDLE = 0
+    ACQUIRE = 1
+    ALIGN = 2
+    DESCEND = 3
+    FINAL_DESCENT = 4
+    TOUCHDOWN = 5
+    LANDED = 6
+    ABORT_CLIMB = 7
+    ABORT_HOLD = 8
+
 
 class PadLandingAS:
     """Action server for autonomous landing on pad:"
     "   --- Node (Done)
     "   --- GAS (Missing)
     "   --- Subs (Done)
-    "   --- Pubs (Missing)
+    "   --- Pubs (Done)
     "   Includes relative state estimation of the drone with respect to the landing pad,
     "   using the pad's EKF and prediction during detection loss.
     """
@@ -46,6 +65,15 @@ class PadLandingAS:
     MAX_EKF_UPDATE_AGE_S = 0.35
     MAX_STATUS_AGE_S = 1.5
     MAX_PAD_POSITION_COV_TRACE= 3.0
+    TEST_LANDING = True  # Start test (remove later)
+    MAX_CONTROL_STATE_AGE_S = 0.2
+
+    ACQUIRE_DWELL_S = 2.0
+    ALIGN_DWELL_S = 2.0
+    FINAL_DESCENT_ENTRY_MARGIN_M = 0.08
+    TOUCHDOWN_DWELL_S = 0.5
+    TOUCHDOWN_HOLD_S = 1.0
+    ABORT_HOLD_DURATION_S = 1.5
 
     def __init__(self, node):
         self._node = node
@@ -61,22 +89,87 @@ class PadLandingAS:
         self._node.declare_parameter('landing_relative_state.max_drone_age_s', 0.8)
         self._node.declare_parameter('landing_relative_state.max_pad_age_s', 1.5)
         
-        # Enable only for estimation tests (change later with FSM final descent)
-        self._node.declare_parameter('pad_odometry.enable_dropout_prediction', False)
         self._node.declare_parameter('pad_odometry.max_prediction_s', 10.0)
+
+        self._node.declare_parameter('landing_manager.align_xy_tolerance_m', 0.35)
+        self._node.declare_parameter('landing_manager.align_speed_tolerance_mps', 0.2)
+        self._node.declare_parameter('landing_manager.descent_rate_mps', 0.8)
+        self._node.declare_parameter('landing_manager.descent_pause_xy_m', 0.2)
+        self._node.declare_parameter('landing_manager.descent_pause_speed_mps', 0.6)
+        self._node.declare_parameter('landing_manager.final_descent_height_m', 3.0)
+        self._node.declare_parameter('landing_manager.final_descent_rate_mps', 0.35)
+        self._node.declare_parameter('landing_manager.touchdown_height_m', 0.2)
+        self._node.declare_parameter('landing_manager.touchdown_detection_height_m', 0.25)
+        self._node.declare_parameter('landing_manager.touchdown_xy_tolerance_m', 0.2)
+        self._node.declare_parameter('landing_manager.touchdown_vertical_speed_mps', 0.2)
+        self._node.declare_parameter('landing_manager.estimate_loss_abort_s', 2.0)
+        self._node.declare_parameter('landing_manager.abort_xy_error_m', 6.0)
+        self._node.declare_parameter('landing_manager.abort_safe_height_m', 3.0)
+        self._node.declare_parameter('landing_manager.abort_climb_speed_mps', 0.3)
+        self._node.declare_parameter('landing_manager.abort_climb_duration_s', 5.0)
+        self._node.declare_parameter('landing_manager.turn_off_motors_on_landed', True)
+
+        default_model = os.path.join(
+            get_package_share_directory('dji_captain'), 'models', 'M350',
+            'discrete_model', 'discrete_models.yaml')
+        self._node.declare_parameter('landing_lqr_controller.model_path', default_model)
+        self._node.declare_parameter('landing_lqr_controller.q_diagonal_xy', [2.0, 2.0, 8.0, 8.0])
+        self._node.declare_parameter('landing_lqr_controller.r_diagonal_xy', [4.0, 4.0])
+        self._node.declare_parameter('landing_lqr_controller.z_kp', 0.55)
+        self._node.declare_parameter('landing_lqr_controller.z_kd', 0.30)
+        self._node.declare_parameter('landing_lqr_controller.max_xy_speed_mps', 1.5)
+        self._node.declare_parameter('landing_lqr_controller.max_up_speed_mps', 0.45)
+        self._node.declare_parameter('landing_lqr_controller.max_down_speed_mps', 0.35)
 
         self.ROBOT_NAME: str = self._node.get_parameter('robot_name').get_parameter_value().string_value.strip('/')
         
         self._max_drone_age_s: float = self._node.get_parameter('landing_relative_state.max_drone_age_s').get_parameter_value().double_value
         self._max_pad_age_s: float = self._node.get_parameter('landing_relative_state.max_pad_age_s').get_parameter_value().double_value
         
-        self._enable_dropout_prediction: bool = self._node.get_parameter('pad_odometry.enable_dropout_prediction').get_parameter_value().bool_value
         self._max_prediction_s: float = self._node.get_parameter('pad_odometry.max_prediction_s').get_parameter_value().double_value
+
+        self._align_xy_tolerance_m: float = self._node.get_parameter('landing_manager.align_xy_tolerance_m').get_parameter_value().double_value
+        self._align_speed_tolerance_mps: float = self._node.get_parameter('landing_manager.align_speed_tolerance_mps').get_parameter_value().double_value
+        self._descent_rate_mps: float = self._node.get_parameter('landing_manager.descent_rate_mps').get_parameter_value().double_value
+        self._descent_pause_xy_m: float = self._node.get_parameter('landing_manager.descent_pause_xy_m').get_parameter_value().double_value
+        self._descent_pause_speed_mps: float = self._node.get_parameter('landing_manager.descent_pause_speed_mps').get_parameter_value().double_value
+        self._final_descent_height_m: float = self._node.get_parameter('landing_manager.final_descent_height_m').get_parameter_value().double_value
+        self._final_descent_rate_mps: float = self._node.get_parameter('landing_manager.final_descent_rate_mps').get_parameter_value().double_value
+        self._touchdown_height_m: float = self._node.get_parameter('landing_manager.touchdown_height_m').get_parameter_value().double_value
+        self._touchdown_detection_height_m: float = self._node.get_parameter('landing_manager.touchdown_detection_height_m').get_parameter_value().double_value
+        self._touchdown_xy_tolerance_m: float = self._node.get_parameter('landing_manager.touchdown_xy_tolerance_m').get_parameter_value().double_value
+        self._touchdown_vertical_speed_mps: float = self._node.get_parameter('landing_manager.touchdown_vertical_speed_mps').get_parameter_value().double_value
+        self._estimate_loss_abort_s: float = self._node.get_parameter('landing_manager.estimate_loss_abort_s').get_parameter_value().double_value
+        self._abort_xy_error_m: float = self._node.get_parameter('landing_manager.abort_xy_error_m').get_parameter_value().double_value
+        self._abort_safe_height_m: float = self._node.get_parameter('landing_manager.abort_safe_height_m').get_parameter_value().double_value
+        self._abort_climb_speed_mps: float = self._node.get_parameter('landing_manager.abort_climb_speed_mps').get_parameter_value().double_value
+        self._abort_climb_duration_s: float = self._node.get_parameter('landing_manager.abort_climb_duration_s').get_parameter_value().double_value
+        self._turn_off_motors_on_landed: bool = self._node.get_parameter('landing_manager.turn_off_motors_on_landed').get_parameter_value().bool_value
+
+        self._model_path: str = self._node.get_parameter('landing_lqr_controller.model_path').get_parameter_value().string_value
+        self._q_diagonal_xy = self._node.get_parameter('landing_lqr_controller.q_diagonal_xy').get_parameter_value().double_array_value
+        self._r_diagonal_xy = self._node.get_parameter('landing_lqr_controller.r_diagonal_xy').get_parameter_value().double_array_value
+        self._z_kp: float = self._node.get_parameter('landing_lqr_controller.z_kp').get_parameter_value().double_value
+        self._z_kd: float = self._node.get_parameter('landing_lqr_controller.z_kd').get_parameter_value().double_value
+        self._max_xy_speed_mps: float = self._node.get_parameter('landing_lqr_controller.max_xy_speed_mps').get_parameter_value().double_value
+        self._max_up_speed_mps: float = self._node.get_parameter('landing_lqr_controller.max_up_speed_mps').get_parameter_value().double_value
+        self._max_down_speed_mps: float = self._node.get_parameter('landing_lqr_controller.max_down_speed_mps').get_parameter_value().double_value
+
+        if not (self._touchdown_height_m <= self._final_descent_height_m):
+            raise ValueError('Expected touchdown height <= final descent height')
 
         self._TF_NS: str = f"{self.ROBOT_NAME}/"
         self.MAP_FRAME: str = self._TF_NS + DJILinks.MAP
         self.BASE_FRAME: str = self._TF_NS + DJILinks.BASE_LINK
+        self.BASE_FLAT_FRAME: str = self._TF_NS + DJILinks.BASE_FLAT
         self.LANDING_GEAR_FRAME: str = self._TF_NS + DJILinks.LANDING_GEAR_CENTER
+
+        self._control: LandingControl = LandingControl(
+            self._model_path, self._q_diagonal_xy, self._r_diagonal_xy,
+            z_kp=self._z_kp, z_kd=self._z_kd,
+            max_up_speed_mps=self._max_up_speed_mps)
+        self._last_control_time: Time | None = None
+        self._command_active: bool = False
 
         self._georef: GeorefUtils = GeorefUtils(node=self._node)
         self._drone_input: Odometry | None = None
@@ -94,6 +187,16 @@ class PadLandingAS:
         
         self._pad_input_valid: bool = False
         self._previous_relative_state_valid: bool = False
+
+        self._state = LandingState.IDLE
+        self._state_entered: Time = self.now
+        self._last_fsm_update: Time = self._state_entered
+        self._condition_since: Time | None = None
+        self._invalid_since: Time | None = None
+        self._height_reference = 0.0
+        self._vertical_reference_velocity = 0.0
+        self._descent_allowed = False
+        self._enable_descent = False
 
         # Subscribers
         node.create_subscription(
@@ -113,11 +216,22 @@ class PadLandingAS:
             DJITopics.OBJECT_EKF_STATUS_ARRAY_TOPIC,
             self._status_array_callback, 
             qos_profile_sensor_data)
-
-        # TODO: Publisher for cmd_vel and landing_status (might be useful for FSM and control).
+        
+        # Publisher
+        self._velocity_publisher = node.create_publisher(TwistStamped, DJITopics.VELOCITY_SETPOINT_TOPIC, 10)
+        
+        # Service client to turn off motors
+        self._turn_off_motors_client = node.create_client(Trigger, PsdkTopics.PROPS_OFF_SRV)
         
         # Process the inputs, refresh predictions and detect stale data.
-        node.create_timer(0.05, self._update_relative_state)
+        node.create_timer(self._control.dt, self._update)
+
+        # Only test
+        if self.TEST_LANDING:
+            self._start_landing(enable_descent=True)
+        self._node.get_logger().info(
+            f'Landing model loaded from {self._model_path}, dt={self._control.dt:.3f}s; '
+            f'state={self._state.name}.')
 
     @property
     def now(self) -> Time:
@@ -316,10 +430,11 @@ class PadLandingAS:
     def _update_relative_state(self):
         """Update the relative position and velocity of the drone with respect to the pad."""
         now = self.now
+        prediction_enabled = self._state in (LandingState.FINAL_DESCENT, LandingState.TOUCHDOWN)
         if self._status is None or not self._status.initialized:
             # The ekf reset must not clear a bounded forecast that remains authorized.
             source_age = self._pad_tracker.observation_age(now)
-            if not (self._enable_dropout_prediction
+            if not (prediction_enabled
                     and 0 <= source_age <= self._pad_tracker.max_prediction_s):
                 self._pad_tracker.reset()
         if not self._is_ekf_status_valid(now):
@@ -332,7 +447,7 @@ class PadLandingAS:
             self._process_pad_estimate(self._pad_input, self._pad_received_at)
             self._pad_input = None
 
-        prediction = self._pad_tracker.predict(now, enabled=self._enable_dropout_prediction)
+        prediction = self._pad_tracker.predict(now, enabled=prediction_enabled)
         self._pad_odom = (prediction if prediction is not None
                             else self._pad_tracker.last_observation)
         inputs_valid = self._are_relative_inputs_valid(now)
@@ -363,6 +478,228 @@ class PadLandingAS:
             f'xy={np.linalg.norm(p[:2]):.2f} m, height={p[2]:.2f} m',
             throttle_duration_sec=1.0)
     
+    # Landing FSM
+
+    def _start_landing(self, enable_descent: bool = False) -> bool:
+        if self._state != LandingState.IDLE:
+            return False
+        self._reset_states()
+        self._enable_descent = enable_descent
+        self._transition(LandingState.ACQUIRE, 'landing requested')
+        return True
+
+    def _abort_landing(self) -> None:
+        if self._state not in (LandingState.IDLE, LandingState.LANDED, LandingState.ABORT_CLIMB, LandingState.ABORT_HOLD):
+            self._transition(LandingState.ABORT_CLIMB, 'landing aborted')
+
+    def _reset_states(self) -> None:
+        """Clear this attempt while keeping the perception history."""
+        self._publish_command(np.zeros(3), self.now)
+        self._condition_since = self._invalid_since = None
+        self._height_reference = 0.0
+        self._vertical_reference_velocity = 0.0
+        self._descent_allowed = False
+        self._enable_descent = False
+        self._last_fsm_update = self.now
+
+    def _transition(self, state: LandingState, detail: str) -> None:
+        if state == self._state:
+            return
+        previous = self._state
+        self._state = state
+        self._state_entered = self.now
+        self._condition_since = self._invalid_since = None
+        if state == LandingState.ALIGN:
+            self._height_reference = self._landing_values()[2]
+        self._node.get_logger().info(f'Landing state {previous.name} -> {state.name}: {detail}')
+        if state == LandingState.LANDED and self._turn_off_motors_on_landed:
+            if not self._turn_off_motors_client.service_is_ready():
+                self._node.get_logger().warning('Motor shutdown service is unavailable.')
+                return
+            self._node.get_logger().info('Drone landed; requesting motor shutdown.')
+            motor_off_result = self._turn_off_motors_client.call_async(Trigger.Request())
+            motor_off_result.add_done_callback(self._motor_off_response)
+
+    def _motor_off_response(self, motor_off_result) -> None:
+        try:
+            response = motor_off_result.result()
+        except Exception as error:
+            self._node.get_logger().error(f'Motor shutdown service failed: {error}')
+            return
+        if response.success:
+            self._node.get_logger().info(f'Motor shutdown succeeded: {response.message}')
+        else:
+            self._node.get_logger().error(f'Motor shutdown was rejected: {response.message}')
+
+    def _landing_values(self) -> tuple[float, float, float, float]:
+        """Return XY error, XY relative speed, relative height and vertical relative speed."""
+        position, velocity = self._relative_position, self._relative_velocity
+        if position is None or velocity is None:
+            return float('inf'), float('inf'), float('nan'), float('inf')
+        return (float(np.linalg.norm(position[:2])), float(np.linalg.norm(velocity[:2])),
+                float(position[2]), float(velocity[2]))
+
+    def _condition_dwell(self, condition: bool, now: Time, duration: float) -> bool:
+        if not condition:
+            self._condition_since = None
+            return False
+        if self._condition_since is None:
+            self._condition_since = now
+        return (now - self._condition_since).nanoseconds * 1e-9 >= duration
+
+    def _update(self) -> None:
+        self._update_relative_state()
+        self._update_fsm(self.now)
+        self._control_loop()
+
+    def _update_fsm(self, now: Time) -> None:
+        """Advance the landing phase and its height/velocity references."""
+        dt = max(0.0, min((now - self._last_fsm_update).nanoseconds * 1e-9, 0.2))
+        self._last_fsm_update = now
+        self._descent_allowed = False
+        self._vertical_reference_velocity = 0.0
+        if self._state == LandingState.LANDED:
+            self._reset_states()
+            self._transition(LandingState.IDLE, 'landing attempt finished')
+            return
+        if self._state == LandingState.IDLE:
+            return
+        state_elapsed = max(0.0, (now - self._state_entered).nanoseconds * 1e-9)
+
+        xy_error, xy_speed, height, vertical_speed = self._landing_values()
+        estimate_valid = bool(np.isfinite([xy_error, xy_speed, height, vertical_speed]).all())
+        if self._state in (LandingState.ALIGN, LandingState.DESCEND,
+                           LandingState.FINAL_DESCENT, LandingState.TOUCHDOWN):
+            if not estimate_valid:
+                self._condition_since = None
+                if self._invalid_since is None:
+                    self._invalid_since = now
+                if (now - self._invalid_since).nanoseconds * 1e-9 >= self._estimate_loss_abort_s:
+                    self._transition(LandingState.ABORT_CLIMB, 'landing estimate lost')
+                elif self._state == LandingState.TOUCHDOWN:
+                    self._transition(LandingState.FINAL_DESCENT, 'touchdown estimate lost')
+                return
+            self._invalid_since = None
+            if xy_error > self._abort_xy_error_m:
+                self._transition(LandingState.ABORT_CLIMB, 'horizontal error exceeded abort limit')
+                return
+
+        if self._state == LandingState.ACQUIRE:
+            if self._condition_dwell(estimate_valid, now, self.ACQUIRE_DWELL_S):
+                self._transition(LandingState.ALIGN, 'estimate stable')
+
+        elif self._state == LandingState.ALIGN:
+            aligned = (xy_error <= self._align_xy_tolerance_m
+                       and xy_speed <= self._align_speed_tolerance_mps)
+            if self._condition_dwell(aligned, now, self.ALIGN_DWELL_S) and self._enable_descent:
+                self._transition(LandingState.DESCEND, 'horizontal alignment stable')
+
+        elif self._state in (LandingState.DESCEND, LandingState.FINAL_DESCENT):
+            final_descent = self._state == LandingState.FINAL_DESCENT
+            rate = self._final_descent_rate_mps if final_descent else self._descent_rate_mps
+            floor = self._touchdown_height_m if final_descent else self._final_descent_height_m
+            self._descent_allowed = (xy_error <= self._descent_pause_xy_m and xy_speed <= self._descent_pause_speed_mps)
+            
+            if self._descent_allowed and dt > 0.0:
+                previous_height = self._height_reference
+                self._height_reference = min(previous_height, max(floor, previous_height - rate * dt))
+                self._vertical_reference_velocity = (self._height_reference - previous_height) / dt
+            if not final_descent:
+                if (self._height_reference <= self._final_descent_height_m
+                        and height <= (self._final_descent_height_m + self.FINAL_DESCENT_ENTRY_MARGIN_M)):
+                    self._transition(LandingState.FINAL_DESCENT, 'entered final descent region')
+            else:
+                touchdown = (height <= self._touchdown_detection_height_m
+                             and xy_error <= self._touchdown_xy_tolerance_m
+                             and abs(vertical_speed) <= self._touchdown_vertical_speed_mps)
+                if self._condition_dwell(touchdown, now, self.TOUCHDOWN_DWELL_S):
+                    self._transition(LandingState.TOUCHDOWN, 'touchdown conditions stable')
+
+        elif self._state == LandingState.TOUCHDOWN:
+            touchdown = (height <= self._touchdown_detection_height_m
+                         and xy_error <= self._touchdown_xy_tolerance_m
+                         and abs(vertical_speed) <= self._touchdown_vertical_speed_mps)
+            if not touchdown:
+                self._transition(LandingState.FINAL_DESCENT, 'touchdown conditions lost')
+            elif state_elapsed >= self.TOUCHDOWN_HOLD_S:
+                self._transition(LandingState.LANDED, 'FSM touchdown hold complete')
+
+        elif self._state == LandingState.ABORT_CLIMB:
+            if ((estimate_valid and height >= self._abort_safe_height_m)
+                    or state_elapsed >= self._abort_climb_duration_s):
+                self._transition(LandingState.ABORT_HOLD, 'abort climb phase complete')
+            else:
+                self._vertical_reference_velocity = self._abort_climb_speed_mps
+
+        elif self._state == LandingState.ABORT_HOLD:
+            if state_elapsed >= self.ABORT_HOLD_DURATION_S:
+                self._reset_states()
+                self._transition(LandingState.IDLE, 'abort complete')
+
+    # Landing control
+
+    def _control_loop(self) -> None:
+        now = self.now
+        reference_age = (now - self._last_fsm_update).nanoseconds * 1e-9
+        if not 0.0 <= reference_age <= self.MAX_CONTROL_STATE_AGE_S:
+            self._publish_command(np.zeros(3), now)
+            return
+
+        if self._state == LandingState.ABORT_CLIMB:
+            self._control.reset()
+            self._last_control_time = None
+            climb_speed = min(self._abort_climb_speed_mps, self._max_up_speed_mps)
+            self._publish_command(np.array([0.0, 0.0, climb_speed]), now)
+            return
+
+        if (self._state not in (LandingState.ALIGN, LandingState.DESCEND, LandingState.FINAL_DESCENT)
+                or self._relative_position is None or self._relative_velocity is None
+                or not self._are_relative_inputs_valid(now)):
+            self._publish_command(np.zeros(3), now)
+            return
+
+        try:
+            transform = self._georef.lookup_transform(self.BASE_FLAT_FRAME, self.MAP_FRAME, timeout_sec=0.02)
+            map_to_controller = rotation(transform.transform.rotation)
+            relative_position = map_to_controller @ self._relative_position
+            relative_velocity = map_to_controller @ self._relative_velocity
+            pad_to_map = rotation(self._pad_odom.pose.pose.orientation)
+            pad_velocity_map = pad_to_map @ vector3_to_numpy(self._pad_odom.twist.twist.linear)
+            pad_velocity = map_to_controller @ pad_velocity_map
+
+            dt = (self._control.dt if self._last_control_time is None
+                  else (now - self._last_control_time).nanoseconds * 1e-9)
+            if dt <= 0.0:
+                self._publish_command(np.zeros(3), now)
+                return
+            command = self._control.compute(
+                relative_position, relative_velocity, pad_velocity,
+                self._height_reference, self._vertical_reference_velocity, dt,
+                max_xy_speed_mps=self._max_xy_speed_mps,
+                max_down_speed_mps=self._max_down_speed_mps)
+            self._last_control_time = now
+            self._publish_command(command, now)
+        except (TransformException, ValueError) as error:
+            self._node.get_logger().info(
+                f'Landing control unavailable: {error}', throttle_duration_sec=1.0)
+            self._publish_command(np.zeros(3), now)
+
+    def _publish_command(self, command: np.ndarray, now: Time) -> None:
+        moving = bool(np.any(command))
+        if not moving:
+            self._control.reset()
+            self._last_control_time = None
+            if not self._command_active:
+                return
+            self._node.get_logger().info('Landing output stopped: zero command.')
+
+        message = TwistStamped()
+        message.header.stamp = now.to_msg()
+        message.header.frame_id = self.BASE_FLAT_FRAME
+        message.twist.linear = numpy_to_vector3(command)
+        self._velocity_publisher.publish(message)
+        self._command_active = moving
+
 def main(args=None):
     
     rclpy.init(args=args)
