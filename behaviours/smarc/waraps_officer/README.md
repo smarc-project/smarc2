@@ -126,11 +126,37 @@ A goal sent to an action server is `json.dumps` of the task's `params`, untouche
 | `robot_name` | required | `name` in the execution info; the node refuses to start without it |
 | `pulse_rate` | `1.0` | Hz; execution info, feedback, `tasks-executing` |
 | `tick_rate` | `10.0` | Hz; `advance_tasks()` polls the action clients |
-| `task_liveliness_timeout` | `10.0` | seconds without an action-server heartbeat before it is forgotten |
+| `task_liveliness_timeout` | `10.0` | seconds without an action-server or service heartbeat before it is forgotten, and without a running heartbeat before a service leaves `services-executing` |
 | `health_timeout_s` | `10.0` | a health sample older than this means the vehicle is not ready |
+| `service_answer_timeout_s` | `5.0` | seconds a service call may go unanswered before it answers `failed` with `service did not answer` |
 | `use_sim_time` | | stamps follow the ROS clock |
 
-`officer.py` (`WarapsOfficer`, the logic), `commands.py` (parsing exec and TST commands), `mission_run.py` (the running TST), `replies.py` (the published records and their JSON) and `health.py` create no nodes, topics or timers; the health numbers they compare are `Topics.VEHICLE_HEALTH_*`. `ros2waraps_officer.py` (`Ros2WarapsOfficer`) is the node: it gives the officer one publish function per output topic. `WarapsOfficer.advance_tasks` is run against a fake client. The live tests run on a private ROS domain: one rejects a start while health is `ERROR`, one drives a `GentlerActionServer` through `start-task` until `tasks-executing` is empty.
+`officer.py` (`WarapsOfficer`, the logic), `services.py` (`WarapsServices`, the services), `commands.py` (parsing exec, TST and service commands), `mission_run.py` (the running TST), `replies.py` (the published records and their JSON) and `health.py` create no nodes, topics or timers; the health numbers they compare are `Topics.VEHICLE_HEALTH_*`. `ros2waraps_officer.py` (`Ros2WarapsOfficer`) is the node: it gives the officer one publish function per output topic. `WarapsOfficer.advance_tasks` is run against a fake client. The live tests run on a private ROS domain: one rejects a start while health is `ERROR`, one drives a `GentlerActionServer` through `start-task` until `tasks-executing` is empty. `WarapsServices` is run against a fake caller, and the live service tests call a real `GentlerServiceServer` through the node.
+
+### Services
+
+A service is a `GentlerServiceServer` (`smarc_action_base`). WARA-PS has no services, so they have their own topics and are not listed in `tasks-available`. A service that publishes its name on `WARA_PS_SERVICE_HB_TOPIC` is listed in `services-available`, and dropped after `task_liveliness_timeout` without one. Its WARA-PS name is the last part of its ROS name, with `_` written as `-`: `/sam/smarc/srv/geofence` is `geofence`.
+
+A service command on `WARA_PS_SRV_COMMAND_TOPIC` has a `start-task`'s shape, without the `command` word:
+
+```json
+{"com-uuid": "c1", "task-uuid": "t1", "task": {"name": "geofence", "params": {"reset-geofence": true, "reset-islands": true}}}
+```
+
+The officer calls the service through `GentlerServiceClient`, with the command's `task-uuid` and the task's `params` (`{}` if there are none), and does not wait for the answer. When the answer arrives, the officer publishes a task response on `WARA_PS_SRV_RESPONSE_TOPIC`: `finished` if the service accepted, or `failed` with the service's `failure_reason` as `fail-reason`. A service answers once, so an accepted call is `finished` even if the service keeps doing something; that shows in `services-executing`.
+
+The officer also answers `failed` with `service not available` when no service has that name, or when the client reports that the server has left the graph while a call is out. Whether a call is out, the reply has arrived, or the server has left is the client's state. The officer only maps it: `service is busy` while a call is out, `service is not ready` when the server is not on the graph yet, and `service did not answer` after `service_answer_timeout_s` without an answer (a later answer is dropped). A service that only misses a heartbeat stays available until `task_liveliness_timeout`, and that does not end a call. A missing service is not an officer health failure. Vehicle health does not stop a service call, since any node on the ROS graph can call the service directly anyway.
+
+| Constant | |
+|---|---|
+| `WARA_PS_SERVICE_HB_TOPIC` | subscribed. The ROS service name, 1 Hz. |
+| `WARA_PS_SERVICE_RUNNING_HB_TOPIC` | subscribed. The ROS service name while the service says it is running. |
+| `WARA_PS_SERVICE_FEEDBACK_TOPIC` | subscribed. `{service, task-uuid, feedback}`, from `send_feedback` |
+| `WARA_PS_SRV_COMMAND_TOPIC` | subscribed. The service command above. |
+| `WARA_PS_SRV_RESPONSE_TOPIC` | one per command |
+| `WARA_PS_SRV_FEEDBACK_TOPIC` | each service feedback, as `{agent-uuid, task-uuid, name, feedback}` |
+| `WARA_PS_SRV_EXECUTION_INFO_TOPIC` | every pulse. `{name, rate, type: ServiceExecutionInfo, stamp, services-available, services-executing}`, each row `{name, last_seen, ros_name}` |
+| `WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC` | every pulse. A JSON list of the names in `services-executing`, e.g. `["geofence"]`: services whose running heartbeat is fresh. |
 
 ## waraps_agents_to_ros
 

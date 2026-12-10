@@ -125,3 +125,26 @@ def test_task_uuid_and_params_reach_the_server(ros_graph: MakeNode) -> None:
     assert wait_for(lambda: client.poll().answered)
     assert seen[0].task_uuid == 'u1'
     assert json.loads(seen[0].params) == {'ceiling': 1}
+
+
+def test_a_server_that_leaves_ends_the_call(ros_graph: MakeNode) -> None:
+    hold = {'open': True}
+
+    def on_call(request: BaseService.Request, response: BaseService.Response) -> BaseService.Response:
+        while hold['open']:
+            time.sleep(0.02)
+        response.accepted = True
+        return response
+
+    node: Node = ros_graph('server')
+    service = node.create_service(BaseService, SERVICE, on_call)
+    client = GentlerServiceClient(ros_graph('client'), SERVICE)
+    assert client.server_alive()
+    assert client.call({'n': 1})
+    node.destroy_service(service)
+    assert wait_for(lambda: client.poll().state is ServiceClientState.DISCONNECTED)
+    hold['open'] = False
+    time.sleep(0.3)
+    assert client.poll().state is ServiceClientState.DISCONNECTED
+    node.create_service(BaseService, SERVICE, on_call)
+    assert client.call({'n': 2})

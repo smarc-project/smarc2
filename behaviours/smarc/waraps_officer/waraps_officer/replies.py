@@ -9,7 +9,7 @@ import json
 from dataclasses import dataclass
 from enum import Enum
 
-from waraps_officer.tasks import AvailableTask, ExecutingTask, TASK_SIGNALS
+from waraps_officer.tasks import HeardServer, ExecutingTask, TASK_SIGNALS
 
 
 class ExecutionInfoKind(Enum):
@@ -136,12 +136,65 @@ class ExecutionInfo:
         }
 
 
+@dataclass(frozen=True)
+class ServiceRow:
+    """A heartbeating service, in services-available, or one whose running heartbeat is on, in services-executing.
+    An AvailableRow without signals: services take none."""
+    name: str
+    last_seen: float
+    ros_name: str
+
+    def document(self) -> dict:
+        return {
+            'name': self.name,
+            'last_seen': self.last_seen,
+            'ros_name': self.ros_name,
+        }
+
+
+@dataclass(frozen=True)
+class ServiceExecutionInfo:
+    """ExecutionInfo for services, on its own topic: WARA-PS has no services, so they stay out of tasks-available."""
+    name: str
+    rate: float
+    stamp: float
+    available: tuple[ServiceRow, ...]
+    executing: tuple[ServiceRow, ...]
+
+    def document(self) -> dict:
+        return {
+            'name': self.name,
+            'rate': self.rate,
+            'type': 'ServiceExecutionInfo',
+            'stamp': self.stamp,
+            'services-available': [row.document() for row in self.available],
+            'services-executing': [row.document() for row in self.executing],
+        }
+
+
+@dataclass(frozen=True)
+class ServiceFeedback:
+    """What a service sent with send_feedback. task-uuid is the set it was about, None before any set was accepted."""
+    agent_uuid: str
+    task_uuid: str | None
+    name: str
+    feedback: str
+
+    def document(self) -> dict:
+        return {
+            'agent-uuid': self.agent_uuid,
+            'task-uuid': self.task_uuid,
+            'name': self.name,
+            'feedback': self.feedback,
+        }
+
+
 def execution_info(
     kind: ExecutionInfoKind,
     name: str,
     rate_hz: float,
     stamp_s: float,
-    available: list[AvailableTask],
+    available: list[HeardServer],
     executing: list[ExecutingTask],
 ) -> ExecutionInfo:
     return ExecutionInfo(
@@ -162,8 +215,14 @@ def _executing_row(task: ExecutingTask) -> ExecutingRow:
     return ExecutingRow(task.uuid, task.name, task.status, task.description)
 
 
-def dumps(payload: ExecReply | TaskReply | Feedback | ExecutionInfo | list[ExecutingRow]) -> str:
-    """The JSON document for one published record. The executing-tasks topic carries a bare list of rows."""
+def dumps(
+    payload: ExecReply | TaskReply | Feedback | ExecutionInfo | ServiceExecutionInfo | ServiceFeedback
+    | list[ExecutingRow],
+) -> str:
+    """The JSON document for one published record. The executing-tasks topic carries a bare list of rows.
+
+    executing-services is a list of names, not rows. The node encodes that list itself.
+    """
     if isinstance(payload, list):
         return json.dumps([row.document() for row in payload])
     return json.dumps(payload.document())

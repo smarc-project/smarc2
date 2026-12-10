@@ -9,12 +9,22 @@ a ``Mission``, or a ``Rejection`` carrying the fail-reason. Signals
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 from waraps_officer.tasks import TASK_SIGNALS
 
 DEFAULT_MISSION_TIMEOUT_S = 1800.0
+
+
+def parse_json_object(text: str) -> dict:
+    """The JSON object a String carried, or {} when it is not one: a command parser then rejects it with a reason."""
+    try:
+        payload = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 @dataclass(frozen=True)
@@ -37,6 +47,15 @@ class StartTask:
     name: str
     params: dict
     description: str
+
+
+@dataclass(frozen=True)
+class CallService:
+    """A service command: call the named service with the task's params."""
+    com_uuid: str
+    task_uuid: str
+    name: str
+    params: dict
 
 
 @dataclass(frozen=True)
@@ -124,6 +143,19 @@ def parse_exec_command(command: dict) -> Rejection | Ping | QueryTask | SignalTa
         params=params,
         description=task.get('description', ''),
     )
+
+
+def parse_service_command(command: dict) -> Rejection | CallService:
+    """A service command is shaped like a start-task, without the 'command' key, on its own topic."""
+    com_uuid = command.get('com-uuid', '')
+    task_uuid = command.get('task-uuid', '')
+    task = command.get('task')
+    if not isinstance(task, dict) or not task.get('name') or 'task-uuid' not in command:
+        return Rejection(com_uuid, task_uuid, "a service command needs 'task-uuid' and a 'task' with a 'name'")
+    params = task.get('params', {})
+    if not isinstance(params, dict):
+        return Rejection(com_uuid, task_uuid, "a service command's 'params' must be a JSON object")
+    return CallService(com_uuid, task_uuid, task['name'], params)
 
 
 def parse_tst(command: dict) -> Rejection | SignalUnit | Mission:

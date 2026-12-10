@@ -309,6 +309,12 @@ class EvoloMovePathClient(Node):
 
     def _poll_geofence(self) -> None:
         report = self._geofence.poll()
+        if report.state is ServiceClientState.DISCONNECTED and self._geofence_name:
+            left = [self._geofence_name] + [poly['name'] for poly in self._geofence_left]
+            self.get_logger().error(f"Geofence left. Not sent: {', '.join(left)}")
+            self._geofence_name = ''
+            self._geofence_left = []
+            return
         if not report.answered:
             return
         self._log_geofence_reply(self._geofence_name, report)

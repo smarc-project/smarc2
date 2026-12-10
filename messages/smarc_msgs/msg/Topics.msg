@@ -41,6 +41,7 @@ string WARA_PS_SENSOR_ROLL_TOPIC = 'waraps/sensor/roll'
 string WARA_PS_SENSOR_PITCH_TOPIC = 'waraps/sensor/pitch'
 string WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC = 'waraps/sensor/executing_tasks'
 string WARA_PS_SENSOR_HEALTH_TOPIC = 'waraps/sensor/health' # JSON string "ready", "waiting" or "error", from VEHICLE_HEALTH_TOPIC
+string WARA_PS_SENSOR_EXECUTING_SERVICES_TOPIC = 'waraps/sensor/executing_services'
 
 ## Level 2
 string WARA_PS_DIRECT_EXECUTION_INFO_TOPIC = 'waraps/direct_execution_info'
@@ -64,6 +65,12 @@ string WARA_PS_ACTION_SERVER_HB_TOPIC = 'waraps/action_server_heartbeat'
 string WARA_PS_SERVICE_HB_TOPIC = 'waraps/service_heartbeat'
 string WARA_PS_SERVICE_RUNNING_HB_TOPIC = 'waraps/service_running_heartbeat'
 string WARA_PS_SERVICE_FEEDBACK_TOPIC = 'waraps/service_feedback'
+
+# Services over WARA-PS, a SMaRC extension: the spec has no services
+string WARA_PS_SRV_EXECUTION_INFO_TOPIC = 'waraps/srv_execution_info'
+string WARA_PS_SRV_COMMAND_TOPIC = 'waraps/srv/command'
+string WARA_PS_SRV_RESPONSE_TOPIC = 'waraps/srv/response'
+string WARA_PS_SRV_FEEDBACK_TOPIC = 'waraps/srv/feedback'
 
 # MQTT Bridge Heartbeat, std_msgs/Empty while str_json_mqtt_bridge has the broker.
 # Relative to the bridge node's namespace (/<robot_name>/waraps), so it is /<robot_name>/waraps/mqtt_bridge_heartbeat.
