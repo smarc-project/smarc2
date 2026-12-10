@@ -20,15 +20,21 @@ class BalloonModeAction():
     def __init__(self,
                  node: Node):
         self._node = node
-        self._node.declare_parameter('robot_name', 'M350')
-        self._robot_name = self._node.get_parameter('robot_name').get_parameter_value().string_value
+        def string_param(name: str, default: str) -> str:
+            return self._node.declare_parameter(name, default).get_parameter_value().string_value
+        def double_param(name: str, default: float) -> float:
+            return self._node.declare_parameter(name, default).get_parameter_value().double_value
+        
+        self._robot_name = string_param('robot_name', 'M350')
         self.BASE_FLAT_FRAME = self._robot_name +'/' + DJILinks.BASE_FLAT
-        # Initialize the action server with the node and action name
-        self._node.declare_parameter('topic_rope', DJITopics.ROPE_FORCE_ESTIMATE_TOPIC)
-        self._topic_rope = self._node.get_parameter('topic_rope').get_parameter_value().string_value
-        self._rope_force_sub = self._node.create_subscription(WrenchStamped, self._topic_rope, self._sub_cb, 10)
+        self._rope_force_sub = self._node.create_subscription(
+            WrenchStamped, 
+            DJITopics.ROPE_FORCE_ESTIMATE_TOPIC, 
+            self._sub_cb, 
+            10
+        )
         self._rope_force_timeout = 0.5 # seconds
-        self._last_sub_time = self._node.get_clock().now()
+        self._last_sub_time = self.now
         self._drone_state = DroneState(node, self._robot_name)
 
         self._rope_force = np.zeros(3)
@@ -40,17 +46,12 @@ class BalloonModeAction():
         )
         # control variables
         self._last_angle = None # error for the PD controller
-        self._node.declare_parameter('min_force_magnitude', 1.0)
-        self._min_force_magnitude = self._node.get_parameter('min_force_magnitude').get_parameter_value().double_value
-        self._node.declare_parameter('min_angle', 0.3)
-        self._min_angle = self._node.get_parameter('min_angle').get_parameter_value().double_value
-        self._node.declare_parameter('max_vel', 1.0)
-        self.max_vel = self._node.get_parameter('max_vel').get_parameter_value().double_value
+        self._min_force_magnitude = double_param('min_force_magnitude', 1.0)
+        self._min_angle = double_param('min_angle', 0.3)
+        self.max_vel = double_param('max_vel', 1.0)
         # PD controller gains
-        self._node.declare_parameter('K_p', 0.5)
-        self._K_p = self._node.get_parameter('K_p').get_parameter_value().double_value
-        self._node.declare_parameter('K_d', 0.05)
-        self._K_d = self._node.get_parameter('K_d').get_parameter_value().double_value
+        self._K_p = double_param('K_p', 0.5)
+        self._K_d = double_param('K_d', 0.05)
 
         self._as = GentlerActionServer(
             node,
@@ -62,6 +63,12 @@ class BalloonModeAction():
             self._give_feedback,
             loop_frequency=LOOP_FREQUENCY
         )
+
+        self._last_pubbed_vel = None
+
+    @property
+    def now(self):
+        return self._node.get_clock().now()
 
     def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
         self._node.get_logger().info(f"Received goal request: {goal_request}")
@@ -79,7 +86,7 @@ class BalloonModeAction():
         # project the rope force onto the horizontal plane
         f_xy = np.linalg.norm(self._rope_force[:2])
         angle = np.arctan2(f_xy, -self._rope_force[2])
-        if self._node.get_clock().now() - self._last_sub_time > rclpy.duration.Duration(seconds=self._rope_force_timeout):
+        if self.now - self._last_sub_time > rclpy.duration.Duration(seconds=self._rope_force_timeout):
                 self._node.get_logger().warn("Rope force data timeout. Stopping the drone.")
                 return False, 'Rope force data timeout. Stopping the drone.'
         if self._last_angle is None:
@@ -97,19 +104,20 @@ class BalloonModeAction():
         # create a velocity vector in the direction of the rope
         vel = amplitude * self._rope_force[:2] / f_xy 
         self._publish_velocity(vel[0], vel[1])
+        self._last_pubbed_vel = vel
         return None, ''
     
     def _give_feedback(self) -> str:
-        feedback = f"Action is in progress"
+        feedback = f"Pubbing: {self._last_pubbed_vel} m/s."
         self._node.get_logger().info(feedback)
-        # Here you would typically generate feedback for the action
-        # This is run after each _loop_inner call
+        self._last_pubbed_vel = None
+        # reset the last pubbed vel, so if its not pubbed, it says none later
         return feedback
 
     def _publish_velocity(self, vel_x, vel_y):
         msg = TwistStamped()
         msg.header.frame_id = self.BASE_FLAT_FRAME
-        msg.header.stamp = self._node.get_clock().now().to_msg()
+        msg.header.stamp = self.now.to_msg()
         msg.twist.linear.x = float(vel_x)
         msg.twist.linear.y = float(vel_y)
         self._setpoint_pub.publish(msg)
@@ -119,7 +127,7 @@ class BalloonModeAction():
         if transformed is None:
             return
         self._rope_force = np.array([transformed.vector.x, transformed.vector.y, transformed.vector.z])
-        self._last_sub_time = self._node.get_clock().now()
+        self._last_sub_time = self.now
 
     def _force_to_base_flat(self, force: WrenchStamped):
         force_vector = Vector3Stamped()

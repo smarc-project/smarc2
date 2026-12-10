@@ -127,3 +127,5 @@ ROS params:
 
 ## Alars Balloon mode
 A simple PD controller which subscribes onto estimated rope force topic and tries to keep the rope vertical.
+
+Does not take any goal params, run with: `ros2 action send_goal /M350/alars_balloon_mode smarc_msgs/action/BaseAction '{"goal": {"data": "{\"a\": 1}"}}'`
