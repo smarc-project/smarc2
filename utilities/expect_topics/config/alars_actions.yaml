@@ -2,7 +2,7 @@ nodes:
   # - name: "alars_bt_node"
   - name: "alars_search_action_server"
   - name: "alars_follow_auv_action_server"
-  - name: "alars_recover_action_server"
+  # - name: "alars_recover_action_server"
 
 topics:
   - topic: "smarc_msgs.msg::Topics.WARA_PS_ACTION_SERVER_HB_TOPIC"
@@ -17,7 +17,4 @@ topics:
         # - "/M350/alars_bt"
         - "/M350/alars_search"
         - "/M350/alars_follow_auv"
-        - "/M350/alars_recover"
-
-
-
+        # - "/M350/alars_recover"
