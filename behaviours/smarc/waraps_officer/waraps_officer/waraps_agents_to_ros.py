@@ -175,7 +175,6 @@ class AgentsToRos:
         if sample is None:
             self._warn_throttled(root, f'Ignoring malformed position payload: {msg.data}')
             return
-        # The C++ node warned and still used the numbers; so does this one.
         if sample.unexpected_type:
             self._warn_throttled(root, f'Position payload type is not GeoPoint: {msg.data}')
         agent.position = sample

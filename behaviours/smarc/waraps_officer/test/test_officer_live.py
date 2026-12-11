@@ -251,7 +251,7 @@ class ServiceRig:
         return any(row['name'] == name for row in info.get('services-available', []))
 
     def call(self, name: str = SERVICE_WARAPS_NAME, timeout_s: float = 5.0, **params) -> dict | None:
-        """One command, once the officer hears the topic: every command is a call."""
+        """One command, once the officer hears the topic."""
         assert wait_for(lambda: self.command.get_subscription_count() > 0)
         self.command.publish(String(data=json.dumps({
             'com-uuid': 'c', 'task-uuid': 't', 'task': {'name': name, 'params': params},

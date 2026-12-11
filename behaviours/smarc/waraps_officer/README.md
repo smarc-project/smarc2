@@ -33,9 +33,9 @@ All relative to the robot namespace, all from `smarc_msgs/msg/Topics`.
 | `WARA_PS_SENSOR_*_TOPIC` | one per reading that is finite and younger than `stale_after_s`. A publisher is created the first time a reading qualifies, so a vehicle with no depth sensor never advertises `sensor/depth`. |
 | `WARA_PS_SENSOR_INFO_TOPIC` | `{"name", "rate", "sensor-data-provided": [...], "stamp", "type": "SensorInfo"}` |
 
-`sensor-data-provided` is read off the graph: every `std_msgs/String` topic that a node under `/<robot_name>` publishes under `WARA_PS_SENSOR_PREFIX` (`waraps/sensor`), by the part of the name after the prefix. This node's own sensors are in it, and so is anything another node adds (a stick publishing `waraps/sensor/acoustic`). Nothing to configure. The scan is `smarc_utilities.topic_utils.node_string_topics_under`, the same one the bridge uses.
+`sensor-data-provided` is read off the graph: every `std_msgs/String` topic that a node under `/<robot_name>` publishes under `WARA_PS_SENSOR_PREFIX` (`waraps/sensor`), by the part of the name after the prefix. This node's own sensors are in it, and so is anything another node adds (a stick publishing `waraps/sensor/acoustic`). The scan is `smarc_utilities.topic_utils.node_string_topics_under`.
 
-`levels` is `["sensor"]`, plus `"direct_execution"` and `"tst_execution"` if the officer published on `OFFICER_HEALTH_TOPIC` in the last `stale_after_s` seconds. A stuck officer still has its execution info publishers on the graph, so counting them (the way `sensor-data-provided` is read) would keep saying it can take commands.
+`levels` is `["sensor"]`, plus `"direct_execution"` and `"tst_execution"` if the officer published on `OFFICER_HEALTH_TOPIC` in the last `stale_after_s` seconds.
 
 ### Parameters
 
@@ -48,17 +48,9 @@ All relative to the robot namespace, all from `smarc_msgs/msg/Topics`.
 | `stale_after_s` | `10.0` | a reading older than this is not published, and an officer health older than this takes the execution levels out of the heartbeat |
 | `use_sim_time` | | stamps and staleness follow the ROS clock |
 
-### Tests
-
-```bash
-cd behaviours/smarc/waraps_officer && python3 -m pytest -q
-```
-
-`level1.py` has no rclpy. The live tests run on a private ROS domain: a fake vehicle publishes lat/lon, depth and odom, and the node republishes them as JSON.
-
 ## waraps_officer
 
-Runs WARA-PS tasks and TSTs on the vehicle's action servers, one task per server at a time: a `start-task` for a server that is already running a task is refused. In a TST, a `seq` starts its next child when the current one finishes; `conc` is described below.
+Runs WARA-PS tasks and TSTs on the vehicle's action servers, one task per server at a time: a `start-task` for a server that is already running a task is refused. In a TST, a `seq` starts its next child when the current one finishes.
 
 ```bash
 ros2 launch waraps_officer waraps_officer.launch robot_name:=sam0 use_sim_time:=true
@@ -79,13 +71,15 @@ The node lives in the robot namespace, next to `waraps_vehicle`. It reads `agent
 
 `start-task` and `start-tst` are refused with `vehicle health status is not ok` unless the last health is `VEHICLE_HEALTH_READY` and younger than `health_timeout_s`. They are refused with `task not available` when that server is not heartbeating, and with `task already executing on <name>` while that server is running. A `custom-task` uses `params.action-name` as the task name.
 
-While health is `WAITING`, `ERROR`, or silent past `health_timeout_s`, every running task is asked to cancel. The task stays in `tasks-executing` until the server accepts (`cancelled: vehicle health <STATE>`), refuses (`cancel refused: action still running`, and the task keeps running), or the client errors (that task is reported as `error`). A refused cancel does not publish `smarc/abort`.
+While health is `WAITING`, `ERROR`, or silent past `health_timeout_s`, every running task is asked to cancel. The task stays in `tasks-executing` until the server accepts (`cancelled: vehicle health <STATE>`), refuses (`cancel refused: action still running`, and the task keeps running), or the client errors (that task is reported as `error`). This does not publish `smarc/abort`.
 
 `OFFICER_HEALTH_TOPIC` is an `Int8` with the same values as vehicle health: `VEHICLE_HEALTH_READY` when no cancel is waiting for an answer, `VEHICLE_HEALTH_WAITING` while one is, and `VEHICLE_HEALTH_ERROR` when a server refused a cancel and its action is still running. It does not say which server.
 
-A `conc` starts its children together. With `params.stop-on-first`, the first child to finish cancels the others, and the `conc` ends once every cancelled child's server has answered the cancel. A `seq` inside a `conc` still runs its children one at a time.
+A `conc` starts its children together. With `params.stop-on-first`, the first child to finish cancels the others, and the `conc` ends once every cancelled child's server has answered the cancel. A child that fails cancels the others, and the `conc` fails. A `seq` inside a `conc` still runs its children one at a time.
 
 `signal-unit` `$abort` and `WARA_PS_ABORT_TOPIC` cancel every task and also publish `smarc/abort` (`Empty`); the captain decides what that does to the actuators. `signal-unit` `$pause` leaves alone a task that is already being cancelled. `signal-unit` `$enough` cancels every task without publishing `smarc/abort`. A running TST ends `finished`; one that is already failing stays `failed`. A task that is already being aborted stays aborted and ends `failed`. `$cancel_abort` is refused: the officer has no emergency state to clear.
+
+A ROS action cannot pause, so `$pause` cancels the task's goal and `$continue` sends it again with the same params.
 
 `signal-task` `$abort` and `$enough` do not publish `smarc/abort`. On a single task they cancel only that task. The task stays in `tasks-executing` until its server answers the cancel, then ends `failed` after `$abort` and `finished` after `$enough`, as in the WARA-PS spec. On a TST leaf, `$enough` is treated like the leaf finishing, so its `seq` goes on to the next child. `$abort` is treated like the leaf failing, so the TST fails and its other running leaves are aborted too. While the cancel waits for its answer, `$pause`, `$continue`, and `$enough` after `$abort` are refused with `task is stopping`. `$abort` after `$enough` is accepted, and the task ends `failed`.
 
@@ -101,7 +95,7 @@ A task is in `tasks-executing` from its `running` response until its server has 
 | `WARA_PS_EXEC_FEEDBACK_TOPIC`, `WARA_PS_TST_FEEDBACK_TOPIC` | every pulse, per running task, carrying the action server's feedback |
 | `WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC` | every pulse. `[{task-uuid, task-name, status, description}]` |
 | `ABORT_TOPIC` | unit abort only |
-| `OFFICER_HEALTH_TOPIC` | every step and every pulse. `VEHICLE_HEALTH_READY`, `WAITING`, or `ERROR` |
+| `OFFICER_HEALTH_TOPIC` | every tick and every pulse. `VEHICLE_HEALTH_READY`, `WAITING`, or `ERROR` |
 
 A task response is the WARA-PS 1.1.2 `TaskResponsePayload`: `{agent-uuid, com-uuid, task-uuid, response}`, where `response` is `running`, `failed` or `finished`. A `failed` one also has `fail-reason` and `response-to` (the command's `com-uuid`). `task-uuid` is the task's, or the TST's `tst-uuid` for a `start-tst`.
 
@@ -131,8 +125,6 @@ A goal sent to an action server is `json.dumps` of the task's `params`, untouche
 | `service_answer_timeout_s` | `5.0` | seconds a service call may go unanswered before it answers `failed` with `service did not answer` |
 | `use_sim_time` | | stamps follow the ROS clock |
 
-`officer.py` (`WarapsOfficer`, the logic), `services.py` (`WarapsServices`, the services), `commands.py` (parsing exec, TST and service commands), `mission_run.py` (the running TST), `replies.py` (the published records and their JSON) and `health.py` create no nodes, topics or timers; the health numbers they compare are `Topics.VEHICLE_HEALTH_*`. `ros2waraps_officer.py` (`Ros2WarapsOfficer`) is the node: it gives the officer one publish function per output topic. `WarapsOfficer.advance_tasks` is run against a fake client. The live tests run on a private ROS domain: one rejects a start while health is `ERROR`, one drives a `GentlerActionServer` through `start-task` until `tasks-executing` is empty. `WarapsServices` is run against a fake caller, and the live service tests call a real `GentlerServiceServer` through the node.
-
 ### Services
 
 A service is a `GentlerServiceServer` (`smarc_action_base`). WARA-PS has no services, so they have their own topics and are not listed in `tasks-available`. A service that publishes its name on `WARA_PS_SERVICE_HB_TOPIC` is listed in `services-available`, and dropped after `task_liveliness_timeout` without one. Its WARA-PS name is the last part of its ROS name, with `_` written as `-`: `/sam/smarc/srv/geofence` is `geofence`.
@@ -145,7 +137,7 @@ A service command on `WARA_PS_SRV_COMMAND_TOPIC` has a `start-task`'s shape, wit
 
 The officer calls the service through `GentlerServiceClient`, with the command's `task-uuid` and the task's `params` (`{}` if there are none), and does not wait for the answer. When the answer arrives, the officer publishes a task response on `WARA_PS_SRV_RESPONSE_TOPIC`: `finished` if the service accepted, or `failed` with the service's `failure_reason` as `fail-reason`. A service answers once, so an accepted call is `finished` even if the service keeps doing something; that shows in `services-executing`.
 
-The officer also answers `failed` with `service not available` when no service has that name, or when the client reports that the server has left the graph while a call is out. Whether a call is out, the reply has arrived, or the server has left is the client's state. The officer only maps it: `service is busy` while a call is out, `service is not ready` when the server is not on the graph yet, and `service did not answer` after `service_answer_timeout_s` without an answer (a later answer is dropped). A service that only misses a heartbeat stays available until `task_liveliness_timeout`, and that does not end a call. A missing service is not an officer health failure. Vehicle health does not stop a service call, since any node on the ROS graph can call the service directly anyway.
+The officer also answers `failed` with `service not available` when no service has that name, or when the client reports that the server has left the graph during a call. It answers `service is busy` while a call waits for its answer, `service is not ready` when the server is not on the graph yet, and `service did not answer` after `service_answer_timeout_s` without an answer (a later answer is dropped). A service that only misses a heartbeat stays available until `task_liveliness_timeout`, and that does not end a call. A missing service is not an officer health failure. Vehicle health does not stop a service call, since any node on the ROS graph can call the service directly anyway.
 
 | Constant | |
 |---|---|
@@ -160,7 +152,7 @@ The officer also answers `failed` with `service not available` when no service h
 
 ## waraps_agents_to_ros
 
-Replaces `mqtt_to_ros_agent`. The bridge mirrors another agent's sensors onto `<agent>/waraps/sensor/*`. This node reads those strings and publishes `<agent>/latlon` (`GeoPoint`) and `<agent>/odom` (`Odometry`) in the frame `<robot_name>/odom`.
+The bridge mirrors another agent's sensors onto `<agent>/waraps/sensor/*`. This node reads those strings and publishes `<agent>/latlon` (`GeoPoint`) and `<agent>/odom` (`Odometry`) in the frame `<robot_name>/odom`.
 
 The node stays at `/`. The agent name is already the topic namespace, and our own robot is skipped. Latlon becomes a pose in `<robot_name>/odom` through `smarc_georef_cpp`, and that transform is cached. Heading is preferred over course. A heading of 0 (north) is ENU yaw pi/2. Speed is along the course, written into the body frame: when the course and the heading differ it has a `linear.y`. The covariance diagonal is the ellipse squared.
 
@@ -186,3 +178,9 @@ ros2 launch waraps_officer waraps_agents_to_ros.launch broker_addr:=20.240.40.23
 | `position_covariance.ellipse_y_m` | `5.0` | |
 | `position_covariance.ellipse_z_m` | `0.0` | |
 | `utm_frame_override` | empty | use this frame instead of `utm_<zone>_<band>` |
+
+## Tests
+
+```bash
+cd behaviours/smarc/waraps_officer && python3 -m pytest -q
+```

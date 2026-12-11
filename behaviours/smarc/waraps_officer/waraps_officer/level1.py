@@ -1,8 +1,6 @@
 """WARA-PS level 1 payloads. Pure; no rclpy.
 
-Everything the vehicle node puts on the wire is built here, so the shapes
-are tested without a ROS graph. Every payload is ``json.dumps`` output; the
-bridge forwards it unchanged.
+Every payload is ``json.dumps`` output; the bridge forwards it unchanged.
 """
 
 import json
