@@ -1,9 +1,4 @@
-"""The records the officer publishes, and their JSON. No rclpy.
-
-The officer builds these dataclasses. Each one writes its own WARA-PS
-document, so the hyphenated keys stay in this file; ``dumps`` is called at
-the publisher.
-"""
+"""The records the officer publishes, and their JSON. No rclpy."""
 
 import json
 from dataclasses import dataclass
@@ -138,8 +133,7 @@ class ExecutionInfo:
 
 @dataclass(frozen=True)
 class ServiceRow:
-    """A heartbeating service, in services-available, or one whose running heartbeat is on, in services-executing.
-    An AvailableRow without signals: services take none."""
+    """A heartbeating service, in services-available, or one whose running heartbeat is on, in services-executing."""
     name: str
     last_seen: float
     ros_name: str
@@ -174,7 +168,7 @@ class ServiceExecutionInfo:
 
 @dataclass(frozen=True)
 class ServiceFeedback:
-    """What a service sent with send_feedback. task-uuid is the set it was about, None before any set was accepted."""
+    """What a service sent with send_feedback. task-uuid is the request it was about, None before any request was accepted."""
     agent_uuid: str
     task_uuid: str | None
     name: str
@@ -219,10 +213,7 @@ def dumps(
     payload: ExecReply | TaskReply | Feedback | ExecutionInfo | ServiceExecutionInfo | ServiceFeedback
     | list[ExecutingRow],
 ) -> str:
-    """The JSON document for one published record. The executing-tasks topic carries a bare list of rows.
-
-    executing-services is a list of names, not rows. The node encodes that list itself.
-    """
+    """The JSON document for one published record. The executing-tasks topic carries a bare list of rows."""
     if isinstance(payload, list):
         return json.dumps([row.document() for row in payload])
     return json.dumps(payload.document())

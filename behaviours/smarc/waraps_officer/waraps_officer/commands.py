@@ -29,7 +29,7 @@ def parse_json_object(text: str) -> dict:
 
 @dataclass(frozen=True)
 class Rejection:
-    """A command the officer will not run. task_uuid is the start-tst's tst-uuid, or empty when the command has none."""
+    """A command the officer will not run. task_uuid is the command's task-uuid or tst-uuid, or empty."""
     com_uuid: str
     task_uuid: str
     reason: str

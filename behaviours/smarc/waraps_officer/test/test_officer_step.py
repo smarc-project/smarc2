@@ -1,4 +1,4 @@
-"""WarapsOfficer.advance_tasks against a fake client, one row of the status table at a time."""
+"""WarapsOfficer.advance_tasks against a fake client."""
 
 import json
 from collections.abc import Callable

@@ -1,8 +1,4 @@
-"""The ``waraps_officer`` node: ROS topics in and out of ``WarapsOfficer``.
-
-Nothing here decides anything. Each subscription hands its message to the
-officer, and each output the officer has is a publisher here.
-"""
+"""The ``waraps_officer`` node: ROS topics in and out of ``WarapsOfficer``."""
 
 import json
 
@@ -170,14 +166,13 @@ class Ros2WarapsOfficer:
 
 
 class _ServiceSlot:
-    """One call to one service. Another command while that call is out is refused."""
+    """One service's client, one call at a time."""
 
     def __init__(self, node: Node, ros_name: str) -> None:
         self._client = GentlerServiceClient(node, ros_name)
         self._on_answer: ServiceAnswer | None = None
 
     def call(self, task_uuid: str, params: str, on_answer: ServiceAnswer) -> CancelCall:
-        # Busy, not ready, and the server leaving are the client's states. This only names them for WARA-PS.
         if not self._client.call(json.loads(params), task_uuid=task_uuid):
             if self._client.state is ServiceClientState.DISCONNECTED:
                 on_answer(False, 'service is not ready')

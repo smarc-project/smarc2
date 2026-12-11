@@ -1,12 +1,4 @@
-"""A running TST: which leaves start, which get cancelled, when it is over. No rclpy.
-
-``start_run`` builds the run from a parsed ``Seq`` or ``Conc`` and names the
-leaves that start together. ``next_after_leaf`` is called once a leaf has left
-the officer's executing list, and says what follows. ``ActiveMission`` is the
-mission around that run, from its start-tst until its final response: how it
-ends and why. The officer does the sending, cancelling and publishing; this
-module only keeps the state.
-"""
+"""A running TST: which leaves start, which get cancelled, when it is over. No rclpy."""
 
 from __future__ import annotations
 
@@ -28,8 +20,6 @@ class Phase(Enum):
 
 @dataclass
 class RunNode:
-    """One node of a running TST."""
-
     tst_node: Leaf | Seq | Conc
     parent: RunNode | None = None
     children: list[RunNode] = field(default_factory=list)
@@ -64,9 +54,7 @@ class MissionRun:
 class ActiveMission:
     """A mission the officer accepted whose final response has not been sent.
 
-    run hands out leaves until the mission stops, then it is None: a stopped
-    mission starts nothing new and only waits for its running leaves to answer
-    their cancels.
+    run is None once the mission has stopped.
     started_s is on the officer's clock, the same one advance_tasks is given.
     """
 
@@ -77,17 +65,15 @@ class ActiveMission:
     fail_reason: str | None = None
 
     def run_has_leaf(self, task_uuid: str) -> bool:
-        """True while the run still hands out leaves and task_uuid is one of them."""
         return self.run is not None and task_uuid in self.run.by_uuid
 
     def expired(self, now_s: float) -> bool:
-        # A mission already stopping is only waiting for its cancels; its timeout has done its job.
+        # A stopped mission is only waiting for its cancels.
         if self.run is None:
             return False
         return now_s - self.started_s > self.tst.timeout_s
 
     def note_failure(self, task_uuid: str, task_name: str, reason: str) -> None:
-        """The first leaf that fails is why its mission failed, if the mission fails."""
         if not self.run_has_leaf(task_uuid) or self.fail_reason is not None:
             return
         self.fail_reason = f'{task_name}: {reason}'
@@ -134,7 +120,7 @@ def start_run(root: Seq | Conc) -> tuple[MissionRun, NextSteps]:
 
 
 def next_after_leaf(run: MissionRun, uuid: str, status: str) -> NextSteps:
-    """What to do once a leaf has left the executing list."""
+    """What follows a leaf ending with status."""
     node = run.by_uuid[uuid]
     node.phase = Phase.DONE if status == WaraPSTaskStates.FINISHED else Phase.FAILED
     start: list[Leaf] = []
@@ -185,9 +171,9 @@ def _report_to_parent(
 
 
 def _seq_child_ended(parent: RunNode, status: str, start: list[Leaf], cancel: list[str]) -> bool:
-    # A seq already being cancelled from above only waits for its leaves to come back.
+    # A seq already being cancelled from above only waits for its leaves to end.
     if parent.phase is Phase.STOPPING:
-        return _end_when_drained(parent, start, cancel)
+        return _end_once_leaves_ended(parent, start, cancel)
     # Any child that did not finish fails the seq: the next step assumed this one worked.
     if status != WaraPSTaskStates.FINISHED:
         parent.phase = Phase.FAILED
@@ -209,27 +195,23 @@ def _conc_child_ended(
     cancel: list[str],
 ) -> bool:
     if parent.phase is Phase.STOPPING:
-        return _end_when_drained(parent, start, cancel)
+        return _end_once_leaves_ended(parent, start, cancel)
     # stop-on-first ends the conc with its first child; a failed child ends it too.
     if parent.tst_node.stop_on_first or status != WaraPSTaskStates.FINISHED:
         parent.phase = Phase.STOPPING
         if status != WaraPSTaskStates.FINISHED:
             parent.fail = status
         _stop_siblings(parent, cancel, keep=child)
-        return _end_when_drained(parent, start, cancel)
+        return _end_once_leaves_ended(parent, start, cancel)
     if all(item.phase is Phase.DONE for item in parent.children):
         parent.phase = Phase.DONE
         return _report_to_parent(parent.parent, parent, WaraPSTaskStates.FINISHED, start, cancel)
     return False
 
 
-def _end_when_drained(parent: RunNode, start: list[Leaf], cancel: list[str]) -> bool:
-    """The container is already stopping. It ends when no leaf is still out.
-
-    A cancel is a request, so a cancelled leaf can still be running; the parent
-    waits for it instead of reporting done while an action is live.
-    """
-    if _any_leaf_out(parent):
+def _end_once_leaves_ended(parent: RunNode, start: list[Leaf], cancel: list[str]) -> bool:
+    """A cancel is a request, so a cancelled leaf can still be running; the parent waits for it."""
+    if _any_leaf_running(parent):
         return False
     status = parent.fail or WaraPSTaskStates.FINISHED
     parent.phase = Phase.DONE if parent.fail is None else Phase.FAILED
@@ -258,7 +240,7 @@ def _stop_subtree(node: RunNode, cancel: list[str]) -> None:
         _stop_subtree(child, cancel)
 
 
-def _any_leaf_out(node: RunNode) -> bool:
+def _any_leaf_running(node: RunNode) -> bool:
     if isinstance(node.tst_node, Leaf):
         return node.phase in (Phase.LIVE, Phase.STOPPING)
-    return any(_any_leaf_out(child) for child in node.children)
+    return any(_any_leaf_running(child) for child in node.children)

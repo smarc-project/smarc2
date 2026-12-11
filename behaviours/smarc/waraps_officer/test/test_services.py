@@ -153,7 +153,6 @@ def test_an_unknown_service_and_a_malformed_command_answer_failed():
 
 
 def test_a_silent_service_does_not_drop_a_call_that_was_sent():
-    # Leaving the available list is the heartbeat book. The call ends when the client says the server left.
     rig = _rig_with_one_service()
     rig.command(now_s=0.0)
     rig.services.publish_status(LIVELINESS_S + 0.1)
