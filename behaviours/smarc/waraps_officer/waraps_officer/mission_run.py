@@ -173,7 +173,7 @@ def _report_to_parent(
 def _seq_child_ended(parent: RunNode, status: str, start: list[Leaf], cancel: list[str]) -> bool:
     # A seq already being cancelled from above only waits for its leaves to end.
     if parent.phase is Phase.STOPPING:
-        return _end_when_drained(parent, start, cancel)
+        return _end_once_leaves_ended(parent, start, cancel)
     # Any child that did not finish fails the seq: the next step assumed this one worked.
     if status != WaraPSTaskStates.FINISHED:
         parent.phase = Phase.FAILED
@@ -195,23 +195,23 @@ def _conc_child_ended(
     cancel: list[str],
 ) -> bool:
     if parent.phase is Phase.STOPPING:
-        return _end_when_drained(parent, start, cancel)
+        return _end_once_leaves_ended(parent, start, cancel)
     # stop-on-first ends the conc with its first child; a failed child ends it too.
     if parent.tst_node.stop_on_first or status != WaraPSTaskStates.FINISHED:
         parent.phase = Phase.STOPPING
         if status != WaraPSTaskStates.FINISHED:
             parent.fail = status
         _stop_siblings(parent, cancel, keep=child)
-        return _end_when_drained(parent, start, cancel)
+        return _end_once_leaves_ended(parent, start, cancel)
     if all(item.phase is Phase.DONE for item in parent.children):
         parent.phase = Phase.DONE
         return _report_to_parent(parent.parent, parent, WaraPSTaskStates.FINISHED, start, cancel)
     return False
 
 
-def _end_when_drained(parent: RunNode, start: list[Leaf], cancel: list[str]) -> bool:
+def _end_once_leaves_ended(parent: RunNode, start: list[Leaf], cancel: list[str]) -> bool:
     """A cancel is a request, so a cancelled leaf can still be running; the parent waits for it."""
-    if _any_leaf_out(parent):
+    if _any_leaf_running(parent):
         return False
     status = parent.fail or WaraPSTaskStates.FINISHED
     parent.phase = Phase.DONE if parent.fail is None else Phase.FAILED
@@ -240,7 +240,7 @@ def _stop_subtree(node: RunNode, cancel: list[str]) -> None:
         _stop_subtree(child, cancel)
 
 
-def _any_leaf_out(node: RunNode) -> bool:
+def _any_leaf_running(node: RunNode) -> bool:
     if isinstance(node.tst_node, Leaf):
         return node.phase in (Phase.LIVE, Phase.STOPPING)
-    return any(_any_leaf_out(child) for child in node.children)
+    return any(_any_leaf_running(child) for child in node.children)

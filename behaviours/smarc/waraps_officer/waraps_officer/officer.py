@@ -373,7 +373,7 @@ class WarapsOfficer:
             return
         # We asked to cancel this task. It leaves executing once the server answers.
         if task.status in _ENDING:
-            self._see_cancel_through(task, report, now_s)
+            self._wait_for_cancel_answer(task, report, now_s)
             return
         # A ROS action cannot pause, so a paused task cancels its goal and sends a new one on
         # $continue. A client back at READY after a pause just waits for that $continue.
@@ -405,7 +405,7 @@ class WarapsOfficer:
             task.status = WaraPSTaskStates.ERROR
             self._end_task(task, _failure_reason(report), now_s)
 
-    def _see_cancel_through(self, task: ExecutingTask, report: ClientReport, now_s: float) -> None:
+    def _wait_for_cancel_answer(self, task: ExecutingTask, report: ClientReport, now_s: float) -> None:
         state = report.state
         # The server has not answered yet. _cancel sends nothing while a cancel is waiting
         # for its answer, so this does not send a second one.
@@ -440,7 +440,7 @@ class WarapsOfficer:
                 self._mission.note_failure(task.uuid, task.name, text)
         self._remove_from_executing(task)
         self._continue_mission_after(task, ended, now_s)
-        self._end_mission_once_drained()
+        self._finish_mission()
 
     def _continue_mission_after(self, task: ExecutingTask, ended: str, now_s: float) -> None:
         if self._mission is None or not self._mission.run_has_leaf(task.uuid):
@@ -469,9 +469,9 @@ class WarapsOfficer:
         cancels; until then a new start-tst is refused.
         """
         if self._mission is not None and self._mission.stop(response, fail_reason):
-            self._end_mission_once_drained()
+            self._finish_mission()
 
-    def _end_mission_once_drained(self) -> None:
+    def _finish_mission(self) -> None:
         """Send the TST's final response once it has stopped and none of its leaves is executing."""
         mission = self._mission
         if mission is None or mission.run is not None:
@@ -500,7 +500,7 @@ class WarapsOfficer:
             self._mark_stopping(task, status, reason)
 
     def _mark_stopping(self, task: ExecutingTask, status: WaraPSTaskStates, reason: str | None) -> None:
-        """The task stays in executing until _see_cancel_through ends it."""
+        """The task stays in executing until _wait_for_cancel_answer ends it."""
         task.status = status
         task.cancel_refused = False
         task.stop_reason = reason

@@ -44,9 +44,9 @@ def test_robot_name_is_required(ros_graph):
 
 def test_health_error_rejects_the_start(ros_graph):
     _officer(ros_graph)
-    captain = ros_graph('captain', ROOT)
-    health = captain.create_publisher(Int8, Topics.VEHICLE_HEALTH_TOPIC, 10)
-    command = captain.create_publisher(String, Topics.WARA_PS_EXEC_COMMAND_TOPIC, 10)
+    commander = ros_graph('commander', ROOT)
+    health = commander.create_publisher(Int8, Topics.VEHICLE_HEALTH_TOPIC, 10)
+    command = commander.create_publisher(String, Topics.WARA_PS_EXEC_COMMAND_TOPIC, 10)
     heard = Heard(ros_graph('listener', ROOT), [Topics.WARA_PS_EXEC_RESPONSE_TOPIC])
 
     def send():
@@ -83,10 +83,10 @@ def test_a_task_runs_and_the_executing_list_empties(ros_graph):
                         20.0)
     _officer(ros_graph)
 
-    captain = ros_graph('captain', ROOT)
-    health = captain.create_publisher(Int8, Topics.VEHICLE_HEALTH_TOPIC, 10)
-    heartbeats = captain.create_publisher(String, Topics.WARA_PS_ACTION_SERVER_HB_TOPIC, 10)
-    command = captain.create_publisher(String, Topics.WARA_PS_EXEC_COMMAND_TOPIC, 10)
+    commander = ros_graph('commander', ROOT)
+    health = commander.create_publisher(Int8, Topics.VEHICLE_HEALTH_TOPIC, 10)
+    heartbeats = commander.create_publisher(String, Topics.WARA_PS_ACTION_SERVER_HB_TOPIC, 10)
+    command = commander.create_publisher(String, Topics.WARA_PS_EXEC_COMMAND_TOPIC, 10)
     heard = Heard(ros_graph('listener', ROOT), [
         Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC,
         Topics.WARA_PS_EXEC_RESPONSE_TOPIC,
@@ -144,10 +144,10 @@ def test_a_tasks_timeout_param_reaches_the_server_and_the_task_runs_past_it(ros_
                         20.0)
     _officer(ros_graph)
 
-    captain = ros_graph('captain', ROOT)
-    health = captain.create_publisher(Int8, Topics.VEHICLE_HEALTH_TOPIC, 10)
-    heartbeats = captain.create_publisher(String, Topics.WARA_PS_ACTION_SERVER_HB_TOPIC, 10)
-    command = captain.create_publisher(String, Topics.WARA_PS_EXEC_COMMAND_TOPIC, 10)
+    commander = ros_graph('commander', ROOT)
+    health = commander.create_publisher(Int8, Topics.VEHICLE_HEALTH_TOPIC, 10)
+    heartbeats = commander.create_publisher(String, Topics.WARA_PS_ACTION_SERVER_HB_TOPIC, 10)
+    command = commander.create_publisher(String, Topics.WARA_PS_EXEC_COMMAND_TOPIC, 10)
     heard = Heard(ros_graph('listener', ROOT), [
         Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC,
         Topics.WARA_PS_EXEC_RESPONSE_TOPIC,
@@ -195,10 +195,10 @@ def test_a_failed_action_reaches_the_response_with_the_servers_reason(ros_graph)
                         20.0)
     _officer(ros_graph)
 
-    captain = ros_graph('captain', ROOT)
-    health = captain.create_publisher(Int8, Topics.VEHICLE_HEALTH_TOPIC, 10)
-    heartbeats = captain.create_publisher(String, Topics.WARA_PS_ACTION_SERVER_HB_TOPIC, 10)
-    command = captain.create_publisher(String, Topics.WARA_PS_EXEC_COMMAND_TOPIC, 10)
+    commander = ros_graph('commander', ROOT)
+    health = commander.create_publisher(Int8, Topics.VEHICLE_HEALTH_TOPIC, 10)
+    heartbeats = commander.create_publisher(String, Topics.WARA_PS_ACTION_SERVER_HB_TOPIC, 10)
+    command = commander.create_publisher(String, Topics.WARA_PS_EXEC_COMMAND_TOPIC, 10)
     heard = Heard(ros_graph('listener', ROOT), [
         Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC,
         Topics.WARA_PS_EXEC_RESPONSE_TOPIC,
@@ -233,12 +233,12 @@ SERVICE_WARAPS_NAME = 'fence-keeper'
 
 
 class ServiceRig:
-    """The officer, a captain that sends service commands, and a listener on every service output."""
+    """The officer, a commander that sends service commands, and a listener on every service output."""
 
     def __init__(self, ros_graph, **params) -> None:
         _officer(ros_graph, **params)
-        captain = ros_graph('captain', ROOT)
-        self.command = captain.create_publisher(String, Topics.WARA_PS_SRV_COMMAND_TOPIC, 10)
+        commander = ros_graph('commander', ROOT)
+        self.command = commander.create_publisher(String, Topics.WARA_PS_SRV_COMMAND_TOPIC, 10)
         self.heard = Heard(ros_graph('listener', ROOT), [
             Topics.WARA_PS_SRV_EXECUTION_INFO_TOPIC,
             Topics.WARA_PS_SRV_RESPONSE_TOPIC,
