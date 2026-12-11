@@ -25,6 +25,10 @@ on:
     - '.github/workflows/*.sh'
     - 'utilities/str_json_mqtt_bridge/**'
     - 'utilities/expect_topics/**'
+    - 'behaviours/smarc/waraps_officer/**'
+    - 'behaviours/smarc/smarc_action_base/**'
+    - 'utilities/smarc_utilities/**'
+    - 'utilities/smarc_georef_cpp/**'
   pull_request:
     branches: [humble, smarc_gh_workflow_testing]
     paths:
@@ -47,6 +51,10 @@ on:
     - '.github/workflows/*.sh'
     - 'utilities/str_json_mqtt_bridge/**'
     - 'utilities/expect_topics/**'
+    - 'behaviours/smarc/waraps_officer/**'
+    - 'behaviours/smarc/smarc_action_base/**'
+    - 'utilities/smarc_utilities/**'
+    - 'utilities/smarc_georef_cpp/**'
 
 jobs:
   build-and-test:
@@ -77,6 +85,14 @@ jobs:
         run: |
           source /opt/ros/humble/setup.bash
           colcon build --symlink-install
+
+      - name: waraps_officer tests
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          colcon test --packages-select waraps_officer --event-handlers console_direct+
+          colcon test-result --verbose
 
       - name: str_json_mqtt_bridge lives
         shell: bash
