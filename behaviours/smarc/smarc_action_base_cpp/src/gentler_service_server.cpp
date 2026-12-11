@@ -8,10 +8,6 @@
 
 namespace smarc_action_base_cpp {
 
-namespace {
-using SmarcTopics = smarc_msgs::msg::Topics;
-}  // namespace
-
 GentlerServiceServer::GentlerServiceServer(rclcpp::Node::SharedPtr node,
                                            const std::string &service_name,
                                            OnSetReceived on_set_received)
@@ -34,13 +30,13 @@ GentlerServiceServer::GentlerServiceServer(rclcpp::Node::SharedPtr node,
       std::chrono::duration<double>(HEARTBEAT_PERIOD_S);
 
   hb_pub_ = node_->create_publisher<std_msgs::msg::String>(
-      SmarcTopics::WARA_PS_SERVICE_HB_TOPIC, 5);
+      smarc_msgs::msg::Topics::WARA_PS_SERVICE_HB_TOPIC, 5);
   hb_timer_ = node_->create_wall_timer(
       heartbeat_period, [this]() { hb_pub_->publish(heartbeat_msg_); },
       callback_group_);
 
   running_hb_pub_ = node_->create_publisher<std_msgs::msg::String>(
-      SmarcTopics::WARA_PS_SERVICE_RUNNING_HB_TOPIC, 5);
+      smarc_msgs::msg::Topics::WARA_PS_SERVICE_RUNNING_HB_TOPIC, 5);
   running_hb_timer_ = node_->create_wall_timer(
       heartbeat_period, [this]() { running_hb_pub_->publish(heartbeat_msg_); },
       callback_group_);
@@ -48,7 +44,7 @@ GentlerServiceServer::GentlerServiceServer(rclcpp::Node::SharedPtr node,
   running_hb_timer_->cancel();
 
   feedback_pub_ = node_->create_publisher<std_msgs::msg::String>(
-      SmarcTopics::WARA_PS_SERVICE_FEEDBACK_TOPIC, 5);
+      smarc_msgs::msg::Topics::WARA_PS_SERVICE_FEEDBACK_TOPIC, 5);
 }
 
 GentlerServiceServer::~GentlerServiceServer() {
