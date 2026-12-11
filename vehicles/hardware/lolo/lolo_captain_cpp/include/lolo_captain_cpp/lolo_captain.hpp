@@ -17,11 +17,13 @@
  * Forwards (or blocks) data from a set of topics to another set of topics
  * depending on the vehicle health state.
  */
-class LoloCaptain : public rclcpp::Node {
+class LoloCaptain {
  public:
-  LoloCaptain();
+  explicit LoloCaptain(rclcpp::Node::SharedPtr node);
 
  private:
+  rclcpp::Node::SharedPtr _node;
+
   bool ignore_health_check = false;
 
   std::unique_ptr<HealthMonitor> _health_monitor;

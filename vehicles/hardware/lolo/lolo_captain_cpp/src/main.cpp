@@ -7,7 +7,9 @@
 
 int main(int argc, char **argv) {
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<LoloCaptain>());
+  auto node = rclcpp::Node::make_shared("lolo_captain_cpp");
+  auto captain = std::make_shared<LoloCaptain>(node);
+  rclcpp::spin(node);
   rclcpp::shutdown();
 
   return 0;
