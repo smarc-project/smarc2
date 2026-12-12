@@ -45,13 +45,15 @@ class BalloonModeAction():
             qos_profile= 10
         )
         # control variables
-        self._last_angle = None # error for the PD controller
+        self._last_angle = None # error for the PID controller
+        self._angle_integral = 0.0 # integral term for the PID controller
         self._min_force_magnitude = double_param('min_force_magnitude', 1.0)
         self._min_angle_deg = double_param('min_angle', 5.0)
         self._max_vel = double_param('max_vel', 1.0)
-        # PD controller gains
-        self._K_p = double_param('K_p', 0.5)
-        self._K_d = double_param('K_d', 0.05)
+        # PID controller gains
+        self._K_p = double_param('K_p', 2.0)
+        self._K_d = double_param('K_d', 0.0)
+        self._K_i = double_param('K_i', 0.0)
 
         self._as = GentlerActionServer(
             node,
@@ -81,6 +83,7 @@ class BalloonModeAction():
     def _prepare_loop(self) -> None:
         self._node.get_logger().info("Preparing loop for action execution")
         self._last_angle = None
+        self._angle_integral = 0.0
 
     def _loop_inner(self) -> tuple[bool | None, str]:
         # project the rope force onto the horizontal plane
@@ -93,12 +96,18 @@ class BalloonModeAction():
             self._last_angle = angle
         min_angle_rad = np.deg2rad(self._min_angle_deg)
         if angle < min_angle_rad:
+            self._angle_integral = 0.0
             self._last_angle = angle
             return None, ''
         if np.linalg.norm(self._rope_force) < self._min_force_magnitude:
+            self._angle_integral = 0.0
             self._last_angle = angle
             return None, ''
-        amplitude = self._K_p * (angle - min_angle_rad) + self._K_d * (angle - self._last_angle)/(1/LOOP_FREQUENCY)
+        self._angle_integral += (angle - min_angle_rad) * (1/LOOP_FREQUENCY)
+        amplitude = self._K_p * (angle - min_angle_rad) + self._K_d * (angle - self._last_angle)/(1/LOOP_FREQUENCY) + self._K_i * self._angle_integral
+        if np.abs(amplitude) > self._max_vel:
+            anti_windup = (np.abs(amplitude) - self._max_vel) / self._K_i
+            self._angle_integral -= anti_windup * (1/LOOP_FREQUENCY)
         self._last_angle = angle
         # limit the amplitude to max_vel
         amplitude = np.clip(amplitude, -self._max_vel, self._max_vel)
