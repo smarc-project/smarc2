@@ -64,6 +64,8 @@ class WarapsServices:
         self._callers: dict[str, ServiceCaller] = {}
         self._pending: list[_PendingCall] = []
 
+    # ---- inputs --------------------------------------------------------------
+
     def track_service(self, ros_name: str, now_s: float) -> None:
         service = record_from_heartbeat(ros_name, now_s)
         if service is None:
@@ -111,6 +113,8 @@ class WarapsServices:
             feedback=feedback,
         ))
 
+    # ---- timer work ----------------------------------------------------------
+
     def publish_status(self, now_s: float) -> None:
         forget_silent(self.available, now_s, self._liveliness_s)
         forget_silent(self.running, now_s, self._liveliness_s)
@@ -128,8 +132,7 @@ class WarapsServices:
     def reply_to_calls(self, now_s: float) -> None:
         """Reply to each call its service answered, and fail one that waited past the timeout.
 
-        An accepted call answers finished, not running: a service sends one response and
-        never a second one, so running would wait for an end that does not come.
+        A service sends one response, so an accepted call is finished as soon as its service answers.
         A service that answers after its timeout was already reported failed: the call is
         gone by then, so that answer is dropped.
         """

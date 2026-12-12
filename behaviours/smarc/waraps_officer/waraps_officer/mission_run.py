@@ -1,4 +1,9 @@
-"""A running TST: which leaves start, which get cancelled, when it is over. No rclpy."""
+"""A running TST. Decides which leaves (tasks) start, which ones get cancelled, and when the TST is over.
+
+MissionRun is the TST's tree with how far each node has got (idle, live, stopping, done or
+failed). ActiveMission holds it while the TST may still start leaves. officer.py acts on these
+decisions: it sends the goals and the cancels.
+"""
 
 from __future__ import annotations
 
@@ -81,9 +86,9 @@ class ActiveMission:
     def stop(self, response: TaskResponse, fail_reason: str) -> bool:
         """Start no more leaves, and remember how the mission ends. False if that did not change.
 
-        The first reason wins: a failed leaf is why, not the cancels that followed
-        it. A mission already stopping as finished can still be escalated to
-        failed by an abort, never back.
+        The first reason wins, so a failed leaf stays the reason when the cancels it
+        caused fail too. A mission already stopping as finished can still be escalated
+        to failed by an abort; a failed one stays failed.
         """
         if self.run is not None:
             self.run = None
@@ -120,7 +125,10 @@ def start_run(root: Seq | Conc) -> tuple[MissionRun, NextSteps]:
 
 
 def next_after_leaf(run: MissionRun, uuid: str, status: str) -> NextSteps:
-    """What follows a leaf ending with status."""
+    """Mark leaf uuid as ended with status, and return what the officer does next.
+
+    The returned NextSteps has the leaves to start, the leaves to cancel, and whether the TST is over.
+    """
     node = run.by_uuid[uuid]
     node.phase = Phase.DONE if status == WaraPSTaskStates.FINISHED else Phase.FAILED
     start: list[Leaf] = []

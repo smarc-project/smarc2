@@ -205,7 +205,7 @@ def _parse_signal_unit(command: dict, com_uuid: str) -> SignalUnit | Rejection:
 
 
 def _action_name(task: dict, com_uuid: str, task_uuid: str) -> str | Rejection:
-    """The action to start. A custom-task names it in params.action-name instead of name."""
+    """The action to start. For a custom-task it is params.action-name."""
     name = task.get('name')
     if name != 'custom-task':
         return name

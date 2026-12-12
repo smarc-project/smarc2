@@ -69,7 +69,7 @@ class Ros2WarapsOfficer:
             publish_response=lambda payload: self._srv_response_pub.publish(String(data=dumps(payload))),
             publish_feedback=lambda payload: self._srv_feedback_pub.publish(String(data=dumps(payload))),
             publish_execution_info=lambda payload: self._srv_info_pub.publish(String(data=dumps(payload))),
-            # Names, not rows. dumps() calls .document() on each row and would crash on a str.
+            # Service names are plain strings, so json.dumps; dumps() expects records with .document().
             publish_executing=lambda names: self._executing_services_pub.publish(String(data=json.dumps(names))),
         )
         services = self._services

@@ -40,7 +40,7 @@ class Reading:
 
 @dataclass(frozen=True)
 class LatLon:
-    """A GeoPoint. ``altitude`` is relative to the water level, not the ground below."""
+    """A GeoPoint. ``altitude`` is relative to the water level."""
     latitude: float
     longitude: float
     altitude: float

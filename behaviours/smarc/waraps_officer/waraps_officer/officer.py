@@ -103,6 +103,8 @@ class WarapsOfficer:
         self._health_value: int | None = None
         self._health_stamp_s: float | None = None
 
+    # ---- inputs --------------------------------------------------------------
+
     def learn_agent_uuid(self, heartbeat_json: str) -> bool:
         """Take agent-uuid from the first heartbeat. True once it is known."""
         if self.agent_uuid:
@@ -138,6 +140,8 @@ class WarapsOfficer:
     def abort_all(self, now_s: float) -> None:
         self._stop_all(WaraPSTaskStates.ABORTED, unit=True, retry=True)
 
+    # ---- timer work ----------------------------------------------------------
+
     def publish_status(self, now_s: float) -> None:
         # A server busy with one of our goals stays known even if it skips heartbeats.
         busy = frozenset(item.ros_name for item in self.executing)
@@ -166,6 +170,8 @@ class WarapsOfficer:
         for task in list(self.executing):
             self._advance_task(task, now_s)
         self._publish_health(self.health())
+
+    # ---- commands ------------------------------------------------------------
 
     def _dispatch(
         self,
@@ -284,10 +290,6 @@ class WarapsOfficer:
         elif signal.signal == WaraPSCommandSignals.CONTINUE and task.status == WaraPSTaskStates.PAUSED:
             task.status = _status_after_continue(task)
         elif signal.signal in _STOP_STATUS:
-            # $enough on a TST leaf is treated like the leaf finishing: its seq goes on to the
-            # next child. $abort is treated like the leaf failing: the TST fails and its other
-            # running leaves are aborted. _stop_mission just cleared the run, so the siblings
-            # are found by tst_uuid.
             status = _STOP_STATUS[signal.signal]
             aborts_leaf = signal.signal == WaraPSCommandSignals.ABORT
             if (
@@ -295,14 +297,19 @@ class WarapsOfficer:
                 and self._mission is not None
                 and task.tst_uuid == self._mission.tst.tst_uuid
             ):
+                # $abort on a leaf of the running TST fails the whole TST.
                 reason = f'{signal.signal} on {task.name}'
+                # Mark the TST failed, so none of its leaves start from here on.
                 self._stop_mission(TaskResponse.FAILED, reason)
+                # Abort its other leaves that are still running.
                 for sibling in self.executing:
                     if sibling is task or sibling.tst_uuid != task.tst_uuid:
                         continue
                     if sibling.status == WaraPSTaskStates.ABORTED:
                         continue
                     self._mark_stopping(sibling, status, reason)
+            # Cancel the signalled task. When it ends, _end_task moves its TST on:
+            # after $enough its seq starts the next child, after $abort it counts as failed.
             self._mark_stopping(task, status, reason=signal.signal)
         self._publish_exec_response(ExecReply(self.agent_uuid, signal.com_uuid, 'ok'))
 
@@ -358,6 +365,8 @@ class WarapsOfficer:
             self._mark_stopping(task, status, text)
         mission_response = TaskResponse.FINISHED if status == WaraPSTaskStates.ENOUGH else TaskResponse.FAILED
         self._stop_mission(mission_response, text or 'aborted')
+
+    # ---- one executing task --------------------------------------------------
 
     def _advance_task(self, task: ExecutingTask, now_s: float) -> None:
         report = task.client.poll()
@@ -593,6 +602,8 @@ class WarapsOfficer:
 
     def _failed_reply(self, com_uuid: str, task_uuid: str, reason: str) -> TaskReply:
         return TaskReply(self.agent_uuid, com_uuid, task_uuid, TaskResponse.FAILED, reason)
+
+    # ---- lookups -------------------------------------------------------------
 
     def _server_for(self, name: str) -> HeardServer | None:
         return find_by_name(self.available, name)
