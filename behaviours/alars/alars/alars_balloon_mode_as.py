@@ -48,7 +48,7 @@ class BalloonModeAction():
         self._last_angle = None # error for the PID controller
         self._angle_integral = 0.0 # integral term for the PID controller
         self._min_force_magnitude = double_param('min_force_magnitude', 1.0)
-        self._min_angle_deg = double_param('min_angle', 5.0)
+        self._min_angle_deg = double_param('min_angle_deg', 5.0)
         self._max_vel = double_param('max_vel', 1.0)
         # PID controller gains
         self._K_p = double_param('K_p', 2.0)
@@ -67,6 +67,7 @@ class BalloonModeAction():
         )
 
         self._last_pubbed_vel = None
+
 
     @property
     def now(self):
@@ -105,14 +106,12 @@ class BalloonModeAction():
             return None, ''
         self._angle_integral += (angle - min_angle_rad) * (1/LOOP_FREQUENCY)
         amplitude = self._K_p * (angle - min_angle_rad) + self._K_d * (angle - self._last_angle)/(1/LOOP_FREQUENCY) + self._K_i * self._angle_integral
-        if np.abs(amplitude) > self._max_vel:
-            anti_windup = (np.abs(amplitude) - self._max_vel) / self._K_i
-            self._angle_integral -= anti_windup * (1/LOOP_FREQUENCY)
-        self._last_angle = angle
-        # limit the amplitude to max_vel
-        amplitude = np.clip(amplitude, -self._max_vel, self._max_vel)
+        saturated = np.clip(amplitude, -self._max_vel, self._max_vel) # limit the amplitude to max_vel
+        if self._K_i > 0.0 and saturated != amplitude:
+            self._angle_integral -= (amplitude - saturated) / self._K_i * (1/LOOP_FREQUENCY) # anti-windup
         # create a velocity vector in the direction of the rope
-        vel = amplitude * self._rope_force[:2] / f_xy 
+        self._last_angle = angle
+        vel = saturated * self._rope_force[:2] / f_xy 
         self._publish_velocity(vel[0], vel[1])
         self._last_pubbed_vel = vel
         return None, ''
