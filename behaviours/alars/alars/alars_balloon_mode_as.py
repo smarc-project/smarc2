@@ -47,8 +47,8 @@ class BalloonModeAction():
         # control variables
         self._last_angle = None # error for the PD controller
         self._min_force_magnitude = double_param('min_force_magnitude', 1.0)
-        self._min_angle = double_param('min_angle', 0.3)
-        self.max_vel = double_param('max_vel', 1.0)
+        self._min_angle_deg = double_param('min_angle', 5.0)
+        self._max_vel = double_param('max_vel', 1.0)
         # PD controller gains
         self._K_p = double_param('K_p', 0.5)
         self._K_d = double_param('K_d', 0.05)
@@ -91,16 +91,17 @@ class BalloonModeAction():
                 return False, 'Rope force data timeout. Stopping the drone.'
         if self._last_angle is None:
             self._last_angle = angle
-        if angle < self._min_angle:
+        min_angle_rad = np.deg2rad(self._min_angle_deg)
+        if angle < min_angle_rad:
             self._last_angle = angle
             return None, ''
         if np.linalg.norm(self._rope_force) < self._min_force_magnitude:
             self._last_angle = angle
             return None, ''
-        amplitude = self._K_p * (angle - self._min_angle) + self._K_d * (angle - self._last_angle)/(1/LOOP_FREQUENCY)
+        amplitude = self._K_p * (angle - min_angle_rad) + self._K_d * (angle - self._last_angle)/(1/LOOP_FREQUENCY)
         self._last_angle = angle
         # limit the amplitude to max_vel
-        amplitude = np.clip(amplitude, -self.max_vel, self.max_vel)
+        amplitude = np.clip(amplitude, -self._max_vel, self._max_vel)
         # create a velocity vector in the direction of the rope
         vel = amplitude * self._rope_force[:2] / f_xy 
         self._publish_velocity(vel[0], vel[1])
