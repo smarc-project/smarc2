@@ -39,8 +39,9 @@ class RopeEstimationNode(Node):
         self.sub_timeout = double_param("topics.sub_timeout", 0.5, 0, 5.0, "Timeout (s) for the load cell topics.")
         self.publish_rate = double_param("topics.publish_rate", 10.0, 1.0, 60.0, "Publishing rate (Hz) for the rope estimate.")
         self.calibration_window_s = double_param("calibration_window_s", 0.5, 0.1, 10.0, "Time window for collecting calibration samples.")
-        self.declare_parameter("logger_info.enable", True)
-        self.logger_info_enable : bool = self.get_parameter("logger_info.enable").get_parameter_value().bool_value
+        self.calibration_max_angle_deg = double_param("calibration_max_angle_deg", 30.0, 0.1, 90.0, "Maximum allowed angle (degrees) for the calibration.")
+        
+        self.logger_info_enable = self.declare_parameter("logger_info.enable", True).get_parameter_value().bool_value
 
         # tf
         ns = self.get_namespace().strip("/")
@@ -163,6 +164,9 @@ class RopeEstimationNode(Node):
             return False, f'Error while looking up transform: {e}'
         d = do_transform_vector3(down_vector_flat, tf)
         down_vector = np.array([d.vector.x, d.vector.y, d.vector.z])
+        angle = np.rad2deg(np.arccos(np.clip(np.dot(mean_force, down_vector) / (np.linalg.norm(mean_force) * np.linalg.norm(down_vector)), -1.0, 1.0)))
+        if angle > self.calibration_max_angle_deg:
+            return False, f'Current rope direction is too far from down direction ({angle:.2f} deg).'
         self.calibration_rotation_matrix = self.calculate_rotation(mean_force, down_vector) # make new direction 'point down'
         self.log_info(f"Calibration done. Mean force: {mean_force}, down vector: {down_vector}, rotation matrix: {self.calibration_rotation_matrix}")
         return True, ''
