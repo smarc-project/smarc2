@@ -16,7 +16,6 @@ from dji_msgs.msg import Links  as DJILinks
 from smarc_georef_cpp import GeorefUtils, TransformException
 
 NUM_LOAD_CELLS: int = 3
-ROPE_LEVER_ARM: float = 0.05
 
 assert NUM_LOAD_CELLS in (3,4)
 
@@ -36,6 +35,7 @@ class RopeEstimationNode(Node):
             return self.declare_parameter(name, default, descriptor).get_parameter_value().double_value
                 
         # PARAMETERS
+        self.rope_lever_arm = double_param("rope_lever_arm", 0.05, 0.0, 1.0, "Lever arm of the rope w.r.t. the load cells (m).")
         self.sub_timeout = double_param("topics.sub_timeout", 0.5, 0, 5.0, "Timeout (s) for the load cell topics.")
         self.publish_rate = double_param("topics.publish_rate", 10.0, 1.0, 60.0, "Publishing rate (Hz) for the rope estimate.")
         self.calibration_window_s = double_param("calibration_window_s", 0.5, 0.1, 10.0, "Time window for collecting calibration samples.")
@@ -124,8 +124,8 @@ class RopeEstimationNode(Node):
         force_vector = np.zeros(3)
         b = self.equation_matrix @ self.lc_readings*9.81
         force_vector[2] = -b[0]
-        force_vector[1] = -b[1] / ROPE_LEVER_ARM
-        force_vector[0] = -b[2] / ROPE_LEVER_ARM
+        force_vector[1] = -b[1] / self.rope_lever_arm
+        force_vector[0] = -b[2] / self.rope_lever_arm
         self.raw_forces_queue.append(force_vector)
         self.publish_force(self.calibration_rotation_matrix @ force_vector)
         self.log_info(f"Estimated rope force: {self.calibration_rotation_matrix @ force_vector}")
