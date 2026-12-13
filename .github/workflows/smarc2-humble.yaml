@@ -86,13 +86,50 @@ jobs:
           source /opt/ros/humble/setup.bash
           colcon build --symlink-install
 
-      - name: waraps_officer tests
+      - name: Setup tmux logging
         shell: bash
         working-directory: colcon_ws
         run: |
           source install/setup.bash
-          colcon test --packages-select waraps_officer --event-handlers console_direct+
-          colcon test-result --verbose
+          tmux start-server \; set-option -g exit-empty off
+          LOGGER="$GITHUB_WORKSPACE/colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/log_tmux_pane.sh"
+          tmux set-hook -g after-new-session \
+            "run-shell '$LOGGER \"#{pane_id}\" \"#{session_name}\" \"#{window_index}\" \"#{pane_index}\"'"
+
+          tmux set-hook -g after-new-window \
+            "run-shell '$LOGGER \"#{pane_id}\" \"#{session_name}\" \"#{window_index}\" \"#{pane_index}\"'"
+
+          tmux set-hook -g after-split-window \
+            "run-shell '$LOGGER \"#{pane_id}\" \"#{session_name}\" \"#{window_index}\" \"#{pane_index}\"'"
+
+      - name: waraps_officer tests
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          # Each test file runs in its own tmux session, one after another, so the
+          # last step prints each file's output on its own.
+          tests="$GITHUB_WORKSPACE/colcon_ws/src/${{ github.event.repository.name }}/behaviours/smarc/waraps_officer/test"
+          failed=()
+          for test_file in "$tests"/test_*.py; do
+            name=$(basename "$test_file" .py)
+            status="$RUNNER_TEMP/$name.status"
+            tmux new-session -d -s "$name" -c "$GITHUB_WORKSPACE/colcon_ws"
+            tmux send-keys -t "$name" "source install/setup.bash && colcon test --packages-select waraps_officer --event-handlers console_direct+ --pytest-args $test_file && colcon test-result --verbose; echo \$? > $status" Enter
+            for _ in $(seq 300); do
+              [ -f "$status" ] && break
+              sleep 1
+            done
+            if [ ! -f "$status" ]; then
+              echo "$name: no result after 300 s"
+              failed+=("$name")
+            elif [ "$(cat "$status")" != 0 ]; then
+              echo "$name: failed"
+              failed+=("$name")
+            else
+              echo "$name: passed"
+            fi
+          done
+          [ ${#failed[@]} -eq 0 ] || { echo "Failed: ${failed[*]}"; exit 1; }
 
       - name: str_json_mqtt_bridge lives
         shell: bash
@@ -103,3 +140,11 @@ jobs:
           mosquitto -d -p 1889
           ros2 launch str_json_mqtt_bridge waraps_bridge.launch > bridge.log 2>&1 &
           ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=waraps_bridge.yaml -r __ns:=/sam0/waraps || { cat bridge.log; exit 1; }
+
+      - name: Print tmux pane output and kill tmux server
+        if: always()
+        shell: bash
+        working-directory: colcon_ws/src/${{ github.event.repository.name }}/.github/workflows
+        run: |
+          sh print_tmux_logs.sh
+          tmux kill-server
