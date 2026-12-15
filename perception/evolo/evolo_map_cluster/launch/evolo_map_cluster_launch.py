@@ -6,7 +6,6 @@ from launch.substitutions import LaunchConfiguration
 
 from smarc_msgs.msg import Topics as SmarcTopics
 from evolo_msgs.msg import Topics as evoloTopics
-from sam_control_msgs.msg import Topics as ControlTopics
 
 
 def generate_launch_description():

@@ -5,7 +5,6 @@ from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 
 from smarc_msgs.msg import Topics as SmarcTopics
-from sam_control_msgs.msg import Topics as ControlTopics
 
 
 def generate_launch_description():

@@ -12,7 +12,6 @@ from rclpy.action.server import ServerGoalHandle
 from rcl_interfaces.msg import ParameterDescriptor
 
 from smarc_msgs.action import BaseAction
-from sam_mission_msgs.msg import Topics as MissionTopics
 from smarc_msgs.msg import Topics as SMaRCTopics
 
 from nav_msgs.msg import Odometry, Path
@@ -55,7 +54,6 @@ from smarc_action_base.smarc_action_base import (
 )
 from smarc_msgs.action import BaseAction
 from smarc_msgs.msg import Topics as SmarcTopics
-from sam_control_msgs.msg import Topics as ControlTopics
 
 from tf2_geometry_msgs import do_transform_pose_stamped
 from tf2_ros import Buffer, TransformException, TransformListener
