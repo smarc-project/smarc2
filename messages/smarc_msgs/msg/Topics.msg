@@ -18,11 +18,12 @@ string ALTITUDE_TOPIC = 'smarc/altitude' #float32
 string HUMAN_LOG_TOPIC = 'smarc/human_log' #string
 string HUMAN_LOG_SIGNAL_TOPIC = 'smarc/human_log/signal' #bool
 
-
 string CHECK_GEOFENCE_SERVICE_TOPIC = 'smarc/srv/check_geofence' # geographic_msgs/srv/GetGeoPath
 string GEOFENCE_SERVICE_TOPIC = 'smarc/srv/geofence' # smarc_msgs/srv/BaseService, sets the geofence or turns it off
 string GEOFENCE_STATUS_TOPIC = 'smarc/geofence_status' # smarc_msgs/msg/GeofenceStatusStamped
 string GEOFENCE_POLYGONS_TOPIC = 'smarc/geofence_polygons' #smarc_msgs/msg/GeofencePolygonsStamped
+
+string CANCEL_EMERGENCY_SERVICE_TOPIC = 'smarc/srv/cancel_emergency'
 
 ################
 # WARA-PS Topics

@@ -17,7 +17,7 @@ using std::placeholders::_1;
 LoloCaptain::LoloCaptain(rclcpp::Node::SharedPtr node)
     : _node(std::move(node)),
       _cancel_emergency_server(
-          _node, "cancel_emergency",
+          _node, smarc_msgs::msg::Topics::CANCEL_EMERGENCY_SERVICE_TOPIC,
           std::bind(&LoloCaptain::cancel_emergency_callback, this, _1)) {
   _health_monitor = std::make_unique<HealthMonitor>(_node.get());
 
