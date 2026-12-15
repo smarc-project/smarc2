@@ -67,8 +67,7 @@ class Ros2WarapsVehicle:
         self._heartbeat_pub = node.create_publisher(String, Topics.WARA_PS_HEARTBEAT_TOPIC, 10)
         self._sensor_info_pub = node.create_publisher(String, Topics.WARA_PS_SENSOR_INFO_TOPIC, 10)
         # A sensor topic is created the first time a reading qualifies, so
-        # sensor_info only lists what this vehicle really has. Which sensors
-        # those are is only known at run time, hence a dict.
+        # sensor_info only lists what this vehicle really has.
         self._sensor_pubs: dict[str, Publisher] = {}
 
         node.create_subscription(GeoPoint, Topics.POS_LATLON_TOPIC, self._store_latlon, 10)
@@ -92,7 +91,7 @@ class Ros2WarapsVehicle:
         node.create_timer(1.0 / pulse_rate, self.publish_pulse)
         node.get_logger().info(f"waraps_vehicle '{robot_name}' ({self._agent.agent_type}) uuid {agent_uuid}, {pulse_rate} Hz")
 
-    # ---- inputs -------------------------------------------------------------
+    # ---- inputs --------------------------------------------------------------
 
     def _now_s(self) -> float:
         return self._node.get_clock().now().nanoseconds * 1e-9
@@ -120,7 +119,7 @@ class Ros2WarapsVehicle:
     def _store_officer_heard(self) -> None:
         self._officer_heard_s = self._now_s()
 
-    # ---- outputs ------------------------------------------------------------
+    # ---- outputs -------------------------------------------------------------
 
     def _publish_sensor(self, topic: str, text: str) -> None:
         if topic not in self._sensor_pubs:
@@ -131,8 +130,8 @@ class Ros2WarapsVehicle:
         return reading is not None and fresh(reading.stamp_s, now, self._stale_after_s)
 
     def current_levels(self, now: float) -> list[str]:
-        # Both levels are the officer's, so one check covers them. A stuck officer still has its
-        # publishers on the graph, so counting them would say it takes commands. Its health stops.
+        # A stuck officer still has its publishers on the graph, so counting them would say it
+        # takes commands. Its health stops.
         officer_alive = fresh(self._officer_heard_s, now, self._stale_after_s)
         return agent_levels(
             direct_execution=officer_alive,
@@ -148,7 +147,7 @@ class Ros2WarapsVehicle:
         self._heartbeat_pub.publish(String(data=heartbeat_json(self._agent, self.current_levels(now), now)))
 
         latlon = self._latlon
-        # A stale or NaN position is left out rather than sent as if it were current.
+        # A stale or NaN position is not sent.
         if self._is_fresh(latlon, now) and all_finite(latlon.latitude, latlon.longitude, latlon.altitude):
             self._publish_sensor(
                 Topics.WARA_PS_SENSOR_POSITION_TOPIC,

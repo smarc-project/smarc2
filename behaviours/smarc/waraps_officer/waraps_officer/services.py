@@ -58,14 +58,13 @@ class WarapsServices:
         self._publish_feedback = publish_feedback
         self._publish_execution_info = publish_execution_info
         self._publish_executing = publish_executing
-        # By ROS service name. A service heartbeats what an action server does (name, ros_name,
-        # last seen), so it is kept in the same record.
+        # By ROS service name.
         self.available: dict[str, HeardServer] = {}
         self.running: dict[str, HeardServer] = {}
         self._callers: dict[str, ServiceCaller] = {}
         self._pending: list[_PendingCall] = []
 
-    # ---- things other nodes say --------------------------------------------
+    # ---- inputs --------------------------------------------------------------
 
     def track_service(self, ros_name: str, now_s: float) -> None:
         service = record_from_heartbeat(ros_name, now_s)
@@ -91,7 +90,6 @@ class WarapsServices:
         if service is None:
             self._respond(command, TaskResponse.FAILED, 'service not available')
             return
-        # poll stores the answer and reply_to_calls on this tick sends it.
         pending = _PendingCall(command, now_s)
         self._pending.append(pending)
 
@@ -115,7 +113,7 @@ class WarapsServices:
             feedback=feedback,
         ))
 
-    # ---- time ---------------------------------------------------------------
+    # ---- timer work ----------------------------------------------------------
 
     def publish_status(self, now_s: float) -> None:
         forget_silent(self.available, now_s, self._liveliness_s)
@@ -134,9 +132,7 @@ class WarapsServices:
     def reply_to_calls(self, now_s: float) -> None:
         """Reply to each call its service answered, and fail one that waited past the timeout.
 
-        An accepted call answers finished, not running: a service sends one response and
-        never a second one, so running would wait for an end that does not come. Whether
-        the service keeps doing something is on its running heartbeat, in services-executing.
+        A service sends one response, so an accepted call is finished as soon as its service answers.
         A service that answers after its timeout was already reported failed: the call is
         gone by then, so that answer is dropped.
         """
@@ -148,7 +144,7 @@ class WarapsServices:
                 self._respond(pending.command, response, reason)
             elif now_s - pending.sent_s > self._answer_timeout_s:
                 self._respond(pending.command, TaskResponse.FAILED, 'service did not answer')
-                # The slot still holds the call. Drop it, or the client stays on this one.
+                # Drop the call, or the client stays busy with it.
                 if pending.cancel is not None:
                     pending.cancel()
             else:

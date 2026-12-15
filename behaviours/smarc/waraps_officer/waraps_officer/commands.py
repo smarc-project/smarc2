@@ -29,7 +29,7 @@ def parse_json_object(text: str) -> dict:
 
 @dataclass(frozen=True)
 class Rejection:
-    """A command the officer will not run. task_uuid is the start-tst's tst-uuid, or empty when the command has none."""
+    """A command the officer will not run. task_uuid is the command's task-uuid or tst-uuid, or empty."""
     com_uuid: str
     task_uuid: str
     reason: str
@@ -205,7 +205,7 @@ def _parse_signal_unit(command: dict, com_uuid: str) -> SignalUnit | Rejection:
 
 
 def _action_name(task: dict, com_uuid: str, task_uuid: str) -> str | Rejection:
-    """The action to start. A custom-task names it in params.action-name instead of name."""
+    """The action to start. For a custom-task it is params.action-name."""
     name = task.get('name')
     if name != 'custom-task':
         return name

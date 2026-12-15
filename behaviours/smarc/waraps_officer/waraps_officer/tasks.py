@@ -47,7 +47,7 @@ def waraps_name(ros_name: str) -> str:
 
 @dataclass(frozen=True)
 class HeardServer:
-    """An action server or a service the officer heard heartbeat. Both heartbeat the same thing: the ROS name."""
+    """An action server or a service the officer heard heartbeat."""
     name: str
     ros_name: str
     last_seen: float

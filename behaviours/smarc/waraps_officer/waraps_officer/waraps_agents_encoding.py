@@ -3,8 +3,7 @@
 ``mirrored_agents`` finds other agents the bridge has mirrored. The bridge
 publishes ``/<agent>/waraps/sensor/*`` from our vehicle's namespace, so the
 publisher-under-root filter in ``node_string_topics_under`` hides every one
-of them. The prefix and the position topic are the Topics constants, matched
-whole.
+of them.
 """
 
 import json
@@ -42,7 +41,7 @@ def parse_geopoint(text: str) -> GeoSample | None:
     """A WARA-PS GeoPoint JSON object, or None when the three fields are missing.
 
     A ``type`` other than ``GeoPoint`` is kept on ``unexpected_type`` and the
-    numbers are still returned. The C++ node warned and used them.
+    numbers are still returned.
     """
     try:
         payload = json.loads(text)
