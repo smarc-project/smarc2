@@ -14,7 +14,11 @@
 using std::placeholders::_1;
 
 
-LoloCaptain::LoloCaptain(rclcpp::Node::SharedPtr node) : _node(std::move(node)) {
+LoloCaptain::LoloCaptain(rclcpp::Node::SharedPtr node)
+    : _node(std::move(node)),
+      _cancel_emergency_server(
+          _node, "cancel_emergency",
+          std::bind(&LoloCaptain::cancel_emergency_callback, this, _1)) {
   _health_monitor = std::make_unique<HealthMonitor>(_node.get());
 
   declare_parameters();
@@ -59,6 +63,14 @@ void LoloCaptain::timer_callback() {
 
   if(_health_monitor->update(ignore_health_check) != smarc_msgs::msg::Topics::VEHICLE_HEALTH_READY)
     send_idle();
+}
+
+// -----------------------------------------------------------------------
+smarc_action_base_cpp::GentlerServiceServer::SetVerdict LoloCaptain::cancel_emergency_callback(
+    const smarc_action_base_cpp::GentlerServiceServer::Json & /*params*/) {
+  _health_monitor->cancelAbort();
+  RCLCPP_INFO(_node->get_logger(), "Emergency cancelled");
+  return true;
 }
 
 // -----------------------------------------------------------------------

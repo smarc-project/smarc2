@@ -12,6 +12,7 @@ find_package(nav_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(lolo_msgs REQUIRED)
 find_package(smarc_msgs REQUIRED)
+find_package(smarc_action_base_cpp REQUIRED)
 
 add_executable(lolo_captain_cpp
   src/main.cpp
@@ -29,6 +30,7 @@ target_link_libraries(lolo_captain_cpp
   ${std_msgs_TARGETS}
   ${smarc_msgs_TARGETS}
   ${lolo_msgs_TARGETS}
+  smarc_action_base_cpp::gentler_service_server
   )
 
 install(TARGETS

@@ -6,10 +6,9 @@
 #define LOLO_CAPTAIN_CPP__LOLO_CAPTAIN_HPP_
 
 #include <memory>
-
 #include "rclcpp/rclcpp.hpp"
-
 #include "std_msgs/msg/float32.hpp"
+#include "smarc_action_base_cpp/gentler_service_server.hpp"
 
 #include "lolo_captain_cpp/health_monitor.hpp"
 
@@ -23,6 +22,11 @@ class LoloCaptain {
 
  private:
   rclcpp::Node::SharedPtr _node;
+
+  // cancel_emergency service: ends an abort
+  smarc_action_base_cpp::GentlerServiceServer _cancel_emergency_server;
+  smarc_action_base_cpp::GentlerServiceServer::SetVerdict cancel_emergency_callback(
+      const smarc_action_base_cpp::GentlerServiceServer::Json & params);
 
   bool ignore_health_check = false;
 

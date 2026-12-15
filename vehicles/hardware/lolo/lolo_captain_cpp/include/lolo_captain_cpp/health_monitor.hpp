@@ -6,15 +6,12 @@
 #define LOLO_CAPTAIN_CPP__HEALTH_MONITOR_HPP_
 
 #include <cstdint>
-
 #include "rclcpp/rclcpp.hpp"
-
 #include "std_msgs/msg/int8.hpp"
 #include "std_msgs/msg/float32.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "std_msgs/msg/empty.hpp"
 #include "smarc_msgs/msg/topics.hpp"
-
 #include "smarc_msgs/msg/geofence_status_stamped.hpp"
 
 //Leaky bucket used to filter intermittent errors.
@@ -71,6 +68,9 @@ class HealthMonitor {
   // Health state from the last call to update()
   int8_t getHealth() const;
 
+  // End an abort before abort_recovery_time has passed
+  void cancelAbort() { aborted = false; }
+
   //Settings
   void setDiveDepthThreshold(float value) { dive_depth_threshold = value; }
   float getDiveDepthThreshold() const { return dive_depth_threshold; }
@@ -97,7 +97,7 @@ class HealthMonitor {
   float altitude_limit_at_speed = 1.5; //(ENU)
   double max_diveTime = 1800; //s
   float max_depth = 12; //m, positive down (smarc/depth)
-  float abort_recovery_time = 10; //s
+  float abort_recovery_time = 300; //5 min
 
   rclcpp::Node * _node; // Owning node, outlives this object
 
