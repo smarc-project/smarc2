@@ -5,7 +5,7 @@ import sys
 import tf2_ros
 
 from rclpy.node import Node
-from tf_transformations import euler_from_quaternion
+from transforms3d.euler import euler2quat, quat2euler
 
 # Dirty dirty workaround to how ROS2 installs things
 # while also allowing running this file from the command line
@@ -55,15 +55,8 @@ class ControllerController:
 
         translation = self._last_tf_stamped.transform.translation
         posi = [translation.x, translation.y]
-        # tf2 does not have transformations in it anymore, so we gotta use this instead
-        # http://matthew-brett.github.io/transforms3d/reference/transforms3d.euler.html#transforms3d.euler.quat2euler
-        # https://github.com/DLu/tf_transformations
-        # ros-humble-tf-transformations -> tf-transformations in package.xml
-        # pip3 install transforms3d -> python-transforms3d-pip in package.xml
-        # tf_transformations basically uses transforms3d under the hood for everything, but wraps it
-        # to look like the old tf functions. this will be very useful for porting.
         xyzw = self._last_tf_stamped.transform.rotation
-        rpy = euler_from_quaternion([xyzw.x, xyzw.y, xyzw.z, xyzw.w])
+        rpy = quat2euler([xyzw.w, xyzw.x, xyzw.y, xyzw.z])
         model.set_pose(posi, rpy[2])
 
 
