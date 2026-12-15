@@ -2,6 +2,7 @@ import rclpy
 import numpy as np
 from rclpy.node import Node
 from rclpy.executors import MultiThreadedExecutor
+from rcl_interfaces.msg import ParameterDescriptor, FloatingPointRange, SetParametersResult
 from dji_msgs.msg import Links as DJILinks
 from dji_msgs.msg import Topics as DJITopics
 
@@ -9,7 +10,7 @@ from geometry_msgs.msg import WrenchStamped, TwistStamped
 from smarc_action_base.gentler_action_server import GentlerActionServer
 from alars.alars_common import DroneState
 
-from tf2_ros import Vector3Stamped
+from geometry_msgs.msg import Vector3Stamped
 
 LOOP_FREQUENCY = 10  # Hz
 
@@ -22,8 +23,11 @@ class BalloonModeAction():
         self._node = node
         def string_param(name: str, default: str) -> str:
             return self._node.declare_parameter(name, default).get_parameter_value().string_value
-        def double_param(name: str, default: float) -> float:
-            return self._node.declare_parameter(name, default).get_parameter_value().double_value
+        def double_param(name: str, default: float, min_value: float, max_value: float, description: str = '') -> float:
+            descriptor = ParameterDescriptor(description=description, 
+                                            read_only=False, 
+                                            floating_point_range=[FloatingPointRange(from_value=min_value, to_value=max_value, step=0.00)])
+            return self._node.declare_parameter(name, default, descriptor).get_parameter_value().double_value
         
         self._robot_name = string_param('robot_name', 'M350')
         self.BASE_FLAT_FRAME = self._robot_name +'/' + DJILinks.BASE_FLAT
@@ -45,13 +49,15 @@ class BalloonModeAction():
             qos_profile= 10
         )
         # control variables
-        self._last_angle = None # error for the PD controller
-        self._min_force_magnitude = double_param('min_force_magnitude', 1.0)
-        self._min_angle = double_param('min_angle', 0.3)
-        self.max_vel = double_param('max_vel', 1.0)
-        # PD controller gains
-        self._K_p = double_param('K_p', 0.5)
-        self._K_d = double_param('K_d', 0.05)
+        self._last_angle = None # error for the PID controller
+        self._i_term = 0.0 # integral term for the PID controller
+        self._min_force_magnitude = double_param('min_force_magnitude', 1.0, 0.0, 20.0, 'Minimum force magnitude to consider')
+        self._min_angle_deg = double_param('min_angle_deg', 5.0, 0.0, 45.0, 'Minimum angle to consider')
+        self._max_vel = double_param('max_vel', 1.0, 0.0, 5.0, 'Maximum velocity amplitude to publish')
+        # PID controller gains
+        self._K_p = double_param('K_p', 2.0, 0.0, 10.0, 'Proportional gain for the PID controller')
+        self._K_d = double_param('K_d', 0.0, 0.0, 10.0, 'Derivative gain for the PID controller')
+        self._K_i = double_param('K_i', 0.0, 0.0, 10.0, 'Integral gain for the PID controller')
 
         self._as = GentlerActionServer(
             node,
@@ -64,7 +70,11 @@ class BalloonModeAction():
             loop_frequency=LOOP_FREQUENCY
         )
 
+
+        self._node.add_on_set_parameters_callback(self._on_parameter_set_callback)
+
         self._last_pubbed_vel = None
+
 
     @property
     def now(self):
@@ -81,28 +91,38 @@ class BalloonModeAction():
     def _prepare_loop(self) -> None:
         self._node.get_logger().info("Preparing loop for action execution")
         self._last_angle = None
+        self._i_term = 0.0
 
     def _loop_inner(self) -> tuple[bool | None, str]:
         # project the rope force onto the horizontal plane
-        f_xy = np.linalg.norm(self._rope_force[:2])
-        angle = np.arctan2(f_xy, -self._rope_force[2])
+        force = self._rope_force
         if self.now - self._last_sub_time > rclpy.duration.Duration(seconds=self._rope_force_timeout):
                 self._node.get_logger().warn("Rope force data timeout. Stopping the drone.")
                 return False, 'Rope force data timeout. Stopping the drone.'
+        f_xy = np.linalg.norm(force[:2])
+        angle = np.arctan2(f_xy, -force[2])
         if self._last_angle is None:
             self._last_angle = angle
-        if angle < self._min_angle:
+        min_angle_rad = np.deg2rad(self._min_angle_deg)
+        if angle < min_angle_rad:
+            self._i_term = 0.0
             self._last_angle = angle
             return None, ''
-        if np.linalg.norm(self._rope_force) < self._min_force_magnitude:
+        if np.linalg.norm(force) < self._min_force_magnitude:
+            self._i_term = 0.0
             self._last_angle = angle
             return None, ''
-        amplitude = self._K_p * (angle - self._min_angle) + self._K_d * (angle - self._last_angle)/(1/LOOP_FREQUENCY)
-        self._last_angle = angle
-        # limit the amplitude to max_vel
-        amplitude = np.clip(amplitude, -self.max_vel, self.max_vel)
+        dt = 1/LOOP_FREQUENCY
+        error = angle - min_angle_rad
+        self._i_term += self._K_i * error * dt
+        amplitude = self._K_p * error + self._K_d * (angle - self._last_angle) / dt + self._i_term
+        saturated = np.clip(amplitude, -self._max_vel, self._max_vel) # limit the amplitude to max_vel
+        if self._K_i > 0.0 and saturated != amplitude:
+            self._i_term -= (amplitude - saturated) * dt # anti-windup
+            self._i_term = max(self._i_term, 0.0) # avoid negative integral
         # create a velocity vector in the direction of the rope
-        vel = amplitude * self._rope_force[:2] / f_xy 
+        self._last_angle = angle
+        vel = saturated * force[:2] / f_xy if f_xy > 1e-6 else np.zeros(2)
         self._publish_velocity(vel[0], vel[1])
         self._last_pubbed_vel = vel
         return None, ''
@@ -138,6 +158,23 @@ class BalloonModeAction():
         force_vector.vector.z = force.wrench.force.z
         res = self._drone_state.vector_stamped_in_base_flat(force_vector)
         return res
+
+    def _on_parameter_set_callback(self, params):
+        for param in params:
+            if param.name == 'min_force_magnitude':
+                self._min_force_magnitude = param.value
+            elif param.name == 'min_angle_deg':
+                self._min_angle_deg = param.value
+            elif param.name == 'max_vel':
+                self._max_vel = param.value
+            elif param.name == 'K_p':
+                self._K_p = param.value
+            elif param.name == 'K_d':
+                self._K_d = param.value
+            elif param.name == 'K_i':
+                self._K_i = param.value
+        self._node.get_logger().info(f"Parameters updated.")
+        return SetParametersResult(successful=True)
 
 
 
