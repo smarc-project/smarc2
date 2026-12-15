@@ -28,7 +28,7 @@ from tf2_ros.transform_listener import TransformListener
 
 from message_filters import Subscriber, ApproximateTimeSynchronizer
 
-from tf_transformations import euler_from_quaternion
+from transforms3d.euler import quat2euler
 
 try:
     from .IDivePub import IDivePub, MissionStates
@@ -181,7 +181,7 @@ class DiveSub():
 
     def _pitch_cb(self, msg):
         quat = np.array([msg.orientation.w, msg.orientation.x, msg.orientation.y, msg.orientation.z])
-        rpy = euler_from_quaternion(quat,axes='sxyz')
+        rpy = quat2euler(quat, axes='sxyz')
         self._pitch = rpy[1]
 
     def _ctrl_synch_cb(self, vbs_fb_msg: PercentStamped, lcg_fb_msg: PercentStamped,
@@ -313,7 +313,7 @@ class DiveSub():
 
     def get_pitch_setpoint(self):
         if self._waypoint_in_body is not None:
-            rpy = euler_from_quaternion([
+            rpy = quat2euler([
                 self._waypoint_global.pose.orientation.x,
                 self._waypoint_global.pose.orientation.y,
                 self._waypoint_global.pose.orientation.z,
@@ -374,14 +374,14 @@ class DiveSub():
 
     def get_pitch(self):
         if self._transformed_state_to_dr:
-            rpy = euler_from_quaternion([
+            rpy = quat2euler([
                 self._states_in_dr.pose.pose.orientation.x,
                 self._states_in_dr.pose.pose.orientation.y,
                 self._states_in_dr.pose.pose.orientation.z,
                 self._states_in_dr.pose.pose.orientation.w])
             return rpy[1]
         else:
-            rpy = euler_from_quaternion([
+            rpy = quat2euler([
                 self._states.pose.pose.orientation.x,
                 self._states.pose.pose.orientation.y,
                 self._states.pose.pose.orientation.z,

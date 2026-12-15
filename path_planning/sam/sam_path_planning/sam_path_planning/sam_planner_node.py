@@ -9,7 +9,6 @@ from scipy.spatial.transform import Rotation as R
 from geometry_msgs.msg import PoseStamped, TransformStamped
 from nav_msgs.msg import Odometry, Path
 from tf2_ros import Buffer, TransformListener, TransformException
-from tf_transformations import quaternion_from_euler
 from rclpy.executors import MultiThreadedExecutor
 from rcl_interfaces.msg import ParameterDescriptor
 from auv_control_msgs.msg import Topics as ControlTopics
