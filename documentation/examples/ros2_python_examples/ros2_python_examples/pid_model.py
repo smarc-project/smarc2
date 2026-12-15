@@ -7,8 +7,8 @@ try:
     from .sam_view import SAMView # for ROS2
     from .geometry.vector2 import vec2_directed_angle
 except:
-    from sam_view import SAMView # for terminal running
-    from geometry.vector2 import vec2_directed_angle
+    from documentation.examples.ros2_python_examples.ros2_python_examples.sam_view import SAMView # for terminal running
+    from documentation.examples.ros2_python_examples.ros2_python_examples.geometry.vector2 import vec2_directed_angle
 
 import numpy as np
 

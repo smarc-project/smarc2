@@ -19,7 +19,7 @@ This reduces duplicate and unneeded parameters and strings that can lead to "stu
 This way, if two nodes share a topic (literally the point of a topic) we can be certain that they are using the same string without thinking about it.
 This is a common design for basically all multi-author software.
 
-See [sam_msgs.msg::Topics](./sam_msgs/msg/Topics.msg) and [this example node](../examples/ros2_python_examples/ros2_python_examples/sam_view.py).
+See [sam_msgs.msg::Topics](./sam_msgs/msg/Topics.msg) and [this example node](../documentation/examples/ros2_python_examples/ros2_python_examples/sam_view.py).
 
 This also makes it very easy for IDEs to auto-suggest you the topics~
 

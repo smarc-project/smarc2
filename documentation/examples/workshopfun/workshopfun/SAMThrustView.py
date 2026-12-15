@@ -9,7 +9,7 @@ from sam_msgs.msg import Topics as SamTopics
 try:
     from .IThrustView import IThrustView
 except:
-    from IThrustView import IThrustView
+    from documentation.examples.workshopfun.workshopfun.IThrustView import IThrustView
 
 class SAMThrustView(IThrustView):
     """

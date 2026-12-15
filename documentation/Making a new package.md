@@ -1,12 +1,13 @@
-># Porting a package from ROS to ROS2?
->I heavily recommend doing this by first creating a fresh new package [like below](#creating-a-new-ros2-package-for-smarc2). 
+# Porting a package from ROS to ROS2?
+
+>I heavily recommend doing this by first creating a fresh new package following this file.
 >This will create the bare minimums that you need with examples in every file.
 >Then copy the _functionality_ of the old package to the new one.
 >Then check out [this mini tutorial](./Porting%20a%20package.md) for more depth.
 > 
 >You can use [my journey notes](./media/SAM%20Humble%20Port.png) as a guide.
 >It has links to related online documentation and the errors that I received and how I resolved them.
->See [the ported sam_basic_controllers package](../examples/sam_basic_controllers/) for an example ported package.
+>See [the ported sam_basic_controllers package](./examples/sam_basic_controllers/) for an example ported package.
 
 
 # Creating a new ROS2 package for SMaRC2
@@ -28,12 +29,12 @@ You can check out packages in [the messages directory](../messages/) for example
 If your package is _pure_ python, then use `ament_python`.
 Pure python packages do not have `CMakeLists.txt`, instead they use `setup.py` to define where files should be installed. 
 If something is not found, always start checking if that something is told where to go when building in `setup.py`.
-Check out the [ros2_python_examples](../examples/ros2_python_examples/) package as well as [this workshop](./ROS2%20Workshop.md).
+Check out the [ros2_python_examples](./examples/ros2_python_examples/) package as well as [this workshop](./ROS2%20Workshop.md).
 Also check [the python imports guide](./Python%20imports.md) if you're coming from ROS1.
 
 
 If your package is a mix of C++ and python (**avoid this in the first place!**) then use `ament_cmake` and modify the `package.xml` and `CMakeLists.txt` to have `ament_cmake_python` manually.
-See [the ported sam_basic_controllers package](../examples/sam_basic_controllers/)
+See [the ported sam_basic_controllers package](./examples/sam_basic_controllers/)
 
 
 ## Messages
@@ -72,7 +73,7 @@ Ignore the `packages-select` part to run _all_ tests in the colcon workspace.
 ### Python
 Follow [the ROS-Humble tutorial](https://docs.ros.org/en/humble/Tutorials/Intermediate/Testing/Python.html)
 
-[ros2_python_examples](../examples/ros2_python_examples/test/) has one file that has 2 tests, one that will always fail and one that will always succeed. 
+[ros2_python_examples](./examples/ros2_python_examples/test/) has one file that has 2 tests, one that will always fail and one that will always succeed. 
 Notice the lack of auto-generated `flake8`, `pep` and `copyright` tests.
 These are usually a little too strict about formatting and such, so either learn to modify them to check the things you care about or simply remove them to reduce the nagging.
 

@@ -1,106 +1,86 @@
-# SMaRC 2 for ROS 2 Humble
-This is the repository of packages for ROS Humble.
-Each of the following directories also include more detailed readmes within.
+# SMaRC 2 for ROS2
 
-## [Fresh install? Start here.](/documentation/Installing%20ROS2.md)
-[This document](/documentation/Installing%20ROS2.md) has step-by-step instructions to get things running.
+## Quick start
 
-## [New to git? Git gud here.](/documentation/Contributing.md)
+- [Install ROS2](/documentation/Installing%20ROS2.md)
+- [Create a new package](/documentation/Making%20a%20new%20package.md)
+- [Use git](/documentation/How%20to%20git.md)
+- [Ask for help effectively](/documentation/how_to_ask_for_help.md)
+- [Example action for a robot](/documentation/examples/SuperSimpleActionServer.py): 
+Action server that hides ALL of the ROS from your beautiful control implementations. 
+It works with [the officer](/behaviours/smarc/waraps_officer/launch/waraps_officer.launch) out of the box.
+- [Check the SMaRChitecture](/documentation/Smarchitecture.md):
+An overview of the software architecture that we use across different vehicles. Useful to find out what level of abstraction you require.
 
 
-## [Making a new Action for a robot? Check this example out](/examples/SuperSimpleActionServer.py)
-[This example](/examples/SuperSimpleActionServer.py) implements an action server that hides ALL of the ROS from your beautiful control implementations. 
-It works with [the officer](./behaviours/smarc/waraps_officer/launch/waraps_officer.launch) out of the box.
+## Common functions and libraries
+- `transforms3d` for transformations and conversions, particularly between euler and quaternion orientations.
+- `smarc_georef_cpp` ([readme](/utilities/smarc_georef_cpp/README.md)) for all latlon-utm related needs. Especially for python packages, use this library instead of a `tf_buffer`.
+- `str_json_mqtt_bridge` ([readme](/utilities/str_json_mqtt_bridge/README.md)) will mirror strings under `/<robot_name>/waraps/sensor/` (`smarc_msgs::Topics.WARA_PS_SENSOR_PREFIX`) into mqtt. Useful when you want to see some bespoke sensor on your front-end without configuring much.
+- `yolo_ros` ([readme](/perception/smarc_yolo/yolo_ros/README.md)) we have added a few things to the base `yolo_ros` package, particularly if you need to detect SAM.
 
 
-## [The general architecture of smarc2](/documentation/Smarchitecture.md)
-An overview of the general ideas and structures that we use across different vehicles.
 
-## Folder structure
+## Things in this repo
 
-Add more directories as needed.
+**In general:**
+- [Submodules](/documentation/Working%20with%20submodules.md):
+Runs on _a specific setup_, like ONLY the SAM harware or ONLY the sim. 
+Only select few will ever need this. 
+Probably requires special care to use beyond rosdep install.
 
-The main consideration is: where will this run, who will this be run by?
-
-- Make submodule ([see docs](./documentation/Working%20with%20submodules.md)) if:
-  - It only runs on _a specific setup_, like ONLY the sam harware or ONLY the sim.
-  - It is a single-use "I just need this data once and then I will forget about it" kind of thing
-
-- Make a normal dir if:
-  - It can be run anywhere. Like localization and control stuffs.
-  - It does not do anything until manually invoked. Like GUI stuff.
+- Part of smarc2 repo normally:
+It can be run by anyone without special installation or hardware requirements or it does not do anything (including failing build) until manually invoked.
 
 - If it is a vehicle-specific _anything_, make a folder with vehicles name in the relevant top-level directory for it. Ex: `sam_diving_controller` lives under `behaviours/sam/sam_diving_controller`.
 
-## Stuff in this repo
+**Folders:**
+- [.github/workflows](/.github/workflows/): 
+Home of CI.
+It is heavily recommended to produce at the very least some smoke tests for your robot.
 
-### [Behaviours](/behaviours/)
+- [Behaviours](/behaviours/): 
 High-level constructs like action servers and the WARA-PS officer.
-These usually rely on many other packages to function.
+These usually rely on many other packages to function. 
 
-### [Docker](/docker/)
-Docker-related stuff. Like dockerfiles and other such artifacts.
+- [Docker](/docker/): 
+Dockerfiles and scripts for them.
 
-### [Documentation](/documentation/)
-A good starting point if you would like to start writing some code to run on a robot.
-Check [this basic tutorial on creating a package](./documentation/Making%20a%20new%20package.md) to start your journey into Ros Humble.
+- [Documentation](/documentation/): 
+Reading material.
+Includes diagrams, example code, tutorials, media.
 
-Images, diagrams, pdfs, text that describe larger concepts that apply to multiple packages.
+- [External equipment](/external_equipment/):
+Packages that are for things other than our robots.
 
-Tutorials and such also go here.
+- [External packages](/external_packages/):
+Packages that we have not developed ourlseves entirely.
+Not always for a robot to run.
 
-Individual packages should have their own documentation in their readme files.
+- [Messages](/messages/):
+All ROS message, action and service definitions.
+Split message packages depending on their use context, so we can ignore selectively when building.
 
-### [Examples](/examples/)
-Where example nodes and code go. These are not meant to be ran on a robot, and usually their performance is not the point.
-If you had to give a piece of code out more than once, it should live here.
+- [Navigation](/navigation/):
+Packages related to DR, localization and mapping.
 
-### [External equipment](/external_equipment/)
-Packages/repos to use equipment not directly linked to one vehicles (i.e UW GPS, Mocap)
-
-### [External packages](/external_packages/)
-Packages that we have not developed ourlseves entirely, but rely on.
-Maybe with edits from us that are not available upstream.
-**Always check the license of the package you put here!**
-
-
-### [Messages](/messages/)
-All ROS message, action and service definitions should live here.
-Put them in appropriate packages, like sam-hardware specific stuff in sam_msgs and so on.
-
-Splitting messages into multiple packages depending on their use context is very, very welcome.
-If some messages are basically used only "internally", that set of messages should be in their own package here.
-An example would be "BT messages" that only the behaviour tree interacts with. Or "SLAM messages" used for communication between some slam-related nodes and nowhere else.
-
-### [Navigation](/navigation/)
-Packages related to DR localization and mapping.
-
-### [Perception](/perception/)
+- [Perception](/perception/):
 Packages related to processing of sensors, like cameras, sonars etc.
-Nodes that produce input for navigation usually.
+These nodes usually produce input for navigation or control usually.
 
-### [Scripts](/scripts/)
-Where scripts for ease-of-use are stored.
+- [Scripts](/scripts/):
+Scripts that do not really belong in any ros package.
+Vehicle bringups.
 
-Vehicle bringups also live here.
+- [Simulation](/simulation/):
+Our Unity simulation and related scripts.
 
-### [Simulation](/simulation/)
-This is where our simulation-related packages live.
-If something is required ONLY for the sim and not anywhere else, that thing should be in here.
-Similar to Sam, **these are submodules.**
-From the perspective of ROS, simulation is just another robot.
+- [Utilities](/utilities/):
+Shared, general-pupose packages.
+Some commonly used ones: `smarc_georef_cpp`, `expect_topics`, `str_json_mqtt_bridge`, `geofence_checker`
 
-### [Utilities](/utilities/)
-Packages that by themselves aren't very useful, but contain commonly used things like LATLON <-> UTM conversion services, simple motion planners like a dubins vehicle and similar.
+- [Vehicles](/vehicles/)
+URDFs, captains and similar vehicle-specific drivers, usually as submodules.
 
-### [Vehicles](/vehicles/)
 
-#### [Descriptions](/vehicles/descriptions/)
-URDF files and the accompanying models of individual robots.
-These are depended on by many packages and should require no dependencies.
-
-#### [Hardware](/vehicles/hardware/)
-Vehicles's hardware-specific packages. 
-It is likely that these packages will not compile or run on anything but the real hardware.
-**These should be set up as submodules.**
 

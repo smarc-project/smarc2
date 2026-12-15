@@ -26,7 +26,7 @@ You only need to move over the dependencies you had in ROS1 over here.
 
 ### CMakeLists.txt
 If you have this, this is where most of the changes are.
-Check [the ported package](../examples/sam_basic_controllers/CMakeLists.txt) to see how both C++ and Python stuff is defined now.
+Check [the ported package](./examples/sam_basic_controllers/CMakeLists.txt) to see how both C++ and Python stuff is defined now.
 
 #### Setup.py
 It should be the case that you don't have a CMakeLists.txt file for your pure-python package. You should instead have `setup.py`.
@@ -67,7 +67,7 @@ Yaml parameter files also allow you to use ONE file for many nodes' parameters. 
 
 **Recommended design pattern:** Please check [the model-view-controller design](./media/ROS2%20Node%20Design.png) and implement it in your new and shiny ROS2 package, such that we reduce the likelihood of ending up in the same spaghetti we were in ROS1 ;)
 
-**Example:** [This minimal ros2 example](../examples/ros2_python_examples/ros2_python_examples/) should provide you the general idea of how and why. It is heavily commented, with multiple different examples of doing the same thing for you to pick and choose.
+**Example:** [This minimal ros2 example](./examples/ros2_python_examples/ros2_python_examples/) should provide you the general idea of how and why. It is heavily commented, with multiple different examples of doing the same thing for you to pick and choose.
 
 **Python imports:** Python3 under ROS2 needs some amount of extra care when importing things. Read [this guide here](./Python%20imports.md) to see how/why/what.
 
@@ -91,9 +91,3 @@ At the very least, your readme should contain:
 
 ## Step 6: Tests
 Since you probably had to change a pile of stuff, and even (**hopefully**) changed the architecture a little, this is the perfect opportunity to write some tests for your stuff!
-
-Again, [this minimal ros2 example](../examples/ros2_python_examples/test) is relevant. 
-[test_testing.py](../examples/ros2_python_examples/test/test_testing.py) shows the absolute minimum examples of two tests, one that fails and one that passes all the time.
-
-
-> TODO(Ozer) integration tests

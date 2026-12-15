@@ -10,5 +10,5 @@ An example implementation of how to write an action server that the officer can 
 A simple example of how to structure a ros2 node in smarc2.
 
 (Zooming in recommended)
-![ros2_node_design](../documentation/media/ROS2%20Node%20Design.png)
+![ros2_node_design](../media/ROS2%20Node%20Design.png)
 

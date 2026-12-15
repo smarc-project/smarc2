@@ -1,5 +1,5 @@
 # Installing ROS2
-
+[Check this if you are porting a ROS1 package](./Porting%20a%20package.md)
 
 ## Step 0: Install ROS-Humble
 We use ROS Humble, since it is the current LTS version.
@@ -13,7 +13,7 @@ Like with ROS1, setup a workspace. Usually `colcon_ws`.
 Notice that ROS2 moved from catkin to colcon for its build process, and there are some minor differences from a user standpoint.
 
 #### One-stop-shop
-Coped from the official instructions above, for ubuntu 22.04, installing ROS2 from scratch:
+Copied from the official instructions above, for ubuntu 22.04, installing ROS2 from scratch:
 
 ```bash
 sudo apt update && sudo apt upgrade
@@ -103,7 +103,7 @@ rosdep update
 ### Dependencies of this repo
 ```bash
 cd colcon_ws
-./src/smarc2/scripts/rosdep_install_from_src.sh
+rosdep install --from-paths src --rosdistro humble -y --ignore-src
 ```
 
 ### Build
@@ -133,6 +133,4 @@ In any terminal you want to use ros in.
   - TODO: This seems to be required by only the tf_transformations package that we used during our move from ros1 to ros2. We should really migrate to transforms3d instead.
 
 
-## [Continue with porting](./Porting%20a%20package.md)
-
-## [Continue with a new package](./Making%20a%20new%20package.md)
+# [Continue with a new package](./Making%20a%20new%20package.md)

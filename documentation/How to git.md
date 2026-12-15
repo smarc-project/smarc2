@@ -1,6 +1,3 @@
-# How to contribute to this repo
-> Updated: 21st of May 2026
-
 # Quick `git` intro
 
 ## `git log` is your friend
@@ -55,13 +52,6 @@ Date:   Thu May 21 09:11:46 2026 +0200
   - Sets this local branch to track the remote branch
 
 
-
-## `smarc2` only has one branch, `humble`. 
-- Only few people have access to this repo.
-- We might move to `jazzy` one day. Maybe when Orins get it.
-
-
-
 ## The "happy path"
 
 ### A) 1-time setup
@@ -82,8 +72,8 @@ Date:   Thu May 21 09:11:46 2026 +0200
 - `git push <YOUR_NAME>/<my_amazing_feature>`
 
 ### D) Once happy with work
-- On github, make a pull request (PR) from `YOUR_NAME/my_amazing_feature` into `smarc2/humble`
-- People that can merge your PR will get an email about this usually. You can also bother them on slack (usually Niklas or Ozer)
+- On github, make a pull request (PR) from `YOUR_NAME/my_amazing_feature` into `smarc2/humble` or `smarc2/jazzy`
+- People that can merge your PR will get an email about this usually. You can also bother them on slack (Niklas or Ozer)
 - `smarc2` maintainers will _squash_ and merge your PR.
 - You optionally delete `my_amazing_feature` branch (`git branch -D my_amazing_feature`)
 - Go to B.

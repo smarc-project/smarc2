@@ -11,9 +11,9 @@ try:
     from .controller_controller import ControllerController
 except:
     # Terminal
-    from pid_model import  PIDModel
-    from sam_view import SAMView
-    from controller_controller import ControllerController
+    from documentation.examples.ros2_python_examples.ros2_python_examples.pid_model import  PIDModel
+    from documentation.examples.ros2_python_examples.ros2_python_examples.sam_view import SAMView
+    from documentation.examples.ros2_python_examples.ros2_python_examples.controller_controller import ControllerController
 
 def main():
     rclpy.init(args=sys.argv)

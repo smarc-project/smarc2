@@ -22,4 +22,4 @@ This folder contains documentation that applies to larger concepts and construct
 
 ## Media 
 
-Place images, pdfs and such in this subfolder. You can link to them with `[text](../documentation/media/FILE.EXTENSION)` in your files. [Here](../examples/README.md) is an example.
+Place images, pdfs and such in this subfolder. You can link to them with `[text](../documentation/media/FILE.EXTENSION)` in your files. [Here](./examples/README.md) is an example.

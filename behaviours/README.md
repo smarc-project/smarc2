@@ -1,14 +1,10 @@
 # Behaviours
 This folder contains the high-level behaviours that our robots can perform. `waraps_officer` is what starts them.
 
-## smarc_action_base
-A wrapper around ROS2 Action server/client that hides away a lot of the asynchronous programming complexity from the end user. It enforces the implementation of callbacks through Python's Abstract Base Class decorators. This forces the user to implement all that is necessary from the outset for a action server/client.
+## smarc/smarc_action_base(_cpp)
+A wrapper around ROS2 Action server/client that hides away a lot of the asynchronous programming complexity from the end user. It enforces the implementation of callbacks.  This forces the user to implement all that is necessary from the outset for a action server/client.
 
-**If you are writing an action server for the officer, check out `../examples/SuperSimpleActionServer.py`, which implements `gentler_action_server.py`.**
+**If you are writing an action server, check out [the super simple action server](../documentation/examples/SuperSimpleActionServer.py)**
 
-## GoToGeopoint
-A baseline implementation of action server/client using ROS2 `smarc_action_base` client library. It is a good example to develop different implementation based on `smarc_action_base`.
-The officer is the action client.
-
-## Vehicle-specific stuff
-Should explain what they do in their own readmes.
+## smarc/waraps_officer
+The nodes that connect our vehicles to an external C2 system using the wara-ps API.

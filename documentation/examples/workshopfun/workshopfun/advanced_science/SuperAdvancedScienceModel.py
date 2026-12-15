@@ -4,7 +4,7 @@ import random
 try:
     from .IRPMModel import IRPMModel
 except:
-    from IRPMModel import IRPMModel
+    from documentation.examples.workshopfun.workshopfun.advanced_science.IRPMModel import IRPMModel
 
 class SuperAdvancedScienceModel(IRPMModel):
     """

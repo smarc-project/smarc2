@@ -1,4 +1,4 @@
-from ros2_python_examples.pid_model import PIDModel
+from documentation.examples.ros2_python_examples.ros2_python_examples.pid_model import PIDModel
 
 def test_model():
     # Create the model object, with specific parameters
