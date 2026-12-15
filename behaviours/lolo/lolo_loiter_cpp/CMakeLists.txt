@@ -23,6 +23,7 @@ ament_target_dependencies(lolo_loiter
   geometry_msgs
   nav_msgs
   lolo_msgs
+  smarc_msgs
   smarc_action_base_cpp)
 
 install(
