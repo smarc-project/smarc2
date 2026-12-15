@@ -12,8 +12,8 @@ from tf2_ros import Buffer, TransformListener, TransformException
 from tf_transformations import quaternion_from_euler
 from rclpy.executors import MultiThreadedExecutor
 from rcl_interfaces.msg import ParameterDescriptor
-from sam_control_msgs.msg import Topics as ControlTopics
-from sam_control_msgs.msg import SamControl
+from auv_control_msgs.msg import Topics as ControlTopics
+from auv_control_msgs.msg import SamControl
 from smarc_msgs.msg import PercentStamped, ThrusterRPM, ThrusterFeedback
 from sam_msgs.msg import Topics as SamTopics
 from sam_msgs.msg import ThrusterAngles

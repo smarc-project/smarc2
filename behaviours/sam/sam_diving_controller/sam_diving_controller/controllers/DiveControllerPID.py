@@ -3,7 +3,7 @@ from tkinter import W
 from sam_diving_controller.controllers.PIDControl import PIDControl
 from sam_diving_controller.IDivePub import MissionStates, ActuatorStates
 from sam_diving_controller.controllers.DiveControllerInterface import DiveControllerInterface
-from sam_control_msgs.msg import ControlError, ControlInput
+from auv_control_msgs.msg import ControlError, ControlInput
 from nav_msgs.msg import Odometry
 
 # from smarc_modelling.control.control import *

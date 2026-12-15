@@ -6,7 +6,7 @@ import numpy as np
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Odometry, Path
 from std_msgs.msg import String, Header
-from sam_control_msgs.msg import WpMPC, TrajectoryMPC
+from auv_control_msgs.msg import WpMPC, TrajectoryMPC
 #import rospy
 
 

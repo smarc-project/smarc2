@@ -1,7 +1,7 @@
 from sam_diving_controller.controllers.PIDControl import PIDControl
 from sam_diving_controller.controllers.DiveControllerInterface import DiveControllerInterface
 
-from sam_control_msgs.msg import ControlError, ControlInput, ControlReference
+from auv_control_msgs.msg import ControlError, ControlInput, ControlReference
 
 # from smarc_modelling.control.control import *
 

@@ -11,7 +11,7 @@ from std_msgs.msg import Float32
 from nav_msgs.msg import Odometry
 
 # SMaRC Topics
-from sam_control_msgs.msg import Topics as ControlTopics
+from auv_control_msgs.msg import Topics as ControlTopics
 from smarc_msgs.msg import Topics as SmarcTopics
 
 

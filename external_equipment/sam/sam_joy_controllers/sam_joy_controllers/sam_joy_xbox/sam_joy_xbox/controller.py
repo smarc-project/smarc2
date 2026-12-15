@@ -38,7 +38,7 @@ from evdev import ecodes
 from evdev import InputDevice
 from evdev import ff
 from evdev import util
-from sam_control_msgs.msg import Topics as ControlTopics
+from auv_control_msgs.msg import Topics as ControlTopics
 
 import time
 

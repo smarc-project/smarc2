@@ -1,6 +1,6 @@
 from sam_diving_controller.IDivePub import ActuatorStates
 
-from sam_control_msgs.msg import ControlInput
+from auv_control_msgs.msg import ControlInput
 
 class DiveControllerInterface:
 

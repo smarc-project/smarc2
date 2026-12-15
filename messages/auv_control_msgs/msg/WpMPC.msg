@@ -2,4 +2,4 @@ std_msgs/Header header
 
 geometry_msgs/PoseStamped wp
 geometry_msgs/Twist velocities
-sam_control_msgs/SamControl nominal_control
+auv_control_msgs/SamControl nominal_control

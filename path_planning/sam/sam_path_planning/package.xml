@@ -9,7 +9,7 @@
 
   <depend>geometry_msgs</depend>
   <depend>nav_msgs</depend>
-  <depend>sam_control_msgs</depend>
+  <depend>auv_control_msgs</depend>
   <depend>smarc_msgs</depend>
   <depend>sam_msgs</depend>
   <depend>tf2_ros</depend>

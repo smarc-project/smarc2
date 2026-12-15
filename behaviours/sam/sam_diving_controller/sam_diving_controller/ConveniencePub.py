@@ -6,8 +6,8 @@ from rclpy.clock import Clock
 
 import numpy as np
 
-from sam_control_msgs.msg import Topics as ControlTopics
-from sam_control_msgs.msg import ControlError, ControlInput
+from auv_control_msgs.msg import Topics as ControlTopics
+from auv_control_msgs.msg import ControlError, ControlInput
 
 from geometry_msgs.msg import PoseWithCovarianceStamped, PoseStamped, Pose
 from nav_msgs.msg import Odometry, Path

@@ -13,7 +13,7 @@ from smarc_action_base.smarc_action_base import (
 )
 from smarc_msgs.action import BaseAction
 from geometry_msgs.msg import Pose, PoseStamped
-from sam_control_msgs.msg import Topics as ControlTopics
+from auv_control_msgs.msg import Topics as ControlTopics
 from std_msgs.msg import String, Bool
 from nav_msgs.msg import Odometry   
 
