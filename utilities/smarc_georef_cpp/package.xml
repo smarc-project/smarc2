@@ -3,7 +3,7 @@
 <package format="3">
   <name>smarc_georef_cpp</name>
   <version>0.0.0</version>
-  <description>C++ library with Python bindings for converting between lat lon and frames in the tf tree, via a utm frame.</description>
+  <description>C++ library with Python bindings for converting between lat lon and frames in the tf tree, via a utm frame, plus a geofence path checker.</description>
   <maintainer email="nrol@kth.se">Niklas</maintainer>
   <license>MIT</license>
 
@@ -14,6 +14,8 @@
   <depend>rclcpp</depend>
   <depend>geographic_msgs</depend>
   <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>smarc_msgs</depend>
   <depend>tf2</depend>
   <depend>tf2_ros</depend>
   <depend>tf2_geometry_msgs</depend>

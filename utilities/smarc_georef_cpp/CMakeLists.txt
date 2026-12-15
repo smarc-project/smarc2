@@ -13,6 +13,8 @@ find_package(rclcpp REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter Development)
 find_package(geographic_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(smarc_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
@@ -24,6 +26,7 @@ find_package(GeographicLib REQUIRED)
 # (see "Usage in C++" in the README)
 add_library(${PROJECT_NAME} SHARED
   src/georef_utils.cpp
+  src/geofence_path_checker.cpp
 )
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -38,6 +41,8 @@ ament_target_dependencies(${PROJECT_NAME} PUBLIC
   rclcpp
   geographic_msgs
   geometry_msgs
+  nav_msgs
+  smarc_msgs
   tf2
   tf2_ros
 )
@@ -60,6 +65,8 @@ ament_export_dependencies(
   rclcpp
   geographic_msgs
   geometry_msgs
+  nav_msgs
+  smarc_msgs
   tf2
   tf2_ros
 )

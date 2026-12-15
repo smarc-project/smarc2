@@ -7,7 +7,9 @@ The library is C++ with Python bindings, since a tf listener in Python uses a lo
 Example C++ and Python nodes are in [`smarc_georef_examples`](../smarc_georef_examples/README.md),
 including how to depend on this package in `package.xml` and `CMakeLists.txt`.
 
+
 # Usage in C++
+
 `GeorefUtils` is not a node. Create it as a member of your node; the node must outlive it:
 
 ```cpp
@@ -91,6 +93,36 @@ Get transforms with `lookup_transform` and apply them in Python with `tf2_geomet
 (`do_transform_point`, `do_transform_pose_stamped`, ...). This needs
 `<exec_depend>tf2_geometry_msgs</exec_depend>`, but no `TransformListener`. See example 3 in the
 Python example node.
+
+# Geofence path checking
+`check_path_against_geofence(path, geofence_polygons)` checks a `nav_msgs/Path` against a
+`smarc_msgs/GeofencePolygonsStamped` and returns a `GeofencePathCheckResult` with a `safe` flag
+and a short machine readable `feedback` string, e.g. `GEOFENCE_PATH_SAFE`.
+
+Both messages must already be in the same Cartesian frame. It does not transform frames or own
+geofence lifecycle; `smarc_basic/geofence_node` remains the source of geofence status and
+map-frame polygons. In C++ it is in namespace `smarc_georef`, along with the other functions
+that do not use the tf tree:
+
+```cpp
+#include "smarc_georef_cpp/geofence_path_checker.hpp"
+
+const auto result = smarc_georef::check_path_against_geofence(path, geofence_polygons);
+```
+
+The path is accepted only if:
+
+```text
+- path frame matches geofence polygon frame
+- at least one geofence polygon is defined
+- every path point is inside at least one geofence polygon
+- no path point is inside an island polygon
+- every path segment is contained by at least one geofence polygon
+- no path segment crosses an island boundary
+```
+
+Control-loop users should prefer calling this directly over a ROS service to avoid service
+latency and availability coupling.
 
 # Adding functions
 To expose a new C++ function to Python: add it to `GeorefUtils`, add a method to `PyGeorefUtils` in

@@ -146,7 +146,7 @@ Purpose: map-frame geofence and island polygons published by
 
 When `geofence_check_enabled:=true`, `evolo_target_intercept` validates
 `backend/candidate_path` against these polygons through the reusable
-`smarc_geofence_utils` C++ library.
+`smarc_georef_cpp` C++ library.
 
 The node parameter is the default. A specific intercept goal can override it:
 
@@ -332,7 +332,7 @@ active.
 12. Backend messages with zero timestamps are treated as stale.
 13. Geofence validation reuses `smarc_basic/geofence_node` as the source of
     geofence status and map-frame polygons; the per-path geometry check lives in
-    `smarc_geofence_utils`.
+    `smarc_georef_cpp`.
 ```
 
 ## Fake Backend
