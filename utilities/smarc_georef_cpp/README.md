@@ -7,9 +7,9 @@ The library is C++ with Python bindings, since a tf listener in Python uses a lo
 Example C++ and Python nodes are in [`smarc_georef_examples`](../smarc_georef_examples/README.md),
 including how to depend on this package in `package.xml` and `CMakeLists.txt`.
 
-Change to trigger CI...
 
 # Usage in C++
+
 `GeorefUtils` is not a node. Create it as a member of your node; the node must outlive it:
 
 ```cpp
