@@ -7,6 +7,7 @@ from std_msgs.msg import Float32, Float64, Bool
 from nav_msgs.msg import Odometry
 from smarc_msgs.msg import ThrusterRPM, PercentStamped
 from sam_msgs.msg import Topics as SamTopics
+from sam_msgs.msg import ADHOCTopics as AdhocTopics
 from sam_msgs.msg import ThrusterAngles, ThrusterRPMs
 
 from sam_diving_controller.IDivePub import ActuatorStates
@@ -29,7 +30,7 @@ class SimPub(IDivePub):
         self._robot_name = self._node.get_parameter('robot_name').get_parameter_value().string_value
 
         #self._state_pub = node.create_publisher(ControlState, ControlTopics.STATES_CONV, 10)
-        self._state_pub = node.create_publisher(Odometry, 'sim/state', 10)
+        self._state_pub = node.create_publisher(Odometry, AdhocTopics.SIM_STATE_TOPIC, 10)
 
         self._state_msg = None
 

@@ -18,6 +18,7 @@ from sensor_msgs.msg import Imu
 from smarc_msgs.msg import PercentStamped, ThrusterRPM, ThrusterFeedback
 from auv_control_msgs.msg import Topics as ControlTopics
 from sam_msgs.msg import Topics as SamTopics
+from sam_msgs.msg import ADHOCTopics as AdhocTopics
 from sam_msgs.msg import ThrusterAngles, ThrusterRPMs
 from sam_dr_msgs.msg import Topics as DRTopics
 from rclpy.executors import MultiThreadedExecutor
@@ -128,8 +129,7 @@ class DiveSub():
         self.vbs_fb = node.create_subscription(msg_type=PercentStamped, topic=SamTopics.VBS_FB_TOPIC, callback=self._vbs_cb, qos_profile=10)
         # self.rpm1_fb = node.create_subscription(msg_type=ThrusterRPM, topic=SamTopics.THRUSTER1_CMD_TOPIC, callback=self._lcg_cb, qos_profile=10)
         # self.rpm2_fb = node.create_subscription(msg_type=ThrusterRPM, topic=SamTopics.THRUSTER2_CMD_TOPIC, callback=self._lcg_cb, qos_profile=10)
-        # FIXME: Why is this hardcoded?
-        self.combined_rpms_fb = node.create_subscription(msg_type=ThrusterRPMs, topic="core/thruster_rpms_cmd", callback=self._rpms_cb, qos_profile=10)
+        self.combined_rpms_fb = node.create_subscription(msg_type=ThrusterRPMs, topic=AdhocTopics.THRUSTER_RPMS_CMD_TOPIC, callback=self._rpms_cb, qos_profile=10)
         self.thrust_vector_fb = node.create_subscription(msg_type=ThrusterAngles, topic=SamTopics.THRUST_VECTOR_CMD_TOPIC, callback=self._thrust_vector_cb, qos_profile=10)
 
         # Synch subscribers here 

@@ -20,6 +20,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ThrusterRPMs.msg"
   "msg/JoyButtons.msg"
   "msg/Topics.msg"
+  "msg/ADHOCTopics.msg"
   "msg/DualThrusterRPM.msg"
   "msg/DualThrusterFeedback.msg"
   "msg/SensorStatus.msg"

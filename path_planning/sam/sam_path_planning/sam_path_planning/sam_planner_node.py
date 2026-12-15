@@ -15,6 +15,7 @@ from auv_control_msgs.msg import Topics as ControlTopics
 from auv_control_msgs.msg import SamControl
 from smarc_msgs.msg import PercentStamped, ThrusterRPM, ThrusterFeedback
 from sam_msgs.msg import Topics as SamTopics
+from sam_msgs.msg import ADHOCTopics as AdhocTopics
 from sam_msgs.msg import ThrusterAngles
 from message_filters import Subscriber, ApproximateTimeSynchronizer
 from rclpy.action import ActionClient
@@ -81,7 +82,7 @@ class SamPathPlanner(HydropointServer, PathClient):
         self._tf_listener = TransformListener(self._tf_buffer, self._node, spin_thread=False)
 
         # Declare your publishers here
-        self.path_pub = self._node.create_publisher(Path, 'planned_path', 1)  # For Rviz
+        self.path_pub = self._node.create_publisher(Path, AdhocTopics.RVIZ_PATH_TOPIC, 1)  # For Rviz
 
         # Declare your subscribers here
         # self.pose_sub = self.create_subscription(PoseStamped, 
@@ -94,7 +95,7 @@ class SamPathPlanner(HydropointServer, PathClient):
                                                  self.state_cb, 1)
         # self._node.get_logger().info(f"Created listener")
 
-        self.connections_pub = self._node.create_publisher(Marker, '/sam/planner/connections', 10)
+        self.connections_pub = self._node.create_publisher(Marker, AdhocTopics.PLANNER_CONNECTIONS_TOPIC, 10)
 
         # Synch subscribers here 
         self.lcg_fb = Subscriber(self._node, PercentStamped, SamTopics.LCG_FB_TOPIC)
@@ -389,7 +390,7 @@ class SamPathPlanner(HydropointServer, PathClient):
             self._node._logger.info(f"Planner output msg: {debugMsg}")
 
             # Visualize trees in rviz            
-            self.pub_search = self._node.create_publisher(MarkerArray, 'search', 10)
+            self.pub_search = self._node.create_publisher(MarkerArray, AdhocTopics.PLANNER_SEARCH_TOPIC, 10)
             array = MarkerArray()
             tree_1_cnt = 0
             for marker in tree:
