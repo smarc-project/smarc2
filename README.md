@@ -3,12 +3,12 @@
 ## Quick start
 
 - [Install ROS2](/documentation/Installing%20ROS2.md)
-- [Create a new package](./documentation/Making%20a%20new%20package.md)
-- [Use git](/documentation/How%20to%20git.md.md)
+- [Create a new package](/documentation/Making%20a%20new%20package.md)
+- [Use git](/documentation/How%20to%20git.md)
 - [Ask for help effectively](/documentation/how_to_ask_for_help.md)
 - [Example action for a robot](/documentation/examples/SuperSimpleActionServer.py): 
 Action server that hides ALL of the ROS from your beautiful control implementations. 
-It works with [the officer](./behaviours/smarc/waraps_officer/launch/waraps_officer.launch) out of the box.
+It works with [the officer](/behaviours/smarc/waraps_officer/launch/waraps_officer.launch) out of the box.
 - [Check the SMaRChitecture](/documentation/Smarchitecture.md):
 An overview of the software architecture that we use across different vehicles. Useful to find out what level of abstraction you require.
 
@@ -24,7 +24,7 @@ An overview of the software architecture that we use across different vehicles. 
 ## Things in this repo
 
 **In general:**
-- [Submodules](./documentation/Working%20with%20submodules.md):
+- [Submodules](/documentation/Working%20with%20submodules.md):
 Runs on _a specific setup_, like ONLY the SAM harware or ONLY the sim. 
 Only select few will ever need this. 
 Probably requires special care to use beyond rosdep install.
