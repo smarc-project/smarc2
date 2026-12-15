@@ -59,10 +59,10 @@ row(
 )"
 
 # Lolo Action servers
-AUV_DEPTH_MOVE_TO_CMD="sleep 4; ros2 run lolo_depth_move_to server --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
+AUV_DEPTH_MOVE_TO_CMD="sleep 4; ros2 run lolo_depth_move_to_cpp lolo_depth_move_to --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME -p max_depth:=50.0"
 AUV_DEPTH_AT_HEADING="sleep 4; ros2 run lolo_cruise_depth_at_heading server --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
 EMERGENCY_ACTION_CMD="sleep 4; ros2 run lolo_emergency_action server --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
-LOITER_CMD="sleep 4; ros2 run lolo_loiter server --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
+LOITER_CMD="sleep 4; ros2 run lolo_loiter_cpp lolo_loiter server --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
 tmux_make_layout "$SESSION" Actions "
 col(
     row(
@@ -120,26 +120,26 @@ if [ "$REALSIM" = "real" ]; then
 
 else
     echo "Skipping hardware drivers launch in simulation mode."
+    UNITY_CMD="ros2 run ros_tcp_endpoint default_server_endpoint --ros-args -p ROS_IP:=0.0.0.0"
+    tmux_make_layout "$SESSION" unity "
+    col(
+        var(UNITY_CMD)
+    )"
 fi
 
 if [ "$REALSIM" = "real" ]; then
-    #HEALTH_MONITORING_CMD="sleep 5; ros2 launch lolo_health_checker lolo_health_checker.launch robot_name:=$ROBOT_NAME"
-    HEALTH_MONITORING_CMD="ros2 run lolo_health_checker_cpp lolo_health_checker_cpp --ros-args -r __ns:=/lolo"
     LOLO_MQTT_BRIDGE_CMD="ros2 run lolo_local_mqtt_translator lolo_local_translator_node"
-    tmux_make_layout "$SESSION" Health-monitoring "
+    tmux_make_layout "$SESSION" c2-mqtt-translator "
     col(
-        var(HEALTH_MONITORING_CMD),
         var(LOLO_MQTT_BRIDGE_CMD)
     )"
-    
-else
-    # new window just publishing int8 0 to /lolo/smarc/vehicle_health
-    HEALTH_MONITORING_CMD="ros2 topic pub -r 1 /$ROBOT_NAME/smarc/vehicle_health std_msgs/msg/Int8 '{data: 0}' "
-    tmux_make_layout "$SESSION" Fake-health-monitoring "
-    col(
-        var(HEALTH_MONITORING_CMD)
-    )"
 fi
+    
+CAPTIAN_CMD="ros2 launch lolo_captain_cpp captain_launch.py robot_name:=$ROBOT_NAME use_sim_time:=$USE_SIM_TIME ignore_health_check:=true"
+tmux_make_layout "$SESSION" Fake-health-monitoring "
+col(
+    var(CAPTIAN_CMD)
+)"
 
 
 
