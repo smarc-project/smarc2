@@ -25,11 +25,19 @@ Since there is a large variety, only a high-level structure is expected to fit i
 - Vehicle nodes: All the nodes needed to make your vehicle work. 
   - DR, drivers, captains, first-mates, lookouts, what-have-you. Talking to each other over VehicleTopics.
   - A singular node that talks to the hardware is recommended (often called `captain_node`) for safety. 
-- drivers: It is recommended to keep the nodes that use non-ros communication channels separate and as slim as possible. For example a driver for an ADC should just read the values from I2C and publish into ros with minimal logic for data integrity. 
+- Drivers: It is recommended to keep the nodes that use non-ros communication channels separate and as slim as possible. 
+  - For example a driver for an ADC should just read the values from I2C and publish into ros with minimal logic for data integrity.
+  - This will allow you to create simulations of "sensor+driver" behaviour easily, without modifying any other nodes that make use of the data your sensors and their drivers produce.  
 - Vehicle servers: All your action and service servers. 
   - These can be as complicated as you want them to be. 
   - It is likely that they will share a lot of structure among them, so a "vehicle model" object to hold this shared structure is recommended. This will make updates easier in the future.
 
+**Sim:**
+Unity-based simulation packages. [Check its own readme](https://github.com/smarc-project/SMARCAssets) and [docs](https://github.com/smarc-project/SMARCAssets/tree/master/Documentation)
+- Usually the simulation produces topics that your vehicle drivers would.
+  - The goal is for the sim to be a replacement for the real vehicle, without anything in ROS realizing the swap.
+  - There is nothing stopping you from implementing different channels (like tcp/udp) from sim to your nodes, if you want to include even the hardware drivers in your tests. ([Like some people did](https://github.com/smarc-project/SMARCAssets/pull/262))
+  - You can also go the other way and make sim publish what your entire DR stack would instead, for example.
 
 ## Definitions
 - **Course, heading:** Degrees. 0 Deg = North, 90 = East.
@@ -44,12 +52,12 @@ Since there is a large variety, only a high-level structure is expected to fit i
 - **Position**: GeoPoint. 
 	- Altitude here is always from water surface. Negative means underwater. This is a convention we are following for operational reasons. 
   - If geodetic altitude is desired outside the vehicle, a sensor topic with a `GeoPointStamped` is recommended. 
-- **Action/Task**: A node that will do something mutually exclusive. 
+- **Action/Task**: A node that will do something mutually exclusive. Usually a verb like "go to"
   - Usually only one such node should be "running" at any time unless explicitly stated as concurrent in a given mission. For example nodes that move the vehicle. Counter-example: I-SEE with a connected drone-rov system where there are two independent movable robots sharing the same brain. 
   - The WARA-PS Officer enforces this.
-- **Service**: A node that can run in parallel to the rest of the system.
-  - "track object" service for a robot with a controlled gimbal
-  - "answer me" service for a robot with an onboard LLM
+- **Service**: A node that can run in parallel to the rest of the system, or finishes instantly. Usually some "set..."
+  - "set tracked object" service for a robot with a controlled gimbal
+  - "set answer" service for a robot with an onboard LLM or sth.
   - "set heading" for a drone in the air etc.
 
 ## ROS
