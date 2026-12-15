@@ -19,8 +19,8 @@ from smarc_action_base.smarc_action_base import (
     ActionType,
     SMARCActionClient,
 )
-from smarc_control_msgs.msg import Topics as ControlTopics
-from smarc_control_msgs.msg import TrajectoryMPC, WpMPC
+from sam_control_msgs.msg import Topics as ControlTopics
+from sam_control_msgs.msg import TrajectoryMPC, WpMPC
 from smarc_msgs.action import BaseAction
 from tf2_ros import TransformException
 

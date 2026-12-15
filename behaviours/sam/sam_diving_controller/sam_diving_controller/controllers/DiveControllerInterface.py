@@ -1,6 +1,6 @@
 from sam_diving_controller.IDivePub import ActuatorStates
 
-from smarc_control_msgs.msg import ControlInput, ControlReference
+from sam_control_msgs.msg import ControlInput, ControlReference
 
 class DiveControllerInterface:
 

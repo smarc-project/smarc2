@@ -11,7 +11,7 @@ from smarc_msgs.msg import Topics as SmarcTopics
 from smarc_msgs.msg import DVL
 from sam_msgs.msg import Topics as SamTopics
 from sam_msgs.msg import Links as SamLinks
-from dead_reckoning_msgs.msg import Topics as DRTopics
+from sam_dr_msgs.msg import Topics as DRTopics
 from sensor_msgs.msg import BatteryState
 
 from tf2_geometry_msgs import do_transform_pose

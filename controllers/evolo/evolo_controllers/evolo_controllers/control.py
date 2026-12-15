@@ -15,7 +15,7 @@ from transforms3d.euler import quat2euler
 
 from evolo_msgs.msg import Topics as evoloTopics
 from smarc_msgs.msg import Topics as SmarcTopics
-from smarc_control_msgs.msg import Topics as ControlTopics
+from sam_control_msgs.msg import Topics as ControlTopics
 import numpy as np
 
 def vec2_directed_angle(v1, v2):

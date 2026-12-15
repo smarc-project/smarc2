@@ -1,6 +1,6 @@
 # Dubins planner
 
-This package provides a service under `smarc_mission_msgs.msg::Topics.DUBINS_SERVICE`.
+This package provides a service under `sam_mission_msgs.msg::Topics.DUBINS_SERVICE`.
 
 Run with `ros2 run dubins_planner dubins_planner_service`.
 

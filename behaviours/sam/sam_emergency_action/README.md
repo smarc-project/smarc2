@@ -7,5 +7,5 @@ To trigger the emergency abort action manually, run the following command:
 ```bash
 # Level 0 - No emergency
 # Level 1 - Emergency
-ros2 action send_goal /sam/emergency_action smarc_mission_msgs/action/BaseAction "{goal: {data: '{\"level\": 1}'}}"
+ros2 action send_goal /sam/emergency_action sam_mission_msgs/action/BaseAction "{goal: {data: '{\"level\": 1}'}}"
 ```

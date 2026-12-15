@@ -16,11 +16,11 @@ from geometry_msgs.msg import PoseStamped, TransformStamped
 from sensor_msgs.msg import Imu
 
 from smarc_msgs.msg import PercentStamped, ThrusterRPM, ThrusterFeedback
-from smarc_control_msgs.msg import Topics as ControlTopics
-from smarc_control_msgs.msg import TrajectoryMPC
+from sam_control_msgs.msg import Topics as ControlTopics
+from sam_control_msgs.msg import TrajectoryMPC
 from sam_msgs.msg import Topics as SamTopics
 from sam_msgs.msg import ThrusterAngles, ThrusterRPMs
-from dead_reckoning_msgs.msg import Topics as DRTopics
+from sam_dr_msgs.msg import Topics as DRTopics
 from rclpy.executors import MultiThreadedExecutor
 
 from tf2_ros import TransformException

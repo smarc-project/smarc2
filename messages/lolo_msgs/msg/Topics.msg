@@ -15,7 +15,7 @@ string ROLL_ACTUATION = "ctrl/roll_actuation"
 string PITCH_SETPOINT = "ctrl/pitch_setpoint"
 string PITCH_RATE_SETPOINT = "ctrl/pitchrate_setpoint"
 string PITCH_ACTUATION = "ctrl/pitch_actuation"
-# This value is also under smarc_control_msgs, leave it here for convenience?
+# This value is also under sam_control_msgs, leave it here for convenience?
 string DEPTH_SETPOINT = "ctrl/depth_setpoint"
 string ALTITUDE_SETPOINT = "ctrl/altitude_setpoint"
 string SPEED_SETPOINT = "ctrl/speed_setpoint"

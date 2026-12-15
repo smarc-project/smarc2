@@ -17,7 +17,7 @@ from smarc_action_base.smarc_action_base import (
 )
 from smarc_msgs.action import BaseAction
 from smarc_msgs.msg import Topics as SmarcTopics
-from smarc_control_msgs.msg import Topics as ControlTopics
+from sam_control_msgs.msg import Topics as ControlTopics
 
 from tf2_geometry_msgs import do_transform_pose_stamped
 from tf2_ros import Buffer, TransformException, TransformListener

@@ -6,7 +6,7 @@ from rclpy.node import Node
 from std_msgs.msg import Float32, Float64, Bool
 from nav_msgs.msg import Odometry
 from smarc_msgs.msg import ThrusterRPM, PercentStamped
-from smarc_control_msgs.msg import Topics as ControlTopics
+from sam_control_msgs.msg import Topics as ControlTopics
 from sam_msgs.msg import Topics as SamTopics
 from sam_msgs.msg import ThrusterAngles, ThrusterRPMs
 

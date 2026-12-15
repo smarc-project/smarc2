@@ -13,7 +13,7 @@ from visualization_msgs.msg import Marker, MarkerArray
 from tf_transformations import euler_from_quaternion
 
 from smarc_msgs.msg import Topics as smarcTopics
-from smarc_control_msgs.msg import Topics as ControlTopics
+from sam_control_msgs.msg import Topics as ControlTopics
 import json
 
 

@@ -35,8 +35,8 @@ from sam_msgs.msg import ThrusterAngles, ThrusterRPMs
 from smarc_msgs.msg import ThrusterRPM
 
 from sam_msgs.msg import JoyButtons, Topics
-from dead_reckoning_msgs.msg import Topics as DR_Topics
-from smarc_control_msgs.msg import Topics as ControlTopics
+from sam_dr_msgs.msg import Topics as DR_Topics
+from sam_control_msgs.msg import Topics as ControlTopics
 import math
 
 class teleop(Node):
