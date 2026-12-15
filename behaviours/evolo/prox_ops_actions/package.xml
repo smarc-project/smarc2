@@ -16,7 +16,7 @@
   <depend>std_msgs</depend>
   <depend>evolo_msgs</depend>
   <depend>smarc_msgs</depend>
-  <depend>smarc_geofence_utils</depend>
+  <depend>smarc_georef_cpp</depend>
   <depend>smarc_action_base_cpp</depend>
 
   <test_depend>ament_lint_auto</test_depend>

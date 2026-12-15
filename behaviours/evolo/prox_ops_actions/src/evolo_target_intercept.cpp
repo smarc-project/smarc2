@@ -12,7 +12,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "smarc_msgs/msg/geofence_polygons_stamped.hpp"
 #include "smarc_msgs/msg/geofence_status_stamped.hpp"
-#include "smarc_geofence_utils/geofence_path_checker.hpp"
+#include "smarc_georef_cpp/geofence_path_checker.hpp"
 #include "smarc_action_base_cpp/gentler_action_server.hpp"
 #include "smarc_action_base_cpp/graceful_shutdown.hpp"
 
@@ -288,7 +288,7 @@ class EvoloTargetIntercept {
       return false;
     }
 
-    const auto result = smarc_geofence_utils::check_path_against_geofence(
+    const auto result = smarc_georef::check_path_against_geofence(
         path, *last_geofence_polygons_);
     if (!result.safe) {
       feedback_ = result.feedback;

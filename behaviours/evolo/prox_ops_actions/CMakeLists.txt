@@ -13,7 +13,7 @@ find_package(nav_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(evolo_msgs REQUIRED)
 find_package(smarc_msgs REQUIRED)
-find_package(smarc_geofence_utils REQUIRED)
+find_package(smarc_georef_cpp REQUIRED)
 find_package(smarc_action_base_cpp REQUIRED)
 
 add_executable(evolo_target_intercept
@@ -26,7 +26,7 @@ ament_target_dependencies(evolo_target_intercept
   std_msgs
   evolo_msgs
   smarc_msgs
-  smarc_geofence_utils
+  smarc_georef_cpp
   smarc_action_base_cpp
 )
 
