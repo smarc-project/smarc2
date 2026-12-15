@@ -15,9 +15,9 @@ An overview of the software architecture that we use across different vehicles. 
 
 ## Common functions and libraries
 - `transforms3d` for transformations and conversions, particularly between euler and quaternion orientations.
-- `smarc_georef_cpp` ([readme](/utilities/smarc_georef_cpp/)) for all latlon-utm related needs. Especially for python packages, use this library instead of a `tf_buffer`.
-- `str_json_mqtt_bridge` ([readme](/utilities/str_json_mqtt_bridge/)) will mirror strings under `/<robot_name>/waraps/sensor/` (`smarc_msgs::Topics.WARA_PS_SENSOR_PREFIX`) into mqtt. Useful when you want to see some bespoke sensor on your front-end without configuring much.
-- `yolo_ros` ([readme](/perception/smarc_yolo/yolo_ros/)) we have added a few things to the base `yolo_ros` package, particularly if you need to detect SAM.
+- `smarc_georef_cpp` ([readme](/utilities/smarc_georef_cpp/README.md)) for all latlon-utm related needs. Especially for python packages, use this library instead of a `tf_buffer`.
+- `str_json_mqtt_bridge` ([readme](/utilities/str_json_mqtt_bridge/README.md)) will mirror strings under `/<robot_name>/waraps/sensor/` (`smarc_msgs::Topics.WARA_PS_SENSOR_PREFIX`) into mqtt. Useful when you want to see some bespoke sensor on your front-end without configuring much.
+- `yolo_ros` ([readme](/perception/smarc_yolo/yolo_ros/README.md)) we have added a few things to the base `yolo_ros` package, particularly if you need to detect SAM.
 
 
 
