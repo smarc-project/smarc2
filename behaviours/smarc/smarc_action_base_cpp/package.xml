@@ -3,7 +3,7 @@
 <package format="3">
   <name>smarc_action_base_cpp</name>
   <version>0.0.0</version>
-  <description>C++ action server helpers for SMARC behaviours.</description>
+  <description>C++ action and service server helpers for SMARC behaviours.</description>
   <maintainer email="aldot@kth.se">aldo</maintainer>
   <license>MIT</license>
 

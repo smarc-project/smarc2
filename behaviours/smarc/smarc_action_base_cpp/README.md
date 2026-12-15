@@ -48,6 +48,23 @@ A refused goal is accepted and then aborted at once with its reason, because a R
 
 Additionally, the action server publishes the WARA-PS heartbeat so the action can be discovered in the same way as the Python action servers.
 
+### GentlerServiceServer
+This is a simple wrapper around `smarc_msgs::srv::BaseService`. It accepts the same JSON-in-a-string params format used by the Python services, calls a user-provided callback, and replies whether the request was accepted. `src/super_simple_service_server.cpp` shows how to use it.
+
+```cpp
+GentlerServiceServer(node, "my_service_name", on_set_received);
+```
+
+The user-provided callback is:
+
+```cpp
+GentlerServiceServer::SetVerdict on_set_received(const nlohmann::json & params);
+```
+
+The response's `failure_reason` is filled when the params are not a JSON object, the callback refuses, or the callback throws. `on_set_received` hands back a reason with its verdict: `return {false, "Ceiling below floor."};`. A bare `bool` still works, and a refusal without a reason is sent as `missing reason`. After a throw, every later call is refused until the node restarts.
+
+Additionally, the service server publishes the WARA-PS service heartbeat, the running heartbeat between `set_running(true)` and `set_running(false)`, and the feedback given to `send_feedback()`, in the same way as the Python service servers.
+
 ### Graceful Shutdown
 Action servers need a little ceremony when the server process is stopped while a goal is active. The helper in `graceful_shutdown.hpp` keeps ROS alive long enough to abort the active goal, flush the terminal action state, and then call `rclcpp::shutdown()`.
 
