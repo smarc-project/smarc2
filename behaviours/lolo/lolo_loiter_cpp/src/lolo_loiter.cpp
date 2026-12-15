@@ -22,7 +22,7 @@ class Loiter {
   explicit Loiter(rclcpp::Node::SharedPtr node)
       : node_(std::move(node)),
         action_server_(
-            node_, "auv_depth_move_to",
+            node_, "loiter",
             std::bind(&Loiter::on_goal_received, this,
                       std::placeholders::_1),
             std::bind(&Loiter::on_cancel_received, this),
