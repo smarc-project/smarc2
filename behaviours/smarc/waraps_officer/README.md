@@ -6,7 +6,7 @@ Everything is plain `std_msgs/String` carrying JSON, for `str_json_mqtt_bridge` 
 
 ## waraps_vehicle
 
-Runs in the robot namespace. The bringups launch this.
+Runs in the robot namespace, and the bringups launch it.
 
 ```bash
 ros2 launch waraps_officer waraps_vehicle.launch robot_name:=sam0 agent_type:=underwater pulse_rate:=1.0 use_sim_time:=true
