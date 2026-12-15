@@ -40,7 +40,6 @@ tmux select-window -t $SESSION:0
 tmux send-keys "Remember to start the logging!" 
 
 # Controllers
-#CONTROLLER_CMD="sleep 2; ros2 launch lolo_controllers lolo_controllers_launch.py robot_name:=$ROBOT_NAME use_sim_time:=$USE_SIM_TIME"
 CONTROLLER_CMD="sleep 2; ros2 launch lolo_controllers_cpp control_launch.py  robot_name:=$ROBOT_NAME use_sim_time:=$USE_SIM_TIME"
 DESCRIPTION_CMD="sleep 2; ros2 launch lolo_description lolo_description.launch robot_name:=$ROBOT_NAME"
 tmux_make_layout "$SESSION" Controllers "
@@ -61,7 +60,6 @@ row(
 # Lolo Action servers
 AUV_DEPTH_MOVE_TO_CMD="sleep 4; ros2 run lolo_depth_move_to_cpp lolo_depth_move_to --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME -p max_depth:=50.0"
 AUV_DEPTH_AT_HEADING="sleep 4; ros2 run lolo_cruise_depth_at_heading server --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
-EMERGENCY_ACTION_CMD="sleep 4; ros2 run lolo_emergency_action server --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
 LOITER_CMD="sleep 4; ros2 run lolo_loiter_cpp lolo_loiter server --ros-args -r __ns:=/$ROBOT_NAME -p use_sim_time:=$USE_SIM_TIME"
 tmux_make_layout "$SESSION" Actions "
 col(
@@ -70,7 +68,6 @@ col(
         var(AUV_DEPTH_AT_HEADING)
     ),
     row(
-        var(EMERGENCY_ACTION_CMD),
         var(LOITER_CMD)
     )
 )"
@@ -119,7 +116,7 @@ if [ "$REALSIM" = "real" ]; then
     echo "Launching hardware drivers in real mode."
 
 else
-    echo "Skipping hardware drivers launch in simulation mode."
+    echo "Skipping hardware drivers. Starting ros_tcp_endpoint."
     UNITY_CMD="ros2 run ros_tcp_endpoint default_server_endpoint --ros-args -p ROS_IP:=0.0.0.0"
     tmux_make_layout "$SESSION" unity "
     col(
@@ -136,7 +133,7 @@ if [ "$REALSIM" = "real" ]; then
 fi
     
 CAPTIAN_CMD="ros2 launch lolo_captain_cpp captain_launch.py robot_name:=$ROBOT_NAME use_sim_time:=$USE_SIM_TIME ignore_health_check:=true"
-tmux_make_layout "$SESSION" Fake-health-monitoring "
+tmux_make_layout "$SESSION" lolo_ros2_captain "
 col(
     var(CAPTIAN_CMD)
 )"
