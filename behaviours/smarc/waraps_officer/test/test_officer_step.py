@@ -1204,3 +1204,23 @@ def test_a_leaf_that_fails_to_start_sends_failed_feedback_with_the_tsts_com_uuid
     to_gone = [document(message) for message in published.tst_feedback if message.task_uuid == 'gone']
     assert to_gone == [{'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'gone', 'feedback': 'task not available',
                         'status': 'failed', 'tst-uuid': 'm'}]
+
+
+def test_the_executing_rows_follow_the_task_from_planning_to_stopping() -> None:
+    officer, client, published = officer_with()
+    start(officer, published, task_uuid='t1')
+
+    def row() -> dict:
+        officer.publish_status(1.0)
+        info = document(published.direct_execution_info[-1])['tasks-executing']
+        assert info == json.loads(dumps(published.executing_tasks[-1]))
+        return {key: info[0].get(key) for key in ('task-status', 'task-ttf')}
+
+    assert row() == {'task-status': 'planning', 'task-ttf': None}
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.RUNNING
+    assert row() == {'task-status': 'running', 'task-ttf': -1}
+    signal_task(officer, 't1', '$pause', 1.2)
+    assert row() == {'task-status': 'paused', 'task-ttf': -1}
+    signal_task(officer, 't1', '$abort', 1.3)
+    assert row() == {'task-status': 'aborted', 'task-ttf': -1}

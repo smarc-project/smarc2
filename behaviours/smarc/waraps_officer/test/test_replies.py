@@ -6,6 +6,7 @@ import pytest
 
 from waraps_officer.replies import (
     ExecReply,
+    ExecutingRow,
     ExecutionInfoKind,
     Feedback,
     ServiceExecutionInfo,
@@ -68,3 +69,19 @@ def test_service_info_and_feedback_documents():
                     'services-executing': []}
     feedback = json.loads(dumps(ServiceFeedback('a', None, 'fence-keeper', 'up')))
     assert feedback == {'agent-uuid': 'a', 'task-uuid': None, 'name': 'fence-keeper', 'feedback': 'up'}
+
+
+@pytest.mark.parametrize('state, word, ttf', [
+    (WaraPSTaskStates.STARTED, 'planning', None),
+    (WaraPSTaskStates.RUNNING, 'running', -1),
+    (WaraPSTaskStates.RESUMED, 'running', -1),
+    (WaraPSTaskStates.PAUSED, 'paused', -1),
+    (WaraPSTaskStates.ABORTED, 'aborted', -1),
+    (WaraPSTaskStates.ENOUGH, 'enough', -1),
+])
+def test_an_executing_row_is_the_wara_ps_executing_task(state, word, ttf):
+    row = json.loads(dumps([ExecutingRow('t', 'move-to', state, 'go')]))[0]
+    expected = {'task-uuid': 't', 'task-name': 'move-to', 'task-status': word, 'description': 'go'}
+    if ttf is not None:
+        expected['task-ttf'] = ttf
+    assert row == expected

@@ -106,20 +106,36 @@ class AvailableRow:
         }
 
 
+# A row's task-status: WARA-PS 1.1.2 TaskStatus is planning, running or paused. A task
+# whose cancel waits for its server keeps aborted or enough: that is our own addition.
+_ROW_STATUS = {
+    WaraPSTaskStates.STARTED: 'planning',
+    WaraPSTaskStates.RESUMED: 'running',
+}
+# task-ttf when there is no estimate.
+_NO_TTF = -1
+
+
 @dataclass(frozen=True)
 class ExecutingRow:
+    """WARA-PS 1.1.2 ExecutingTask, plus description. status is the officer's own state."""
     task_uuid: str
     task_name: str
     status: str
     description: str
 
     def document(self) -> dict:
-        return {
+        word = _ROW_STATUS.get(self.status, self.status)
+        body = {
             'task-uuid': self.task_uuid,
             'task-name': self.task_name,
-            'status': self.status,
+            'task-status': word,
             'description': self.description,
         }
+        # The spec leaves task-ttf out while planning, and needs it otherwise.
+        if self.status != WaraPSTaskStates.STARTED:
+            body['task-ttf'] = _NO_TTF
+        return body
 
 
 @dataclass(frozen=True)
