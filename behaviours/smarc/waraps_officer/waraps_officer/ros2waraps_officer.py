@@ -1,6 +1,7 @@
 """The ``waraps_officer`` node: ROS topics in and out of ``WarapsOfficer``."""
 
 import json
+import time
 
 import rclpy
 from rclpy.node import Node
@@ -142,8 +143,10 @@ class Ros2WarapsOfficer:
 
     def _pulse(self) -> None:
         now_s = self._now_s()
-        self._officer.publish_status(now_s)
-        self._services.publish_status(now_s)
+        # A WARA-PS stamp is UTC epoch seconds. The ROS clock is sim time in the sim.
+        stamp_s = time.time()
+        self._officer.publish_status(now_s, stamp_s)
+        self._services.publish_status(now_s, stamp_s)
 
     def _tick(self) -> None:
         for slot in self._service_slots:

@@ -12,6 +12,8 @@ from waraps_officer.officer import WarapsOfficer
 from waraps_officer.tasks import WaraPSTaskStates
 
 ROS = '/sam0/move_to'
+# A wall-clock stamp, far from the ROS seconds the tests pass as now.
+STAMP = 1765900000.5
 NAME = 'move-to'
 
 
@@ -512,7 +514,7 @@ def test_unit_abort_cancels_and_publishes_the_smarc_abort() -> None:
 
 def test_a_task_that_stops_heartbeating_is_forgotten() -> None:
     officer, _, published = officer_with()
-    officer.publish_status(20.0)
+    officer.publish_status(20.0, STAMP)
     assert officer.available == {}
 
 
@@ -560,7 +562,7 @@ def test_a_server_running_our_task_is_not_forgotten_when_it_skips_heartbeats() -
     officer, client, published = officer_with(ActionClientState.RUNNING)
     start(officer, published)
 
-    officer.publish_status(20.0)
+    officer.publish_status(20.0, STAMP)
 
     assert ROS in officer.available
     officer.update_vehicle_health(Topics.VEHICLE_HEALTH_READY, 20.0)
@@ -1177,13 +1179,13 @@ def test_a_skipped_leaf_names_the_leaf_that_failed_to_whatever_it_cancels() -> N
 def test_feedback_carries_the_tasks_com_uuid_and_the_wara_ps_status_words() -> None:
     officer, client, published = officer_with()
     start(officer, published, task_uuid='t1')
-    officer.publish_status(1.0)
+    officer.publish_status(1.0, STAMP)
     assert document(published.exec_feedback[-1]) == {
         'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 't1', 'feedback': '', 'status': 'planning'}
 
     officer.advance_tasks(1.1)
     client.state = ActionClientState.RUNNING
-    officer.publish_status(1.2)
+    officer.publish_status(1.2, STAMP)
     assert document(published.exec_feedback[-1])['status'] == 'running'
 
     signal_task(officer, 't1', '$enough', 1.3)
@@ -1212,7 +1214,7 @@ def test_the_executing_rows_follow_the_task_from_planning_to_stopping() -> None:
     start(officer, published, task_uuid='t1')
 
     def row() -> dict:
-        officer.publish_status(1.0)
+        officer.publish_status(1.0, STAMP)
         info = document(published.direct_execution_info[-1])['tasks-executing']
         assert info == json.loads(dumps(published.executing_tasks[-1]))
         return {key: info[0].get(key) for key in ('task-status', 'task-ttf')}
@@ -1270,3 +1272,10 @@ def test_a_query_answers_the_task_state_in_the_feedback_word_or_says_it_is_not_f
     assert document(published.exec_response[-1])['response'] == 'planning'
     officer.handle_exec_command(json.dumps({'command': 'query-task', 'com-uuid': 'q2', 'task-uuid': 'nope'}), 1.0)
     assert document(published.exec_response[-1])['response'] == 'task not found'
+
+
+def test_the_execution_infos_carry_the_stamp_they_are_given() -> None:
+    officer, _, published = officer_with()
+    officer.publish_status(1.0, STAMP)
+    assert document(published.direct_execution_info[-1])['stamp'] == STAMP
+    assert document(published.tst_execution_info[-1])['stamp'] == STAMP

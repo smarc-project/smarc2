@@ -9,6 +9,7 @@ SERVICE_ROS_NAME = '/sam0/fence_keeper'
 SERVICE_WARAPS_NAME = 'fence-keeper'
 TIMEOUT_S = 5.0
 LIVELINESS_S = 3.0
+STAMP = 1765900000.5
 
 
 class FakeCaller:
@@ -155,7 +156,7 @@ def test_an_unknown_service_and_a_malformed_command_answer_failed():
 def test_a_silent_service_does_not_drop_a_call_that_was_sent():
     rig = _rig_with_one_service()
     rig.command(now_s=0.0)
-    rig.services.publish_status(LIVELINESS_S + 0.1)
+    rig.services.publish_status(LIVELINESS_S + 0.1, STAMP)
     rig.services.reply_to_calls(LIVELINESS_S + 0.1)
     assert rig.info[-1]['services-available'] == []
     assert rig.responses == []
@@ -164,9 +165,9 @@ def test_a_silent_service_does_not_drop_a_call_that_was_sent():
 
 def test_a_silent_service_is_forgotten():
     rig = _rig_with_one_service()
-    rig.services.publish_status(LIVELINESS_S)
+    rig.services.publish_status(LIVELINESS_S, STAMP)
     assert [row['name'] for row in rig.info[-1]['services-available']] == [SERVICE_WARAPS_NAME]
-    rig.services.publish_status(LIVELINESS_S + 0.1)
+    rig.services.publish_status(LIVELINESS_S + 0.1, STAMP)
     assert rig.info[-1]['services-available'] == []
     rig.command(now_s=LIVELINESS_S + 0.1)
     assert rig.responses[-1]['fail-reason'] == 'service not available'
@@ -175,12 +176,13 @@ def test_a_silent_service_is_forgotten():
 def test_the_running_heartbeat_is_services_executing_until_it_stops():
     rig = _rig_with_one_service()
     rig.services.track_running_service(SERVICE_ROS_NAME, 1.0)
-    rig.services.publish_status(1.0)
+    rig.services.publish_status(1.0, STAMP)
+    assert rig.info[-1]['stamp'] == STAMP
     row = {'name': SERVICE_WARAPS_NAME, 'last_seen': 1.0, 'ros_name': SERVICE_ROS_NAME}
     assert rig.info[-1]['services-executing'] == [row]
     assert rig.executing[-1] == [SERVICE_WARAPS_NAME]
     assert rig.info[-1]['type'] == 'ServiceExecutionInfo'
-    rig.services.publish_status(1.0 + LIVELINESS_S + 0.1)
+    rig.services.publish_status(1.0 + LIVELINESS_S + 0.1, STAMP)
     assert rig.info[-1]['services-executing'] == []
     assert rig.executing[-1] == []
 

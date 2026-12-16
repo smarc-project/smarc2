@@ -10,6 +10,7 @@ up without editing this file. The heartbeat lists ``direct execution`` and
 ``stale_after_s``. The payloads are built in ``level1``.
 """
 
+import time
 import uuid
 
 import rclpy
@@ -144,7 +145,10 @@ class Ros2WarapsVehicle:
 
     def publish_pulse(self) -> None:
         now = self._now_s()
-        self._heartbeat_pub.publish(String(data=heartbeat_json(self._agent, self.current_levels(now), now)))
+        # A WARA-PS stamp is UTC epoch seconds. The ROS clock is sim time in the sim, so
+        # it only decides what is fresh.
+        stamp_s = time.time()
+        self._heartbeat_pub.publish(String(data=heartbeat_json(self._agent, self.current_levels(now), stamp_s)))
 
         latlon = self._latlon
         # A stale or NaN position is not sent.
@@ -168,7 +172,7 @@ class Ros2WarapsVehicle:
         if health_text is not None:
             self._publish_sensor(Topics.WARA_PS_SENSOR_HEALTH_TOPIC, health_text)
 
-        self._sensor_info_pub.publish(String(data=sensor_info_json(self._agent, self.sensor_names(), now)))
+        self._sensor_info_pub.publish(String(data=sensor_info_json(self._agent, self.sensor_names(), stamp_s)))
 
 
 def main(args: list[str] | None = None) -> None:

@@ -215,3 +215,19 @@ def test_health_is_a_sensor_while_fresh(ros_graph, vehicle):
     stale_count = heard.count[Topics.WARA_PS_SENSOR_HEALTH_TOPIC]
     time.sleep(0.5)
     assert heard.count[Topics.WARA_PS_SENSOR_HEALTH_TOPIC] == stale_count
+
+
+def test_stamps_are_wall_clock_while_the_node_runs_on_sim_time(ros_graph, sim_clock):
+    """In the sim the ROS clock is sim time; WARA-PS stamps are UTC epoch seconds."""
+    node = ros_graph('waraps_vehicle', ROOT, parameter_overrides=[
+        Parameter('robot_name', value='sam0'),
+        Parameter('pulse_rate', value=10.0),
+        Parameter('use_sim_time', value=True),
+    ])
+    Ros2WarapsVehicle(node)
+    heard = Listener(ros_graph('listener', ROOT), [Topics.WARA_PS_HEARTBEAT_TOPIC, Topics.WARA_PS_SENSOR_INFO_TOPIC])
+    hb = wait_for(lambda: heard.last.get(Topics.WARA_PS_HEARTBEAT_TOPIC))
+    info = wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_INFO_TOPIC))
+    assert node.get_clock().now().nanoseconds * 1e-9 < 10000
+    assert hb['stamp'] == pytest.approx(time.time(), abs=5.0)
+    assert info['stamp'] == pytest.approx(time.time(), abs=5.0)

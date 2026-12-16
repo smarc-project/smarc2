@@ -46,7 +46,7 @@ All relative to the robot namespace, all from `smarc_msgs/msg/Topics`.
 | `pulse_rate` | `1.0` | Hz; one heartbeat, sensor sweep and sensor_info per pulse |
 | `agent_uuid` | `""` → random uuid4 | fixed id if the WARA-PS side needs one |
 | `stale_after_s` | `10.0` | a reading older than this is not published, and an officer health older than this takes the execution levels out of the heartbeat |
-| `use_sim_time` | | stamps and staleness follow the ROS clock |
+| `use_sim_time` | | staleness follows the ROS clock. `stamp` is always the wall clock, UTC epoch seconds, as WARA-PS wants |
 
 ## waraps_officer
 
@@ -129,7 +129,7 @@ A goal sent to an action server is `json.dumps` of the task's `params`, untouche
 | `task_liveliness_timeout` | `10.0` | seconds without an action-server or service heartbeat before it is forgotten, and without a running heartbeat before a service leaves `services-executing` |
 | `health_timeout_s` | `10.0` | a health sample older than this means the vehicle is not ready |
 | `service_answer_timeout_s` | `5.0` | seconds a service call may go unanswered before it answers `failed` with `service did not answer` |
-| `use_sim_time` | | stamps follow the ROS clock |
+| `use_sim_time` | | liveliness and timeouts follow the ROS clock. `stamp` is always the wall clock, UTC epoch seconds |
 
 ### Services
 
