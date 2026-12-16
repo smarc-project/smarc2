@@ -254,43 +254,10 @@ private:
 
   void odom_fb_cb(const nav_msgs::msg::Odometry::SharedPtr _msg) {
     
-    // Already in the target frame, nothing to do
-    if (_msg->header.frame_id == target_frame_) {
-      std::lock_guard<std::mutex> lock(mutex_);
-      robot_position = *_msg;
-      odom_received_time = this->now();
-      return;
-    }
- 
-    geometry_msgs::msg::TransformStamped tf;
-    try {
-      tf = tf_buffer_->lookupTransform(
-        target_frame_, _msg->header.frame_id, tf2::TimePointZero); // latest available transform
-    } catch (const tf2::TransformException & ex) {
-      RCLCPP_WARN_THROTTLE(
-        this->get_logger(), *this->get_clock(), 2000,
-        "Could not transform %s -> %s: %s",
-        _msg->header.frame_id.c_str(), target_frame_.c_str(), ex.what());
-      return;
-    }
- 
-    // Transform the pose (incl. covariance) into the target frame
-    geometry_msgs::msg::PoseWithCovarianceStamped pose_in, pose_out;
-    pose_in.header = _msg->header;
-    pose_in.pose = _msg->pose;
-    tf2::doTransform(pose_in, pose_out, tf);
- 
-    nav_msgs::msg::Odometry out;
-    out.header.stamp = _msg->header.stamp;
-    out.header.frame_id = target_frame_;
-    out.pose = pose_out.pose;
-    // Twist is expressed in child_frame_id, so it is unchanged
-    out.child_frame_id = _msg->child_frame_id;
-    out.twist = _msg->twist;
-
-    //save converted odometry to class vaiable
+    // Update target frame to be the same as feedback frame
+    target_frame_ = _msg->header.frame_id;
     std::lock_guard<std::mutex> lock(mutex_);
-    robot_position = out;
+    robot_position = *_msg;
     odom_received_time = this->now();
   }
 

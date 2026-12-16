@@ -27,6 +27,12 @@ string ELEVATOR_CMD = "actuators/elevator_cmd"
 string ELEVON_PORT_CMD = "actuators/elevon_port_cmd"
 string ELEVON_STBD_CMD = "actuators/elevon_stbd_cmd"
 
+#Contorl surfaces hardware setpoint. used by the captain
+string HARDWARE_RUDDER_CMD = "hardware/rudder_cmd"
+string HARDWARE_ELEVATOR_CMD = "hardware/elevator_cmd"
+string HARDWARE_ELEVON_PORT_CMD = "hardware/elevon_port_cmd"
+string HARDWARE_ELEVON_STBD_CMD = "hardware/elevon_stbd_cmd"
+
 #Control surfaces feedback. All Float32s.
 string RUDDER_FB = "actuators/rudder_fb"
 string ELEVATOR_FB = "actuators/elevator_fb"
@@ -41,6 +47,14 @@ string VERTICAL_THRUSTER_BACK_PORT_CMD = "actuators/vertical_thruster_back_port_
 string VERTICAL_THRUSTER_BACK_STBD_CMD = "actuators/vertical_thruster_back_stbd_cmd"
 string VERTICAL_THRUSTER_FRONT_PORT_CMD = "actuators/vertical_thruster_front_port_cmd"
 string VERTICAL_THRUSTER_FRONT_STBD_CMD = "actuators/vertical_thruster_front_stbd_cmd"
+
+#Thrusters hardware setpoint. Used by the captain
+string HARDWARE_THRUSTER_PORT_CMD = "hardware/thruster_port_cmd"
+string HARDWARE_THRUSTER_STBD_CMD = "hardware/thruster_stbd_cmd"
+string HARDWARE_VERTICAL_THRUSTER_BACK_PORT_CMD = "hardware/vertical_thruster_back_port_cmd"
+string HARDWARE_VERTICAL_THRUSTER_BACK_STBD_CMD = "hardware/vertical_thruster_back_stbd_cmd"
+string HARDWARE_VERTICAL_THRUSTER_FRONT_PORT_CMD = "hardware/vertical_thruster_front_port_cmd"
+string HARDWARE_VERTICAL_THRUSTER_FRONT_STBD_CMD = "hardware/vertical_thruster_front_stbd_cmd"
 
 #Thrusters feedback
 string THRUSTER_PORT_FB = "actuators/thruster_port_fb"
