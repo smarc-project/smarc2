@@ -687,7 +687,8 @@ def test_abort_ends_failed_and_enough_ends_finished() -> None:
         start(officer, published, task_uuid='t1')
         officer.executing[0].status = WaraPSTaskStates.RUNNING
         officer.handle_exec_command(json.dumps({'command': 'signal-task', 'com-uuid': 's', 'task-uuid': 't1', 'signal': signal}), 1.0)
-        assert document(published.exec_response[-1])['response'] == 'ok'
+        assert document(published.exec_response[-1]) == {
+            'agent-uuid': '', 'com-uuid': 's', 'task-uuid': 't1', 'response': 'running'}
         client.state = ActionClientState.CANCELLED
         published.clear()
         officer.advance_tasks(1.1)
@@ -1018,7 +1019,7 @@ def test_enough_after_abort_is_refused_and_the_end_stays_failed() -> None:
 
 def test_abort_after_enough_escalates_the_end_to_failed() -> None:
     published, reply = stop_then_signal('$enough', '$abort')
-    assert document(reply)['response'] == 'ok'
+    assert document(reply)['response'] == 'running'
     assert assert_failed(published.exec_response[0], 'c', 't1') == 'cancelled: $abort'
 
 
@@ -1224,3 +1225,48 @@ def test_the_executing_rows_follow_the_task_from_planning_to_stopping() -> None:
     assert row() == {'task-status': 'paused', 'task-ttf': -1}
     signal_task(officer, 't1', '$abort', 1.3)
     assert row() == {'task-status': 'aborted', 'task-ttf': -1}
+
+
+# ---- replies to signals and queries ----------------------------------------------
+
+
+def test_an_accepted_signal_task_answers_running_for_the_signalled_task() -> None:
+    officer, client, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.RUNNING
+    for signal in ('$pause', '$continue', '$enough', '$abort'):
+        published.clear()
+        signal_task(officer, 't1', signal, 1.2, com_uuid=f'c{signal}')
+        assert document(published.exec_response[-1]) == {
+            'agent-uuid': '', 'com-uuid': f'c{signal}', 'task-uuid': 't1', 'response': 'running'}
+
+
+def test_a_refused_signal_task_answers_failed_to_the_signal() -> None:
+    officer, _, published = officer_with()
+    signal_task(officer, 'gone', '$pause', 1.0, com_uuid='sig')
+    assert assert_failed(published.exec_response[-1], 'sig', 'gone') == 'task not in current tasks'
+
+
+def test_ping_query_and_signal_unit_replies_have_no_response_to() -> None:
+    officer, _, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    for command in (
+        {'command': 'ping', 'com-uuid': 'p'},
+        {'command': 'query-task', 'com-uuid': 'q', 'task-uuid': 't1'},
+        {'command': 'signal-unit', 'com-uuid': 'u', 'signal': '$pause'},
+    ):
+        officer.handle_exec_command(json.dumps(command), 1.0)
+        body = document(published.exec_response[-1])
+        assert 'response-to' not in body
+        assert body['com-uuid'] == command['com-uuid']
+    assert document(published.exec_response[-2])['task-uuid'] == 't1'
+
+
+def test_a_query_answers_the_task_state_in_the_feedback_word_or_says_it_is_not_found() -> None:
+    officer, _, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    officer.handle_exec_command(json.dumps({'command': 'query-task', 'com-uuid': 'q', 'task-uuid': 't1'}), 1.0)
+    assert document(published.exec_response[-1])['response'] == 'planning'
+    officer.handle_exec_command(json.dumps({'command': 'query-task', 'com-uuid': 'q2', 'task-uuid': 'nope'}), 1.0)
+    assert document(published.exec_response[-1])['response'] == 'task not found'

@@ -15,6 +15,11 @@ _FEEDBACK_STATUS = {
 }
 
 
+def to_feedback_status(state: str) -> str:
+    """The WARA-PS 1.1.2 feedback word for one of the officer's task states. States the spec shares pass through."""
+    return _FEEDBACK_STATUS.get(state, state)
+
+
 class ExecutionInfoKind(Enum):
     DIRECT = 'DirectExecutionInfo'
     TST = 'TSTExecutionInfo'
@@ -22,18 +27,22 @@ class ExecutionInfoKind(Enum):
 
 @dataclass(frozen=True)
 class ExecReply:
-    """The reply to a ping, a query or an accepted signal: those are not task responses."""
+    """The reply to a ping, a query-task or an accepted signal-unit: those commands are not in the spec."""
     agent_uuid: str
     com_uuid: str
     response: str
+    task_uuid: str | None = None
 
     def document(self) -> dict:
-        return {
+        body = {
             'agent-uuid': self.agent_uuid,
             'com-uuid': self.com_uuid,
             'response': self.response,
-            'response-to': self.com_uuid,
         }
+        # Only a query-task reply has a task.
+        if self.task_uuid is not None:
+            body['task-uuid'] = self.task_uuid
+        return body
 
 
 class TaskResponse(Enum):
@@ -82,7 +91,7 @@ class Feedback:
             'com-uuid': self.com_uuid,
             'task-uuid': self.task_uuid,
             'feedback': self.feedback,
-            'status': _FEEDBACK_STATUS.get(self.status, self.status),
+            'status': to_feedback_status(self.status),
         }
         # A direct task has no TST, so the key is left out.
         if self.tst_uuid is not None:

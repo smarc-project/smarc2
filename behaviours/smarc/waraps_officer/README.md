@@ -109,7 +109,9 @@ Each TST leaf gets `running` when it starts. When the whole TST ends, the TST ge
 
 Feedback is the WARA-PS 1.1.2 `TaskFeedbackPayload`: `{agent-uuid, com-uuid, task-uuid, status}`, plus `feedback` (the action server's text, or the officer's own words such as `cancelling: $abort`) and, for a TST leaf, `tst-uuid`. `com-uuid` is the command that started the task, or the `start-tst`'s. `status` is `planning` until the goal is sent, then `running`, `paused`, and at the end `finished`, `failed` or `aborted`. A task stopped with `$enough` or stop-on-first says `finished` while its cancel waits, and a leaf that fails to start says `failed`.
 
-`ping`, `query-task` and an accepted signal get `{agent-uuid, com-uuid, response, response-to}` with `pong`, the task's status, or `ok`.
+An accepted `signal-task` gets `running` with the signal's `com-uuid` and the signalled task's `task-uuid`, as in the spec's state table. After `$abort` or `$enough` the task's own `failed` or `finished` follows when its server has answered the cancel. A refused signal gets `failed`, with `response-to` the signal's `com-uuid`.
+
+`ping`, `query-task` and an accepted `signal-unit` are not in the spec. They get `{agent-uuid, com-uuid, response}` with `pong`, the task's state in the words its feedback uses (plus its `task-uuid`), or `ok`.
 
 A goal sent to an action server is `json.dumps` of the task's `params`, untouched. The officer sets no time limit on a task: a task's `params.timeout` goes to its server inside the goal like any other param, and that server decides what to do with it. A TST does have one: `params.timeout` on the TST root (1800 s if missing) cancels the whole TST, timed by the officer.
 

@@ -16,12 +16,15 @@ from waraps_officer.replies import (
     TaskResponse,
     dumps,
     execution_info,
+    to_feedback_status,
 )
 from waraps_officer.tasks import HeardServer, WaraPSTaskStates
 
 
 def test_replies_and_feedback_documents():
-    assert json.loads(dumps(ExecReply('a', 'c', 'ok')))['response-to'] == 'c'
+    assert json.loads(dumps(ExecReply('a', 'c', 'pong'))) == {'agent-uuid': 'a', 'com-uuid': 'c', 'response': 'pong'}
+    queried = json.loads(dumps(ExecReply('a', 'c', 'planning', 't')))
+    assert queried == {'agent-uuid': 'a', 'com-uuid': 'c', 'response': 'planning', 'task-uuid': 't'}
     with_tst = json.loads(dumps(Feedback('agent', 'c', 't', 'hi', 'running', 'm')))
     assert with_tst['tst-uuid'] == 'm'
     direct = json.loads(dumps(Feedback('agent', 'c', 't', 'hi', 'running')))
@@ -39,6 +42,7 @@ def test_replies_and_feedback_documents():
     (WaraPSTaskStates.FINISHED, 'finished'),
 ])
 def test_feedback_status_is_the_wara_ps_word(state, word):
+    assert to_feedback_status(state) == word
     assert json.loads(dumps(Feedback('a', 'c', 't', '', state)))['status'] == word
 
 
