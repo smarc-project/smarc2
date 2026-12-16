@@ -1168,3 +1168,39 @@ def test_a_skipped_leaf_names_the_leaf_that_failed_to_whatever_it_cancels() -> N
     clients['/sam0/d'].state = ActionClientState.CANCELLED
     officer.advance_tasks(1.1)
     assert assert_failed(published.tst_response[-1], 'cm', 'm') == 'b: task not available'
+
+
+# ---- WARA-PS 1.1.2 task feedback ------------------------------------------------
+
+
+def test_feedback_carries_the_tasks_com_uuid_and_the_wara_ps_status_words() -> None:
+    officer, client, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    officer.publish_status(1.0)
+    assert document(published.exec_feedback[-1]) == {
+        'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 't1', 'feedback': '', 'status': 'planning'}
+
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.RUNNING
+    officer.publish_status(1.2)
+    assert document(published.exec_feedback[-1])['status'] == 'running'
+
+    signal_task(officer, 't1', '$enough', 1.3)
+    assert document(published.exec_feedback[-1])['status'] == 'finished'
+    assert document(published.exec_feedback[-1])['com-uuid'] == 'c'
+
+
+def test_a_failed_action_sends_failed_feedback() -> None:
+    officer, client, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.ERROR
+    officer.advance_tasks(1.2)
+    assert document(published.exec_feedback[-1])['status'] == 'failed'
+
+
+def test_a_leaf_that_fails_to_start_sends_failed_feedback_with_the_tsts_com_uuid() -> None:
+    _, _, published = seq_then_conc_with_a_server_gone(['gone', 'drive'], gone='gone')
+    to_gone = [document(message) for message in published.tst_feedback if message.task_uuid == 'gone']
+    assert to_gone == [{'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'gone', 'feedback': 'task not available',
+                        'status': 'failed', 'tst-uuid': 'm'}]

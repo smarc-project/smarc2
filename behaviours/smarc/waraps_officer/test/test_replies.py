@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from waraps_officer.replies import (
     ExecReply,
     ExecutionInfoKind,
@@ -14,15 +16,29 @@ from waraps_officer.replies import (
     dumps,
     execution_info,
 )
-from waraps_officer.tasks import HeardServer
+from waraps_officer.tasks import HeardServer, WaraPSTaskStates
 
 
 def test_replies_and_feedback_documents():
     assert json.loads(dumps(ExecReply('a', 'c', 'ok')))['response-to'] == 'c'
-    with_tst = json.loads(dumps(Feedback('agent', 't', 'hi', 'running', 'm')))
+    with_tst = json.loads(dumps(Feedback('agent', 'c', 't', 'hi', 'running', 'm')))
     assert with_tst['tst-uuid'] == 'm'
-    direct = json.loads(dumps(Feedback('agent', 't', 'hi', 'running')))
-    assert 'tst-uuid' not in direct
+    direct = json.loads(dumps(Feedback('agent', 'c', 't', 'hi', 'running')))
+    assert direct == {'agent-uuid': 'agent', 'com-uuid': 'c', 'task-uuid': 't', 'feedback': 'hi', 'status': 'running'}
+
+
+@pytest.mark.parametrize('state, word', [
+    (WaraPSTaskStates.STARTED, 'planning'),
+    (WaraPSTaskStates.RUNNING, 'running'),
+    (WaraPSTaskStates.PAUSED, 'paused'),
+    (WaraPSTaskStates.RESUMED, 'running'),
+    (WaraPSTaskStates.ENOUGH, 'finished'),
+    (WaraPSTaskStates.ABORTED, 'aborted'),
+    (WaraPSTaskStates.ERROR, 'failed'),
+    (WaraPSTaskStates.FINISHED, 'finished'),
+])
+def test_feedback_status_is_the_wara_ps_word(state, word):
+    assert json.loads(dumps(Feedback('a', 'c', 't', '', state)))['status'] == word
 
 
 def test_task_replies_are_the_wara_ps_task_response():

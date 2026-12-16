@@ -547,6 +547,7 @@ class WarapsOfficer:
             reason = 'task not available' if busy is None else f'task already executing on {busy.name}'
             self._publish_tst_feedback(Feedback(
                 agent_uuid=self.agent_uuid,
+                com_uuid=tst.com_uuid,
                 task_uuid=leaf.task_uuid,
                 feedback=reason,
                 status=WaraPSTaskStates.ERROR,
@@ -583,6 +584,7 @@ class WarapsOfficer:
     def _send_feedback(self, task: ExecutingTask, text: str) -> None:
         message = Feedback(
             agent_uuid=self.agent_uuid,
+            com_uuid=task.com_uuid,
             task_uuid=task.uuid,
             feedback=text,
             status=task.status,

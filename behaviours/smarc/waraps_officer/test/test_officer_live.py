@@ -114,6 +114,7 @@ def test_a_task_runs_and_the_executing_list_empties(ros_graph):
     assert started['task-uuid'] == 't'
     feedback = wait_for(lambda: heard.last.get(Topics.WARA_PS_EXEC_FEEDBACK_TOPIC))
     assert feedback['task-uuid'] == 't'
+    assert feedback['com-uuid'] == 'c'
     assert wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC) == [])
     assert wait_for(lambda: (heard.last.get(Topics.WARA_PS_EXEC_RESPONSE_TOPIC) or {}).get('response') == 'finished')
     assert heard.last[Topics.WARA_PS_EXEC_RESPONSE_TOPIC] == {'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 't', 'response': 'finished'}
@@ -176,7 +177,7 @@ def test_a_tasks_timeout_param_reaches_the_server_and_the_task_runs_past_it(ros_
     def ended() -> dict | None:
         health.publish(Int8(data=Topics.VEHICLE_HEALTH_READY))
         feedback = heard.last.get(Topics.WARA_PS_EXEC_FEEDBACK_TOPIC) or {}
-        return feedback if feedback.get('status') in ('finished', 'error', 'aborted') else None
+        return feedback if feedback.get('status') in ('finished', 'failed', 'aborted') else None
 
     assert (wait_for(ended, timeout_s=8.0) or {}).get('status') == 'finished'
     assert goals == [{'timeout': 0.5}]

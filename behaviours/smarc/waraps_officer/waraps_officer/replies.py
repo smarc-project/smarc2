@@ -4,7 +4,15 @@ import json
 from dataclasses import dataclass
 from enum import Enum
 
-from waraps_officer.tasks import HeardServer, ExecutingTask, TASK_SIGNALS
+from waraps_officer.tasks import HeardServer, ExecutingTask, TASK_SIGNALS, WaraPSTaskStates
+
+# The officer's own task states that WARA-PS 1.1.2 TaskFeedback calls something else.
+_FEEDBACK_STATUS = {
+    WaraPSTaskStates.STARTED: 'planning',
+    WaraPSTaskStates.RESUMED: 'running',
+    WaraPSTaskStates.ENOUGH: 'finished',
+    WaraPSTaskStates.ERROR: 'failed',
+}
 
 
 class ExecutionInfoKind(Enum):
@@ -60,7 +68,9 @@ class TaskReply:
 
 @dataclass(frozen=True)
 class Feedback:
+    """WARA-PS 1.1.2 TaskFeedbackPayload, plus the server's feedback text. status is the officer's own state."""
     agent_uuid: str
+    com_uuid: str
     task_uuid: str
     feedback: str
     status: str
@@ -69,9 +79,10 @@ class Feedback:
     def document(self) -> dict:
         body = {
             'agent-uuid': self.agent_uuid,
+            'com-uuid': self.com_uuid,
             'task-uuid': self.task_uuid,
             'feedback': self.feedback,
-            'status': self.status,
+            'status': _FEEDBACK_STATUS.get(self.status, self.status),
         }
         # A direct task has no TST, so the key is left out.
         if self.tst_uuid is not None:
