@@ -3,7 +3,7 @@
 #include <chrono>
 #include <exception>
 #include <optional>
-
+#include <rclcpp/version.h>
 #include "smarc_msgs/msg/topics.hpp"
 
 namespace smarc_action_base_cpp {
@@ -31,12 +31,8 @@ GentlerServiceServer::GentlerServiceServer(rclcpp::Node::SharedPtr node,
       service_name,
       std::bind(&GentlerServiceServer::handle_set, this, std::placeholders::_1,
                 std::placeholders::_2),
-      rcl_qos_profile_rosout_default, callback_group_);
+      rmw_qos_profile_services_default, callback_group_);
 #endif
-
-  
-
-      
 
   hb_pub_ = node_->create_publisher<std_msgs::msg::String>(
       smarc_msgs::msg::Topics::WARA_PS_SERVICE_HB_TOPIC, 5);
