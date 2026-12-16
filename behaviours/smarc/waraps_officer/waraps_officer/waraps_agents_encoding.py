@@ -40,8 +40,9 @@ def namespaced(root: str, name: str) -> str:
 def parse_geopoint(text: str) -> GeoSample | None:
     """A WARA-PS GeoPoint JSON object, or None when the three fields are missing.
 
-    A ``type`` other than ``GeoPoint`` is kept on ``unexpected_type`` and the
-    numbers are still returned.
+    The spec names the type in ``rostype``; older senders use ``type``. A type
+    other than ``GeoPoint`` is kept on ``unexpected_type`` and the numbers are
+    still returned.
     """
     try:
         payload = json.loads(text)
@@ -56,7 +57,7 @@ def parse_geopoint(text: str) -> GeoSample | None:
     altitude = _as_float(payload['altitude'])
     if latitude is None or longitude is None or altitude is None:
         return None
-    kind = payload.get('type')
+    kind = payload.get('rostype', payload.get('type'))
     unexpected = kind if isinstance(kind, str) and kind != 'GeoPoint' else None
     return GeoSample(latitude, longitude, altitude, unexpected)
 

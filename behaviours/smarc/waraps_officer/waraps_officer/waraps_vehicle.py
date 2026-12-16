@@ -5,8 +5,8 @@ Reads the smarc/* vehicle topics and republishes them as JSON Strings under
 ``Topics.WARA_PS_SENSOR_PREFIX`` once per pulse. ``sensor_info`` lists every
 String topic any node under the robot publishes under that prefix, so a
 sensor added by another node (a stick, the officer's executing_tasks) shows
-up without editing this file. The heartbeat lists ``direct_execution`` and
-``tst_execution`` while the officer's health is fresher than
+up without editing this file. The heartbeat lists ``direct execution`` and
+``tst execution`` while the officer's health is fresher than
 ``stale_after_s``. The payloads are built in ``level1``.
 """
 

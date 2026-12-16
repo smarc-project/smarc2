@@ -18,12 +18,12 @@ All relative to the robot namespace, all from `smarc_msgs/msg/Topics`.
 
 | Constant | Type | Becomes |
 |---|---|---|
-| `POS_LATLON_TOPIC` | `geographic_msgs/GeoPoint` | `sensor/position`. `altitude` is the GeoPoint's own field, relative to the water level. |
+| `POS_LATLON_TOPIC` | `geographic_msgs/GeoPoint` | `sensor/position`, `{latitude, longitude, altitude, rostype: "GeoPoint", type: "GeoPoint"}`. `altitude` is the GeoPoint's own field, relative to the water level. `rostype` is the spec's key; `type` stays until the QGIS plugin reads `rostype`. |
 | `ALTITUDE_TOPIC` | `std_msgs/Float32` | `sensor/altitude`, height above the ground below, a JSON number |
 | `HEADING_TOPIC`, `COURSE_TOPIC`, `SPEED_TOPIC`, `DEPTH_TOPIC` | `std_msgs/Float32` | `sensor/heading`, `sensor/course`, `sensor/speed`, `sensor/depth`, each a JSON number |
 | `ODOM_TOPIC` | `nav_msgs/Odometry` | `sensor/roll`, `sensor/pitch` (radians, from the orientation quaternion) |
 | `VEHICLE_HEALTH_TOPIC` | `std_msgs/Int8` | `sensor/health`, the JSON string `"ready"`, `"waiting"` or `"error"`. A value that is not a `VEHICLE_HEALTH_*` is not published (logged once). |
-| `OFFICER_HEALTH_TOPIC` | `std_msgs/Int8` | `direct_execution` and `tst_execution` in the heartbeat's `levels`, while one arrived in the last `stale_after_s` (any value: an officer in ERROR still answers commands) |
+| `OFFICER_HEALTH_TOPIC` | `std_msgs/Int8` | `direct execution` and `tst execution` in the heartbeat's `levels`, while one arrived in the last `stale_after_s` (any value: an officer in ERROR still answers commands) |
 
 ### Publishes (once per pulse)
 
@@ -35,7 +35,7 @@ All relative to the robot namespace, all from `smarc_msgs/msg/Topics`.
 
 `sensor-data-provided` is read off the graph: every `std_msgs/String` topic that a node under `/<robot_name>` publishes under `WARA_PS_SENSOR_PREFIX` (`waraps/sensor`), by the part of the name after the prefix. This node's own sensors are in it, and so is anything another node adds (a stick publishing `waraps/sensor/acoustic`). The scan is `smarc_utilities.topic_utils.node_string_topics_under`.
 
-`levels` is `["sensor"]`, plus `"direct_execution"` and `"tst_execution"` if the officer published on `OFFICER_HEALTH_TOPIC` in the last `stale_after_s` seconds.
+`levels` is `["sensor"]`, plus `"direct execution"` and `"tst execution"` (the spec's words, with a space) if the officer published on `OFFICER_HEALTH_TOPIC` in the last `stale_after_s` seconds.
 
 ### Parameters
 
