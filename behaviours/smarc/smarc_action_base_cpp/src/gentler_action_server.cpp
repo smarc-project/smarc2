@@ -25,8 +25,8 @@ GentlerActionServer::GentlerActionServer(
   // TODO: how do we get the heartbeat_topic from SmarcTopics?
   heartbeat_pub_ = node_->create_publisher<std_msgs::msg::String>(
       config_.heartbeat_topic, 5);
-  heartbeat_timer_ = node_->create_wall_timer(
-      std::chrono::duration<double>(config_.heartbeat_period_s),
+  heartbeat_timer_ = rclcpp::create_timer(
+      node_, node_->get_clock(), rclcpp::Duration::from_seconds(config_.heartbeat_period_s),
       std::bind(&GentlerActionServer::publish_heartbeat, this));
 
   action_server_ = rclcpp_action::create_server<BaseAction>(

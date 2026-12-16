@@ -20,25 +20,36 @@ GentlerServiceServer::GentlerServiceServer(rclcpp::Node::SharedPtr node,
   callback_group_ = node_->create_callback_group(
       rclcpp::CallbackGroupType::MutuallyExclusive);
 
+#if RCLCPP_VERSION_MAJOR >= 21  // Iron, Jazzy and newer
   service_ = node_->create_service<BaseService>(
       service_name,
       std::bind(&GentlerServiceServer::handle_set, this, std::placeholders::_1,
                 std::placeholders::_2),
-      rmw_qos_profile_services_default, callback_group_);
+      rclcpp::ServicesQoS(), callback_group_);
+#else // Humble. TDOO: Remove once we have left humble
+  service_ = node_->create_service<BaseService>(
+      service_name,
+      std::bind(&GentlerServiceServer::handle_set, this, std::placeholders::_1,
+                std::placeholders::_2),
+      rcl_qos_profile_rosout_default, callback_group_);
+#endif
 
-  const auto heartbeat_period =
-      std::chrono::duration<double>(HEARTBEAT_PERIOD_S);
+  
+
+      
 
   hb_pub_ = node_->create_publisher<std_msgs::msg::String>(
       smarc_msgs::msg::Topics::WARA_PS_SERVICE_HB_TOPIC, 5);
-  hb_timer_ = node_->create_wall_timer(
-      heartbeat_period, [this]() { hb_pub_->publish(heartbeat_msg_); },
+  hb_timer_ = rclcpp::create_timer(
+      node_, node_->get_clock(), rclcpp::Duration::from_seconds(HEARTBEAT_PERIOD_S),
+      [this]() { hb_pub_->publish(heartbeat_msg_); },
       callback_group_);
 
   running_hb_pub_ = node_->create_publisher<std_msgs::msg::String>(
       smarc_msgs::msg::Topics::WARA_PS_SERVICE_RUNNING_HB_TOPIC, 5);
-  running_hb_timer_ = node_->create_wall_timer(
-      heartbeat_period, [this]() { running_hb_pub_->publish(heartbeat_msg_); },
+  running_hb_timer_ = rclcpp::create_timer(
+      node_, node_->get_clock(), rclcpp::Duration::from_seconds(HEARTBEAT_PERIOD_S),
+      [this]() { running_hb_pub_->publish(heartbeat_msg_); },
       callback_group_);
   // Off until set_running(true).
   running_hb_timer_->cancel();
