@@ -89,11 +89,11 @@ A task is in `tasks-executing` from its `running` response until its server has 
 
 | Constant | When |
 |---|---|
-| `WARA_PS_DIRECT_EXECUTION_INFO_TOPIC` | every pulse. `tasks-available`, `tasks-executing` |
-| `WARA_PS_TST_EXEC_INFO_TOPIC` | every pulse, same body, `type: TSTExecutionInfo` |
+| `WARA_PS_DIRECT_EXECUTION_INFO_TOPIC` | every pulse, and within a tick when a task starts, changes status or ends. `tasks-available`, `tasks-executing` |
+| `WARA_PS_TST_EXEC_INFO_TOPIC` | with the direct one, same body, `type: TSTExecutionInfo` |
 | `WARA_PS_EXEC_RESPONSE_TOPIC`, `WARA_PS_TST_RESPONSE_TOPIC` | one per command, and one when a task ends. See below. |
-| `WARA_PS_EXEC_FEEDBACK_TOPIC`, `WARA_PS_TST_FEEDBACK_TOPIC` | every pulse, per running task, carrying the action server's feedback |
-| `WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC` | every pulse. The `tasks-executing` rows as a bare list |
+| `WARA_PS_EXEC_FEEDBACK_TOPIC`, `WARA_PS_TST_FEEDBACK_TOPIC` | every pulse, per running task, carrying the action server's feedback. Also right away: `starting` after a start, `failed` after a refused start, the new status after `$pause` or `$continue`, `cancelling: ...` after a stop |
+| `WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC` | with the execution info. The `tasks-executing` rows as a bare list |
 | `ABORT_TOPIC` | unit abort only |
 | `OFFICER_HEALTH_TOPIC` | every tick and every pulse. `VEHICLE_HEALTH_READY`, `WAITING`, or `ERROR` |
 
@@ -107,7 +107,7 @@ The `fail-reason` is the action server's `failure_reason`. A `GentlerActionServe
 
 Each TST leaf gets `running` when it starts. When the whole TST ends, the TST gets one more response on its `tst-uuid`: `finished`, or `failed`. The `fail-reason` is the first failed leaf as `<name>: <reason>`, or what stopped the TST: `$abort on <name>`, `$abort`, `aborted` (from `WARA_PS_ABORT_TOPIC`), `vehicle health <STATE>`, or `mission timeout exceeded`.
 
-Feedback is the WARA-PS 1.1.2 `TaskFeedbackPayload`: `{agent-uuid, com-uuid, task-uuid, status}`, plus `feedback` (the action server's text, or the officer's own words such as `cancelling: $abort`) and, for a TST leaf, `tst-uuid`. `com-uuid` is the command that started the task, or the `start-tst`'s. `status` is `planning` until the goal is sent, then `running`, `paused`, and at the end `finished`, `failed` or `aborted`. A task stopped with `$enough` or stop-on-first says `finished` while its cancel waits, and a leaf that fails to start says `failed`.
+Feedback is the WARA-PS 1.1.2 `TaskFeedbackPayload`: `{agent-uuid, com-uuid, task-uuid, status}`, plus `feedback` (the action server's text, or the officer's own words such as `cancelling: $abort`) and, for a TST leaf, `tst-uuid`. `com-uuid` is the command that started the task, or the `start-tst`'s. `status` is `starting` until the goal is sent, then `running`, `paused`, and at the end `finished`, `failed` or `aborted`. A task stopped with `$enough` or stop-on-first says `finished` while its cancel waits, and a task or leaf that is refused before it runs says `failed`. A start-task whose task-uuid is already running gets only a failed reply, `task-uuid already running`: that task has not failed.
 
 An accepted `signal-task` gets `running` with the signal's `com-uuid` and the signalled task's `task-uuid`, as in the spec's state table. After `$abort` or `$enough` the task's own `failed` or `finished` follows when its server has answered the cancel. A refused signal gets `failed`, with `response-to` the signal's `com-uuid`.
 
@@ -124,7 +124,7 @@ A goal sent to an action server is `json.dumps` of the task's `params`, untouche
 | Name | Default | |
 |---|---|---|
 | `robot_name` | required | `name` in the execution info; the node refuses to start without it |
-| `pulse_rate` | `1.0` | Hz; execution info, feedback, `tasks-executing` |
+| `pulse_rate` | `1.0` | Hz; execution info, feedback, `tasks-executing`, sent again even when nothing changed |
 | `tick_rate` | `10.0` | Hz; `advance_tasks()` polls the action clients |
 | `task_liveliness_timeout` | `10.0` | seconds without an action-server or service heartbeat before it is forgotten, and without a running heartbeat before a service leaves `services-executing` |
 | `health_timeout_s` | `10.0` | a health sample older than this means the vehicle is not ready |
