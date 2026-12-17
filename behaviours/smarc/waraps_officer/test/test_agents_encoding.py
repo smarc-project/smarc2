@@ -5,6 +5,7 @@ import math
 from smarc_msgs.msg import Topics
 from smarc_utilities.topic_utils import STRING_MSG
 
+from waraps_officer.level1 import position_json
 from waraps_officer.waraps_agents_encoding import (
     body_velocity,
     chosen_heading,
@@ -32,10 +33,19 @@ def test_parse_geopoint_reads_the_three_fields():
     assert sample.unexpected_type is None
 
 
+def test_parse_geopoint_reads_the_spec_shape_with_rostype_and_ours_with_both_keys():
+    spec = parse_geopoint('{"rostype": "GeoPoint", "latitude": 58.85, "longitude": 17.67, "altitude": 1.5}')
+    assert (spec.latitude, spec.longitude, spec.altitude, spec.unexpected_type) == (58.85, 17.67, 1.5, None)
+    ours = parse_geopoint(position_json(58.85, 17.67, 1.5))
+    assert (ours.latitude, ours.longitude, ours.altitude, ours.unexpected_type) == (58.85, 17.67, 1.5, None)
+
+
 def test_parse_geopoint_keeps_numbers_when_the_type_is_something_else():
     sample = parse_geopoint('{"type": "Point", "latitude": 1, "longitude": 2, "altitude": 3}')
     assert (sample.latitude, sample.longitude, sample.altitude) == (1.0, 2.0, 3.0)
     assert sample.unexpected_type == 'Point'
+    spec = parse_geopoint('{"rostype": "Point", "latitude": 1, "longitude": 2, "altitude": 3}')
+    assert spec.unexpected_type == 'Point'
 
 
 def test_parse_geopoint_rejects_a_payload_without_altitude():

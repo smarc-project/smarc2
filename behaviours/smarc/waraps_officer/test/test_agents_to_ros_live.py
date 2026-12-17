@@ -40,8 +40,9 @@ def test_a_mirrored_agent_becomes_latlon_and_odom(ros_graph):
     transform.transform.rotation.w = 1.0
     StaticTransformBroadcaster(source).sendTransform(transform)
 
+    # The spec's GeoPoint, which names its type in rostype.
     position = json.dumps({
-        'type': 'GeoPoint',
+        'rostype': 'GeoPoint',
         'latitude': LAT,
         'longitude': LON,
         'altitude': ALT,

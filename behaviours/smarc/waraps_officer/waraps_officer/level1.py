@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from smarc_msgs.msg import Topics
 
 SENSOR_LEVEL = 'sensor'
-DIRECT_EXECUTION_LEVEL = 'direct_execution'
-TST_EXECUTION_LEVEL = 'tst_execution'
+DIRECT_EXECUTION_LEVEL = 'direct execution'
+TST_EXECUTION_LEVEL = 'tst execution'
 
 # What each smarc vehicle health value is called on WARA-PS.
 HEALTH_WORDS = {
@@ -80,6 +80,8 @@ def position_json(latitude: float, longitude: float, altitude: float) -> str:
         'latitude': float(latitude),
         'longitude': float(longitude),
         'altitude': float(altitude),
+        'rostype': 'GeoPoint',
+        # The spec's key is rostype. type stays until the readers have moved to rostype.
         'type': 'GeoPoint',
     })
 

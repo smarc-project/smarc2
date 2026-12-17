@@ -104,7 +104,7 @@ def test_heartbeat_sensors_and_sensor_info(ros_graph, vehicle):
     assert hb['levels'] == ['sensor']
 
     position = wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_POSITION_TOPIC))
-    assert position == {'latitude': LAT, 'longitude': LON, 'altitude': WATER_ALT, 'type': 'GeoPoint'}
+    assert position == {'latitude': LAT, 'longitude': LON, 'altitude': WATER_ALT, 'rostype': 'GeoPoint', 'type': 'GeoPoint'}
 
     assert wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_DEPTH_TOPIC)) == DEPTH
     assert wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_ALTITUDE_TOPIC)) == pytest.approx(GROUND_ALT)
@@ -144,7 +144,7 @@ def test_levels_follow_the_officers_health(ros_graph, vehicle):
     # An officer in ERROR still answers commands, so it still counts.
     officer = ros_graph('officer', ROOT)
     pulse = _fake_officer(officer, Topics.VEHICLE_HEALTH_ERROR)
-    assert wait_for(lambda: heard.last[Topics.WARA_PS_HEARTBEAT_TOPIC]['levels'] == ['sensor', 'direct_execution', 'tst_execution'])
+    assert wait_for(lambda: heard.last[Topics.WARA_PS_HEARTBEAT_TOPIC]['levels'] == ['sensor', 'direct execution', 'tst execution'])
 
     # A stuck officer keeps its execution info publishers on the graph; only its health stops.
     pulse.cancel()

@@ -29,15 +29,15 @@ def test_scalar_is_a_json_number():
 
 def test_position_is_a_geopoint():
     assert json.loads(position_json(58.8, 17.6, -2.5)) == {
-        'latitude': 58.8, 'longitude': 17.6, 'altitude': -2.5, 'type': 'GeoPoint'}
+        'latitude': 58.8, 'longitude': 17.6, 'altitude': -2.5, 'rostype': 'GeoPoint', 'type': 'GeoPoint'}
 
 
 def test_heartbeat_shape():
-    hb = json.loads(heartbeat_json(AGENT, ['sensor', 'direct_execution'], 1700000000.5))
+    hb = json.loads(heartbeat_json(AGENT, ['sensor', 'direct execution'], 1700000000.5))
     assert hb == {
         'agent-type': 'underwater',
         'agent-uuid': 'abc-123',
-        'levels': ['sensor', 'direct_execution'],
+        'levels': ['sensor', 'direct execution'],
         'name': 'sam0',
         'rate': 2.0,
         'stamp': 1700000000.5,
@@ -58,9 +58,9 @@ def test_sensor_info_shape():
 
 @pytest.mark.parametrize('direct, tst, expected', [
     (False, False, ['sensor']),
-    (True, False, ['sensor', 'direct_execution']),
-    (False, True, ['sensor', 'tst_execution']),
-    (True, True, ['sensor', 'direct_execution', 'tst_execution']),
+    (True, False, ['sensor', 'direct execution']),
+    (False, True, ['sensor', 'tst execution']),
+    (True, True, ['sensor', 'direct execution', 'tst execution']),
 ])
 def test_levels_follow_who_is_there(direct, tst, expected):
     assert agent_levels(direct, tst) == expected
