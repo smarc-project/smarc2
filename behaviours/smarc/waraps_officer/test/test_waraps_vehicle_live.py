@@ -225,7 +225,12 @@ def test_stamps_are_wall_clock_while_the_node_runs_on_sim_time(ros_graph, sim_cl
         Parameter('use_sim_time', value=True),
     ])
     Ros2WarapsVehicle(node)
-    heard = Listener(ros_graph('listener', ROOT), [Topics.WARA_PS_HEARTBEAT_TOPIC, Topics.WARA_PS_SENSOR_INFO_TOPIC])
+    # Odometry too, so the pulse also takes the roll and pitch path.
+    FakeVehicle(ros_graph('fake_vehicle', ROOT))
+    heard = Listener(ros_graph('listener', ROOT), [
+        Topics.WARA_PS_HEARTBEAT_TOPIC, Topics.WARA_PS_SENSOR_INFO_TOPIC, Topics.WARA_PS_SENSOR_ROLL_TOPIC])
+    wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_ROLL_TOPIC))
+    heard.last.pop(Topics.WARA_PS_SENSOR_INFO_TOPIC, None)
     hb = wait_for(lambda: heard.last.get(Topics.WARA_PS_HEARTBEAT_TOPIC))
     info = wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_INFO_TOPIC))
     assert node.get_clock().now().nanoseconds * 1e-9 < 10000
