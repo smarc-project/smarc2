@@ -1,0 +1,28 @@
+nodes:
+  - name: "lolo_captain_cpp"
+  # controller only publishes once it gets odometry, so there is no topic for it here
+  - name: "controller"
+  - name: "robot_state_publisher"
+  - name: "joint_state_converter"
+
+topics:
+  - topic: "smarc_msgs.msg::Topics.VEHICLE_HEALTH_TOPIC"
+    type: "std_msgs/msg/Int8"
+    qos:
+      reliability: reliable
+      durability: volatile
+      depth: 10
+
+  - topic: "robot_description"
+    type: "std_msgs/msg/String"
+    qos:
+      reliability: reliable
+      durability: transient_local
+      depth: 1
+
+  - topic: "lolo_msgs.msg::Topics.JOINT_STATE_FB"
+    type: "sensor_msgs/msg/JointState"
+    qos:
+      reliability: reliable
+      durability: volatile
+      depth: 10
