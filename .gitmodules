@@ -54,9 +54,6 @@
 [submodule "drivers/nau7802_ros2_driver"]
 	path = drivers/nau7802_ros2_driver
 	url = git@github.com:smarc-project/nau7802_ros2_driver.git
-[submodule "documentation/smarc2-obsidian"]
-	path = documentation/smarc2-obsidian
-	url = git@github.com:smarc-project/smarc2-obsidian.git
 [submodule "drivers/pingdspinger"]
 	path = drivers/pingdspinger
 	url = git@github.com:NinjaTuna007/pingdspinger.git
