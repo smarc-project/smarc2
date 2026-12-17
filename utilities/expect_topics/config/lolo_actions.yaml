@@ -1,10 +1,10 @@
 nodes:
   - name: "lolo_auv_depth_move_to"
+  - name: "lolo_loiter_cpp"
   - name: "lolo_cruise_depth_at_heading_server"
   - name: "proxops_server"
   - name: "path_planner"
   - name: "lolo_tuper"
-  - name: "tuper_test_node"
 
 topics:
   - topic: "smarc_msgs.msg::Topics.WARA_PS_ACTION_SERVER_HB_TOPIC"
