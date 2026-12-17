@@ -2,8 +2,11 @@
 
 import json
 
+import pytest
+
 from waraps_officer.replies import (
     ExecReply,
+    ExecutingRow,
     ExecutionInfoKind,
     Feedback,
     ServiceExecutionInfo,
@@ -13,16 +16,34 @@ from waraps_officer.replies import (
     TaskResponse,
     dumps,
     execution_info,
+    to_feedback_status,
 )
-from waraps_officer.tasks import HeardServer
+from waraps_officer.tasks import HeardServer, WaraPSTaskStates
 
 
 def test_replies_and_feedback_documents():
-    assert json.loads(dumps(ExecReply('a', 'c', 'ok')))['response-to'] == 'c'
-    with_tst = json.loads(dumps(Feedback('agent', 't', 'hi', 'running', 'm')))
+    assert json.loads(dumps(ExecReply('a', 'c', 'pong'))) == {'agent-uuid': 'a', 'com-uuid': 'c', 'response': 'pong'}
+    queried = json.loads(dumps(ExecReply('a', 'c', 'planning', 't')))
+    assert queried == {'agent-uuid': 'a', 'com-uuid': 'c', 'response': 'planning', 'task-uuid': 't'}
+    with_tst = json.loads(dumps(Feedback('agent', 'c', 't', 'hi', 'running', 'm')))
     assert with_tst['tst-uuid'] == 'm'
-    direct = json.loads(dumps(Feedback('agent', 't', 'hi', 'running')))
-    assert 'tst-uuid' not in direct
+    direct = json.loads(dumps(Feedback('agent', 'c', 't', 'hi', 'running')))
+    assert direct == {'agent-uuid': 'agent', 'com-uuid': 'c', 'task-uuid': 't', 'feedback': 'hi', 'status': 'running'}
+
+
+@pytest.mark.parametrize('state, word', [
+    (WaraPSTaskStates.STARTED, 'planning'),
+    (WaraPSTaskStates.RUNNING, 'running'),
+    (WaraPSTaskStates.PAUSED, 'paused'),
+    (WaraPSTaskStates.RESUMED, 'running'),
+    (WaraPSTaskStates.ENOUGH, 'finished'),
+    (WaraPSTaskStates.ABORTED, 'aborted'),
+    (WaraPSTaskStates.ERROR, 'failed'),
+    (WaraPSTaskStates.FINISHED, 'finished'),
+])
+def test_feedback_status_is_the_wara_ps_word(state, word):
+    assert to_feedback_status(state) == word
+    assert json.loads(dumps(Feedback('a', 'c', 't', '', state)))['status'] == word
 
 
 def test_task_replies_are_the_wara_ps_task_response():
@@ -52,3 +73,19 @@ def test_service_info_and_feedback_documents():
                     'services-executing': []}
     feedback = json.loads(dumps(ServiceFeedback('a', None, 'fence-keeper', 'up')))
     assert feedback == {'agent-uuid': 'a', 'task-uuid': None, 'name': 'fence-keeper', 'feedback': 'up'}
+
+
+@pytest.mark.parametrize('state, word, ttf', [
+    (WaraPSTaskStates.STARTED, 'planning', None),
+    (WaraPSTaskStates.RUNNING, 'running', -1),
+    (WaraPSTaskStates.RESUMED, 'running', -1),
+    (WaraPSTaskStates.PAUSED, 'paused', -1),
+    (WaraPSTaskStates.ABORTED, 'aborted', -1),
+    (WaraPSTaskStates.ENOUGH, 'enough', -1),
+])
+def test_an_executing_row_is_the_wara_ps_executing_task(state, word, ttf):
+    row = json.loads(dumps([ExecutingRow('t', 'move-to', state, 'go')]))[0]
+    expected = {'task-uuid': 't', 'task-name': 'move-to', 'task-status': word, 'description': 'go'}
+    if ttf is not None:
+        expected['task-ttf'] = ttf
+    assert row == expected

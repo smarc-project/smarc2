@@ -4,7 +4,20 @@ import json
 from dataclasses import dataclass
 from enum import Enum
 
-from waraps_officer.tasks import HeardServer, ExecutingTask, TASK_SIGNALS
+from waraps_officer.tasks import HeardServer, ExecutingTask, TASK_SIGNALS, WaraPSTaskStates
+
+# The officer's own task states that WARA-PS 1.1.2 TaskFeedback calls something else.
+_FEEDBACK_STATUS = {
+    WaraPSTaskStates.STARTED: 'planning',
+    WaraPSTaskStates.RESUMED: 'running',
+    WaraPSTaskStates.ENOUGH: 'finished',
+    WaraPSTaskStates.ERROR: 'failed',
+}
+
+
+def to_feedback_status(state: str) -> str:
+    """The WARA-PS 1.1.2 feedback word for one of the officer's task states. States the spec shares pass through."""
+    return _FEEDBACK_STATUS.get(state, state)
 
 
 class ExecutionInfoKind(Enum):
@@ -14,18 +27,22 @@ class ExecutionInfoKind(Enum):
 
 @dataclass(frozen=True)
 class ExecReply:
-    """The reply to a ping, a query or an accepted signal: those are not task responses."""
+    """The reply to a ping, a query-task or an accepted signal-unit: those commands are not in the spec."""
     agent_uuid: str
     com_uuid: str
     response: str
+    task_uuid: str | None = None
 
     def document(self) -> dict:
-        return {
+        body = {
             'agent-uuid': self.agent_uuid,
             'com-uuid': self.com_uuid,
             'response': self.response,
-            'response-to': self.com_uuid,
         }
+        # Only a query-task reply has a task.
+        if self.task_uuid is not None:
+            body['task-uuid'] = self.task_uuid
+        return body
 
 
 class TaskResponse(Enum):
@@ -60,7 +77,9 @@ class TaskReply:
 
 @dataclass(frozen=True)
 class Feedback:
+    """WARA-PS 1.1.2 TaskFeedbackPayload, plus the server's feedback text. status is the officer's own state."""
     agent_uuid: str
+    com_uuid: str
     task_uuid: str
     feedback: str
     status: str
@@ -69,9 +88,10 @@ class Feedback:
     def document(self) -> dict:
         body = {
             'agent-uuid': self.agent_uuid,
+            'com-uuid': self.com_uuid,
             'task-uuid': self.task_uuid,
             'feedback': self.feedback,
-            'status': self.status,
+            'status': to_feedback_status(self.status),
         }
         # A direct task has no TST, so the key is left out.
         if self.tst_uuid is not None:
@@ -95,20 +115,36 @@ class AvailableRow:
         }
 
 
+# A row's task-status: WARA-PS 1.1.2 TaskStatus is planning, running or paused. A task
+# whose cancel waits for its server keeps aborted or enough: that is our own addition.
+_ROW_STATUS = {
+    WaraPSTaskStates.STARTED: 'planning',
+    WaraPSTaskStates.RESUMED: 'running',
+}
+# task-ttf when there is no estimate.
+_NO_TTF = -1
+
+
 @dataclass(frozen=True)
 class ExecutingRow:
+    """WARA-PS 1.1.2 ExecutingTask, plus description. status is the officer's own state."""
     task_uuid: str
     task_name: str
     status: str
     description: str
 
     def document(self) -> dict:
-        return {
+        word = _ROW_STATUS.get(self.status, self.status)
+        body = {
             'task-uuid': self.task_uuid,
             'task-name': self.task_name,
-            'status': self.status,
+            'task-status': word,
             'description': self.description,
         }
+        # The spec leaves task-ttf out while planning, and needs it otherwise.
+        if self.status != WaraPSTaskStates.STARTED:
+            body['task-ttf'] = _NO_TTF
+        return body
 
 
 @dataclass(frozen=True)

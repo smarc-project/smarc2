@@ -687,7 +687,8 @@ def test_abort_ends_failed_and_enough_ends_finished() -> None:
         start(officer, published, task_uuid='t1')
         officer.executing[0].status = WaraPSTaskStates.RUNNING
         officer.handle_exec_command(json.dumps({'command': 'signal-task', 'com-uuid': 's', 'task-uuid': 't1', 'signal': signal}), 1.0)
-        assert document(published.exec_response[-1])['response'] == 'ok'
+        assert document(published.exec_response[-1]) == {
+            'agent-uuid': '', 'com-uuid': 's', 'task-uuid': 't1', 'response': 'running'}
         client.state = ActionClientState.CANCELLED
         published.clear()
         officer.advance_tasks(1.1)
@@ -1018,7 +1019,7 @@ def test_enough_after_abort_is_refused_and_the_end_stays_failed() -> None:
 
 def test_abort_after_enough_escalates_the_end_to_failed() -> None:
     published, reply = stop_then_signal('$enough', '$abort')
-    assert document(reply)['response'] == 'ok'
+    assert document(reply)['response'] == 'running'
     assert assert_failed(published.exec_response[0], 'c', 't1') == 'cancelled: $abort'
 
 
@@ -1168,3 +1169,104 @@ def test_a_skipped_leaf_names_the_leaf_that_failed_to_whatever_it_cancels() -> N
     clients['/sam0/d'].state = ActionClientState.CANCELLED
     officer.advance_tasks(1.1)
     assert assert_failed(published.tst_response[-1], 'cm', 'm') == 'b: task not available'
+
+
+# ---- WARA-PS 1.1.2 task feedback ------------------------------------------------
+
+
+def test_feedback_carries_the_tasks_com_uuid_and_the_wara_ps_status_words() -> None:
+    officer, client, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    officer.publish_status(1.0)
+    assert document(published.exec_feedback[-1]) == {
+        'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 't1', 'feedback': '', 'status': 'planning'}
+
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.RUNNING
+    officer.publish_status(1.2)
+    assert document(published.exec_feedback[-1])['status'] == 'running'
+
+    signal_task(officer, 't1', '$enough', 1.3)
+    assert document(published.exec_feedback[-1])['status'] == 'finished'
+    assert document(published.exec_feedback[-1])['com-uuid'] == 'c'
+
+
+def test_a_failed_action_sends_failed_feedback() -> None:
+    officer, client, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.ERROR
+    officer.advance_tasks(1.2)
+    assert document(published.exec_feedback[-1])['status'] == 'failed'
+
+
+def test_a_leaf_that_fails_to_start_sends_failed_feedback_with_the_tsts_com_uuid() -> None:
+    _, _, published = seq_then_conc_with_a_server_gone(['gone', 'drive'], gone='gone')
+    to_gone = [document(message) for message in published.tst_feedback if message.task_uuid == 'gone']
+    assert to_gone == [{'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 'gone', 'feedback': 'task not available',
+                        'status': 'failed', 'tst-uuid': 'm'}]
+
+
+def test_the_executing_rows_follow_the_task_from_planning_to_stopping() -> None:
+    officer, client, published = officer_with()
+    start(officer, published, task_uuid='t1')
+
+    def row() -> dict:
+        officer.publish_status(1.0)
+        info = document(published.direct_execution_info[-1])['tasks-executing']
+        assert info == json.loads(dumps(published.executing_tasks[-1]))
+        return {key: info[0].get(key) for key in ('task-status', 'task-ttf')}
+
+    assert row() == {'task-status': 'planning', 'task-ttf': None}
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.RUNNING
+    assert row() == {'task-status': 'running', 'task-ttf': -1}
+    signal_task(officer, 't1', '$pause', 1.2)
+    assert row() == {'task-status': 'paused', 'task-ttf': -1}
+    signal_task(officer, 't1', '$abort', 1.3)
+    assert row() == {'task-status': 'aborted', 'task-ttf': -1}
+
+
+# ---- replies to signals and queries ----------------------------------------------
+
+
+def test_an_accepted_signal_task_answers_running_for_the_signalled_task() -> None:
+    officer, client, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.RUNNING
+    for signal in ('$pause', '$continue', '$enough', '$abort'):
+        published.clear()
+        signal_task(officer, 't1', signal, 1.2, com_uuid=f'c{signal}')
+        assert document(published.exec_response[-1]) == {
+            'agent-uuid': '', 'com-uuid': f'c{signal}', 'task-uuid': 't1', 'response': 'running'}
+
+
+def test_a_refused_signal_task_answers_failed_to_the_signal() -> None:
+    officer, _, published = officer_with()
+    signal_task(officer, 'gone', '$pause', 1.0, com_uuid='sig')
+    assert assert_failed(published.exec_response[-1], 'sig', 'gone') == 'task not in current tasks'
+
+
+def test_ping_query_and_signal_unit_replies_have_no_response_to() -> None:
+    officer, _, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    for command in (
+        {'command': 'ping', 'com-uuid': 'p'},
+        {'command': 'query-task', 'com-uuid': 'q', 'task-uuid': 't1'},
+        {'command': 'signal-unit', 'com-uuid': 'u', 'signal': '$pause'},
+    ):
+        officer.handle_exec_command(json.dumps(command), 1.0)
+        body = document(published.exec_response[-1])
+        assert 'response-to' not in body
+        assert body['com-uuid'] == command['com-uuid']
+    assert document(published.exec_response[-2])['task-uuid'] == 't1'
+
+
+def test_a_query_answers_the_task_state_in_the_feedback_word_or_says_it_is_not_found() -> None:
+    officer, _, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    officer.handle_exec_command(json.dumps({'command': 'query-task', 'com-uuid': 'q', 'task-uuid': 't1'}), 1.0)
+    assert document(published.exec_response[-1])['response'] == 'planning'
+    officer.handle_exec_command(json.dumps({'command': 'query-task', 'com-uuid': 'q2', 'task-uuid': 'nope'}), 1.0)
+    assert document(published.exec_response[-1])['response'] == 'task not found'

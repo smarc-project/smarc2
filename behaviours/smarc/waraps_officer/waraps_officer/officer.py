@@ -40,6 +40,7 @@ from waraps_officer.replies import (
     TaskResponse,
     execution_info,
     executing_tasks,
+    to_feedback_status,
 )
 from waraps_officer.level1 import fresh
 from waraps_officer.tasks import (
@@ -185,7 +186,10 @@ class WarapsOfficer:
         elif isinstance(command, Ping):
             respond(ExecReply(self.agent_uuid, command.com_uuid, 'pong'))
         elif isinstance(command, QueryTask):
-            respond(ExecReply(self.agent_uuid, command.com_uuid, self._status_of(command.task_uuid)))
+            task = self._executing_task(command.task_uuid)
+            # An unknown uuid gets a sentence, since there is no state to translate.
+            response = 'task not found' if task is None else to_feedback_status(task.status)
+            respond(ExecReply(self.agent_uuid, command.com_uuid, response, command.task_uuid))
         elif isinstance(command, SignalTask):
             self._signal_task(command)
         elif isinstance(command, SignalUnit):
@@ -276,7 +280,7 @@ class WarapsOfficer:
         return None
 
     def _signal_task(self, signal: SignalTask) -> None:
-        task = next((item for item in self.executing if item.uuid == signal.task_uuid), None)
+        task = self._executing_task(signal.task_uuid)
         if task is None:
             refusal = self._failed_reply(signal.com_uuid, signal.task_uuid, 'task not in current tasks')
             self._publish_exec_response(refusal)
@@ -311,7 +315,14 @@ class WarapsOfficer:
             # Cancel the signalled task. When it ends, _end_task moves its TST on:
             # after $enough its seq starts the next child, after $abort it counts as failed.
             self._mark_stopping(task, status, reason=signal.signal)
-        self._publish_exec_response(ExecReply(self.agent_uuid, signal.com_uuid, 'ok'))
+        # The spec answers an accepted signal with running. After $abort or $enough the task's
+        # own failed or finished follows when its server has answered the cancel.
+        self._publish_exec_response(TaskReply(
+            agent_uuid=self.agent_uuid,
+            com_uuid=signal.com_uuid,
+            task_uuid=signal.task_uuid,
+            response=TaskResponse.RUNNING,
+        ))
 
     def _signal_unit(self, signal: SignalUnit, respond: Callable[[ExecReply], None]) -> None:
         if signal.signal == WaraPSCommandSignals.PAUSE:
@@ -547,6 +558,7 @@ class WarapsOfficer:
             reason = 'task not available' if busy is None else f'task already executing on {busy.name}'
             self._publish_tst_feedback(Feedback(
                 agent_uuid=self.agent_uuid,
+                com_uuid=tst.com_uuid,
                 task_uuid=leaf.task_uuid,
                 feedback=reason,
                 status=WaraPSTaskStates.ERROR,
@@ -583,6 +595,7 @@ class WarapsOfficer:
     def _send_feedback(self, task: ExecutingTask, text: str) -> None:
         message = Feedback(
             agent_uuid=self.agent_uuid,
+            com_uuid=task.com_uuid,
             task_uuid=task.uuid,
             feedback=text,
             status=task.status,
@@ -608,11 +621,11 @@ class WarapsOfficer:
     def _server_for(self, name: str) -> HeardServer | None:
         return find_by_name(self.available, name)
 
-    def _status_of(self, task_uuid: str) -> str:
+    def _executing_task(self, task_uuid: str) -> ExecutingTask | None:
         for task in self.executing:
             if task.uuid == task_uuid:
-                return task.status
-        return 'task not found'
+                return task
+        return None
 
     def _live_run(self) -> MissionRun | None:
         """None when there is no TST, or once it has stopped."""

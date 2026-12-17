@@ -71,7 +71,7 @@ The node lives in the robot namespace, next to `waraps_vehicle`. It reads `agent
 
 `start-task` and `start-tst` are refused with `vehicle health status is not ok` unless the last health is `VEHICLE_HEALTH_READY` and younger than `health_timeout_s`. They are refused with `task not available` when that server is not heartbeating, and with `task already executing on <name>` while that server is running. A `custom-task` uses `params.action-name` as the task name.
 
-While health is `WAITING`, `ERROR`, or silent past `health_timeout_s`, every running task is asked to cancel. The task stays in `tasks-executing` until the server accepts (`cancelled: vehicle health <STATE>`), refuses (`cancel refused: action still running`, and the task keeps running), or the client errors (that task is reported as `error`). This does not publish `smarc/abort`.
+While health is `WAITING`, `ERROR`, or silent past `health_timeout_s`, every running task is asked to cancel. The task stays in `tasks-executing` until the server accepts (`cancelled: vehicle health <STATE>`), refuses (`cancel refused: action still running`, and the task keeps running), or the client errors (that task is reported as `failed`). This does not publish `smarc/abort`.
 
 `OFFICER_HEALTH_TOPIC` is an `Int8` with the same values as vehicle health: `VEHICLE_HEALTH_READY` when no cancel is waiting for an answer, `VEHICLE_HEALTH_WAITING` while one is, and `VEHICLE_HEALTH_ERROR` when a server refused a cancel and its action is still running. It does not say which server.
 
@@ -93,9 +93,11 @@ A task is in `tasks-executing` from its `running` response until its server has 
 | `WARA_PS_TST_EXEC_INFO_TOPIC` | every pulse, same body, `type: TSTExecutionInfo` |
 | `WARA_PS_EXEC_RESPONSE_TOPIC`, `WARA_PS_TST_RESPONSE_TOPIC` | one per command, and one when a task ends. See below. |
 | `WARA_PS_EXEC_FEEDBACK_TOPIC`, `WARA_PS_TST_FEEDBACK_TOPIC` | every pulse, per running task, carrying the action server's feedback |
-| `WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC` | every pulse. `[{task-uuid, task-name, status, description}]` |
+| `WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC` | every pulse. The `tasks-executing` rows as a bare list |
 | `ABORT_TOPIC` | unit abort only |
 | `OFFICER_HEALTH_TOPIC` | every tick and every pulse. `VEHICLE_HEALTH_READY`, `WAITING`, or `ERROR` |
+
+A `tasks-executing` row is the WARA-PS 1.1.2 `ExecutingTask`, `{task-uuid, task-name, task-status, task-ttf}`, plus `description`. `task-status` is `planning` until the goal is sent, then `running` or `paused`. `task-ttf` is `-1` (no estimate), and is left out while `planning`. A task whose cancel waits for its server's answer keeps its row with `task-status` `aborted` or `enough`: those two words are our own addition to the spec, so a GUI can tell the task is stopping.
 
 A task response is the WARA-PS 1.1.2 `TaskResponsePayload`: `{agent-uuid, com-uuid, task-uuid, response}`, where `response` is `running`, `failed` or `finished`. A `failed` one also has `fail-reason` and `response-to` (the command's `com-uuid`). `task-uuid` is the task's, or the TST's `tst-uuid` for a `start-tst`.
 
@@ -105,7 +107,11 @@ The `fail-reason` is the action server's `failure_reason`. A `GentlerActionServe
 
 Each TST leaf gets `running` when it starts. When the whole TST ends, the TST gets one more response on its `tst-uuid`: `finished`, or `failed`. The `fail-reason` is the first failed leaf as `<name>: <reason>`, or what stopped the TST: `$abort on <name>`, `$abort`, `aborted` (from `WARA_PS_ABORT_TOPIC`), `vehicle health <STATE>`, or `mission timeout exceeded`.
 
-`ping`, `query-task` and an accepted signal get `{agent-uuid, com-uuid, response, response-to}` with `pong`, the task's status, or `ok`.
+Feedback is the WARA-PS 1.1.2 `TaskFeedbackPayload`: `{agent-uuid, com-uuid, task-uuid, status}`, plus `feedback` (the action server's text, or the officer's own words such as `cancelling: $abort`) and, for a TST leaf, `tst-uuid`. `com-uuid` is the command that started the task, or the `start-tst`'s. `status` is `planning` until the goal is sent, then `running`, `paused`, and at the end `finished`, `failed` or `aborted`. A task stopped with `$enough` or stop-on-first says `finished` while its cancel waits, and a leaf that fails to start says `failed`.
+
+An accepted `signal-task` gets `running` with the signal's `com-uuid` and the signalled task's `task-uuid`, as in the spec's state table. After `$abort` or `$enough` the task's own `failed` or `finished` follows when its server has answered the cancel. A refused signal gets `failed`, with `response-to` the signal's `com-uuid`.
+
+`ping`, `query-task` and an accepted `signal-unit` are not in the spec. They get `{agent-uuid, com-uuid, response}` with `pong`, the task's state in the words its feedback uses (plus its `task-uuid`), or `ok`.
 
 A goal sent to an action server is `json.dumps` of the task's `params`, untouched. The officer sets no time limit on a task: a task's `params.timeout` goes to its server inside the goal like any other param, and that server decides what to do with it. A TST does have one: `params.timeout` on the TST root (1800 s if missing) cancels the whole TST, timed by the officer.
 
