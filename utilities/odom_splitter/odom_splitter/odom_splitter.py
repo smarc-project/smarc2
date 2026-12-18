@@ -4,14 +4,14 @@
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile
-import tf_transformations
+from transforms3d.euler import quat2euler
 
 # Messages
 from std_msgs.msg import Float32
 from nav_msgs.msg import Odometry
 
 # SMaRC Topics
-from smarc_control_msgs.msg import Topics as ControlTopics
+from auv_control_msgs.msg import Topics as ControlTopics
 from smarc_msgs.msg import Topics as SmarcTopics
 
 
@@ -71,7 +71,7 @@ class OdomSplitter(Node):
     def odom_callback(self, msg):
 
         orientation_q = msg.pose.pose.orientation
-        orientation_rpy = tf_transformations.euler_from_quaternion([orientation_q.x,
+        orientation_rpy = quat2euler([orientation_q.x,
                                                                     orientation_q.y,
                                                                     orientation_q.z,
                                                                     orientation_q.w])

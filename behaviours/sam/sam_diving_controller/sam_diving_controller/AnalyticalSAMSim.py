@@ -7,7 +7,6 @@ from nav_msgs.msg import Odometry
 from sam_diving_controller.IDivePub import MissionStates, ActuatorStates
 from sam_diving_controller.controllers.DiveControllerInterface import DiveControllerInterface
 from scipy.spatial.transform import Rotation as R
-from smarc_control_msgs.msg import ControlInput, ControlReference
 
 from smarc_modelling.control.control import *
 from smarc_modelling.vehicles.SAM_casadi import SAM_casadi

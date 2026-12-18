@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.8)
-project(smarc_mission_msgs)
+project(auv_control_msgs)
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
@@ -10,20 +10,20 @@ find_package(ament_cmake REQUIRED)
 # uncomment the following section in order to fill in
 # further dependencies manually.
 # find_package(<dependency> REQUIRED)
+
 find_package(rosidl_default_generators REQUIRED)
 
-find_package(geographic_msgs REQUIRED)
-find_package(geometry_msgs REQUIRED)
-find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/Topics.msg"
-  "msg/GotoWaypoint.msg"
-  "action/Empty.action"
-  "srv/DubinsPlan.srv"
-  "srv/GeoFenceChecker.srv"
-  DEPENDENCIES geographic_msgs geometry_msgs sensor_msgs std_msgs builtin_interfaces
+  "msg/ControlError.msg"
+  "msg/ControlInput.msg"
+  "msg/ControlReference.msg"
+  "msg/ControlState.msg"
+  "msg/State.msg"
+  "msg/MissionEvent.msg"
+  DEPENDENCIES std_msgs
  )
 
 if(BUILD_TESTING)

@@ -16,11 +16,11 @@ from geometry_msgs.msg import PoseStamped, TransformStamped
 from sensor_msgs.msg import Imu
 
 from smarc_msgs.msg import PercentStamped, ThrusterRPM, ThrusterFeedback
-from smarc_control_msgs.msg import Topics as ControlTopics
-from smarc_control_msgs.msg import TrajectoryMPC
+from auv_control_msgs.msg import Topics as ControlTopics
 from sam_msgs.msg import Topics as SamTopics
+from sam_msgs.msg import ADHOCTopics as AdhocTopics
 from sam_msgs.msg import ThrusterAngles, ThrusterRPMs
-from dead_reckoning_msgs.msg import Topics as DRTopics
+from sam_dr_msgs.msg import Topics as DRTopics
 from rclpy.executors import MultiThreadedExecutor
 
 from tf2_ros import TransformException
@@ -29,7 +29,7 @@ from tf2_ros.transform_listener import TransformListener
 
 from message_filters import Subscriber, ApproximateTimeSynchronizer
 
-from tf_transformations import euler_from_quaternion
+from transforms3d.euler import quat2euler
 
 try:
     from .IDivePub import IDivePub, MissionStates
@@ -129,8 +129,7 @@ class DiveSub():
         self.vbs_fb = node.create_subscription(msg_type=PercentStamped, topic=SamTopics.VBS_FB_TOPIC, callback=self._vbs_cb, qos_profile=10)
         # self.rpm1_fb = node.create_subscription(msg_type=ThrusterRPM, topic=SamTopics.THRUSTER1_CMD_TOPIC, callback=self._lcg_cb, qos_profile=10)
         # self.rpm2_fb = node.create_subscription(msg_type=ThrusterRPM, topic=SamTopics.THRUSTER2_CMD_TOPIC, callback=self._lcg_cb, qos_profile=10)
-        # FIXME: Why is this hardcoded?
-        self.combined_rpms_fb = node.create_subscription(msg_type=ThrusterRPMs, topic="core/thruster_rpms_cmd", callback=self._rpms_cb, qos_profile=10)
+        self.combined_rpms_fb = node.create_subscription(msg_type=ThrusterRPMs, topic=AdhocTopics.THRUSTER_RPMS_CMD_TOPIC, callback=self._rpms_cb, qos_profile=10)
         self.thrust_vector_fb = node.create_subscription(msg_type=ThrusterAngles, topic=SamTopics.THRUST_VECTOR_CMD_TOPIC, callback=self._thrust_vector_cb, qos_profile=10)
 
         # Synch subscribers here 
@@ -182,7 +181,7 @@ class DiveSub():
 
     def _pitch_cb(self, msg):
         quat = np.array([msg.orientation.w, msg.orientation.x, msg.orientation.y, msg.orientation.z])
-        rpy = euler_from_quaternion(quat,axes='sxyz')
+        rpy = quat2euler(quat, axes='sxyz')
         self._pitch = rpy[1]
 
     def _ctrl_synch_cb(self, vbs_fb_msg: PercentStamped, lcg_fb_msg: PercentStamped,
@@ -314,7 +313,7 @@ class DiveSub():
 
     def get_pitch_setpoint(self):
         if self._waypoint_in_body is not None:
-            rpy = euler_from_quaternion([
+            rpy = quat2euler([
                 self._waypoint_global.pose.orientation.x,
                 self._waypoint_global.pose.orientation.y,
                 self._waypoint_global.pose.orientation.z,
@@ -375,14 +374,14 @@ class DiveSub():
 
     def get_pitch(self):
         if self._transformed_state_to_dr:
-            rpy = euler_from_quaternion([
+            rpy = quat2euler([
                 self._states_in_dr.pose.pose.orientation.x,
                 self._states_in_dr.pose.pose.orientation.y,
                 self._states_in_dr.pose.pose.orientation.z,
                 self._states_in_dr.pose.pose.orientation.w])
             return rpy[1]
         else:
-            rpy = euler_from_quaternion([
+            rpy = quat2euler([
                 self._states.pose.pose.orientation.x,
                 self._states.pose.pose.orientation.y,
                 self._states.pose.pose.orientation.z,

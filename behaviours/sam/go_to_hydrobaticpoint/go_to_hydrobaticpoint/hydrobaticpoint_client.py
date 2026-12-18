@@ -13,7 +13,8 @@ from smarc_action_base.smarc_action_base import (
 )
 from smarc_msgs.action import BaseAction
 from geometry_msgs.msg import Pose, PoseStamped
-from smarc_control_msgs.msg import Topics as ControlTopics
+from auv_control_msgs.msg import Topics as ControlTopics
+from sam_msgs.msg import ADHOCTopics as AdhocTopics
 from std_msgs.msg import String, Bool
 from nav_msgs.msg import Odometry   
 
@@ -63,11 +64,11 @@ class HydropointClient(SMARCActionClient):
                                                            self.mocap_hydro_cb, 1)
         
         self.mocap_goal_mqtt_sub = self._node.create_subscription(PoseStamped, 
-                                                             '/mqtt/hula/pose',
+                                                             AdhocTopics.MQTT_HULA_POSE_TOPIC,
                                                              self.mqtt_hydro_cb, 1)
         
         self.uw_comm_goal_sub = self._node.create_subscription(Bool,    
-                                                              '/sam/uwgps/nachos',
+                                                              AdhocTopics.UWGPS_NACHOS_TOPIC,
                                                               self.uwcomm_start_mission, 1)
         
         self._node.create_timer(1, self.timer_callback)

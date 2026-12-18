@@ -5,9 +5,10 @@ from rclpy.node import Node
 
 from std_msgs.msg import Float32, Float64, Bool
 from smarc_msgs.msg import ThrusterRPM, PercentStamped
-from smarc_control_msgs.msg import Topics as ControlTopics
-from smarc_control_msgs.msg import MissionEvent 
+from auv_control_msgs.msg import Topics as ControlTopics
+from auv_control_msgs.msg import MissionEvent 
 from sam_msgs.msg import Topics as SamTopics
+from sam_msgs.msg import ADHOCTopics as AdhocTopics
 from sam_msgs.msg import ThrusterAngles, ThrusterRPMs
 
 from sam_diving_controller.IDivePub import ActuatorStates
@@ -37,11 +38,11 @@ class DivePub(IDivePub):
         self._lcg_pub = node.create_publisher(PercentStamped, SamTopics.LCG_CMD_TOPIC, 10)
         self._rpm1_pub = node.create_publisher(ThrusterRPM, SamTopics.THRUSTER1_CMD_TOPIC, 10)
         self._rpm2_pub = node.create_publisher(ThrusterRPM, SamTopics.THRUSTER2_CMD_TOPIC, 10)
-        self.thrust_rpms_pub = node.create_publisher(ThrusterRPMs, "core/thruster_rpms_cmd", qos_profile=10)
+        self.thrust_rpms_pub = node.create_publisher(ThrusterRPMs, AdhocTopics.THRUSTER_RPMS_CMD_TOPIC, qos_profile=10)
         self._thrust_vector_pub = node.create_publisher(ThrusterAngles, SamTopics.THRUST_VECTOR_CMD_TOPIC, 10)
         self._joy_thrust_vector_pub = node.create_publisher(Float64, ControlTopics.ELEVATOR_PID_CTRL, 10)
         self._joy_assisted_driving_pub = node.create_publisher(Bool, ControlTopics.ASSIST_ENABLE, qos_profile=10)
-        self._mission_event_pub = node.create_publisher(MissionEvent, "ctrl/conv/mission_event", qos_profile=10)
+        self._mission_event_pub = node.create_publisher(MissionEvent, AdhocTopics.MISSION_EVENT_TOPIC, qos_profile=10)
 
         # Messages
         self._vbs_msg = PercentStamped()

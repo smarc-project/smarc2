@@ -1,7 +1,7 @@
 import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import PoseStamped
-from smarc_control_msgs.msg import Topics as ControlTopics
+from auv_control_msgs.msg import Topics as ControlTopics
 
 import numpy as np
 

@@ -8,7 +8,7 @@ from nav_msgs.msg import Odometry
 from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.optimize import minimize_scalar
 from scipy.spatial.transform import Rotation as R
-from smarc_control_msgs.msg import ControlInput
+from auv_control_msgs.msg import ControlInput
 from smarc_modelling.control.control import *
 from smarc_modelling.vehicles.SAM_casadi import SAM_casadi
 

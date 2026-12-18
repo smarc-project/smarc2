@@ -4,8 +4,8 @@ import rclpy, sys
 from rclpy.node import Node
 
 from geometry_msgs.msg import Pose2D
-from smarc_mission_msgs.srv import DubinsPlan
-from smarc_mission_msgs.msg import Topics as MissionTopics
+from sam_mission_msgs.srv import DubinsPlan
+from sam_mission_msgs.msg import Topics as MissionTopics
 
 from .dubins import Waypoint, sample_complete_plan
 

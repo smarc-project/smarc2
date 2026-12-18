@@ -15,7 +15,7 @@ The `GeoFenceCheckerService` is a ROS 2 node that reads a geofence polygon from 
 
 * `rclpy`
 * `geographic_msgs`
-* `smarc_mission_msgs`
+* `sam_mission_msgs`
 * `ament_index_python`
 * `yaml`
 

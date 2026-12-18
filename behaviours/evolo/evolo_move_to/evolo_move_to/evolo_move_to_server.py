@@ -16,7 +16,6 @@ from nav_msgs.msg import Odometry
 from geometry_msgs.msg import PoseStamped, PointStamped
 from evolo_msgs.msg import Topics as evoloTopics
 from smarc_msgs.msg import Topics as smarcTopics
-from smarc_control_msgs.msg import Topics as controlTopics
 from tf2_ros import Buffer, TransformListener
 import math
 from evolo_controllers.control import PID

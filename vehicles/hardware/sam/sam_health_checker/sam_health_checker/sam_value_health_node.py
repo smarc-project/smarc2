@@ -21,8 +21,6 @@ from ixblue_ins_msgs.msg import Ins
 from lolo_msgs.msg import Topics as LoloTopics
 from smarc_msgs.msg import Topics as SmarcTopics  # VEHICLE_HEALTH_READY, VEHICLE_HEALTH_WAITING, VEHICLE_HEALTH_ERROR
 
-# from smarc_mission_msgs.msg import Topics as MissionTopics
-
 try:
     from .helpers.ros_helpers import rcl_time_to_secs
 except ImportError:

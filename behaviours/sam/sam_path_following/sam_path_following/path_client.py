@@ -19,8 +19,8 @@ from smarc_action_base.smarc_action_base import (
     ActionType,
     SMARCActionClient,
 )
-from smarc_control_msgs.msg import Topics as ControlTopics
-from smarc_control_msgs.msg import TrajectoryMPC, WpMPC
+from sam_msgs.msg import TrajectoryMPC, WpMPC
+from sam_msgs.msg import ADHOCTopics as AdhocTopics
 from smarc_msgs.action import BaseAction
 from tf2_ros import TransformException
 
@@ -63,9 +63,9 @@ class PathClient(SMARCActionClient):
 
         self.path_msg = Path()
         self.trajectory_msg = TrajectoryMPC()
-        self.path_pub = self._node.create_publisher(Path, "ctrl/conv/planned_path", 10)
+        self.path_pub = self._node.create_publisher(Path, AdhocTopics.PLANNED_PATH_TOPIC, 10)
         self.trajectory_pub = self._node.create_publisher(
-            TrajectoryMPC, "ctrl/conv/planned_trajectory", 10
+            TrajectoryMPC, AdhocTopics.PLANNED_TRAJECTORY_TOPIC, 10
         )
 
         # Wait for server
@@ -90,7 +90,7 @@ class PathClient(SMARCActionClient):
     def run(self):
         
         self.uw_comm_goal_sub = self._node.create_subscription(Bool,    
-                                                              '/sam/uwgps/nachos',
+                                                              AdhocTopics.UWGPS_NACHOS_TOPIC,
                                                               self.uwcomm_start_mission, 1)
                                                               
         # DEBUGGING the trajectory tracking

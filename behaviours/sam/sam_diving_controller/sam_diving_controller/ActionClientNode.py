@@ -6,8 +6,8 @@ from rclpy.action import ActionClient
 from rclpy import time
 
 from action_msgs.msg import GoalStatus
-from smarc_mission_msgs.action import GotoWaypoint
-from smarc_mission_msgs.msg import Topics as MissionTopics
+from sam_mission_msgs.action import GotoWaypoint
+from sam_mission_msgs.msg import Topics as MissionTopics
 
 from geometry_msgs.msg import PoseStamped
 
@@ -73,7 +73,7 @@ class DiveToWaypointActionClient():
 
 
     def _feedback_cb(self, feedback):
-        # this field contains the object we defined in smarc_mission_msgs/action/GotoWaypoint.action
+        # this field contains the object we defined in sam_mission_msgs/action/GotoWaypoint.action
         self._loginfo(f"Got feedback from server: {feedback.feedback.feedback_message}")
 
 

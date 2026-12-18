@@ -35,8 +35,8 @@ from sam_msgs.msg import ThrusterAngles, ThrusterRPMs
 from smarc_msgs.msg import ThrusterRPM
 
 from sam_msgs.msg import JoyButtons, Topics
-from dead_reckoning_msgs.msg import Topics as DR_Topics
-from smarc_control_msgs.msg import Topics as ControlTopics
+from sam_msgs.msg import ADHOCTopics as AdhocTopics
+from auv_control_msgs.msg import Topics as ControlTopics
 import math
 
 class teleop(Node):
@@ -70,7 +70,7 @@ class teleop(Node):
         #self.elev_sp_pub = self.create_publisher( Float64,ControlTopics.ELEV_SP_TOP, qos_profile=1)
         self.thrrust1_pub = self.create_publisher(ThrusterRPM,Topics.THRUSTER1_CMD_TOPIC,  qos_profile=1)
         self.thrrust2_pub = self.create_publisher(ThrusterRPM,Topics.THRUSTER2_CMD_TOPIC,  qos_profile=1)
-        self.thrust_rpms_pub = self.create_publisher(ThrusterRPMs, 'core/thruster_rpms_cmd', qos_profile=1)
+        self.thrust_rpms_pub = self.create_publisher(ThrusterRPMs, AdhocTopics.THRUSTER_RPMS_CMD_TOPIC, qos_profile=1)
         self.vector_pub = self.create_publisher(ThrusterAngles,Topics.THRUST_VECTOR_CMD_TOPIC,  qos_profile=1)
 
         # Subscribers

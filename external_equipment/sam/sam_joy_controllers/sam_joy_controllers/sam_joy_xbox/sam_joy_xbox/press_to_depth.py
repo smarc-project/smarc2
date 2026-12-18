@@ -8,7 +8,7 @@ from geometry_msgs.msg import PoseWithCovarianceStamped
 
 # Topics
 from sam_msgs.msg import Topics as SamTopics
-from dead_reckoning_msgs.msg import Topics as DRTopics
+from sam_dr_msgs.msg import Topics as DRTopics
 
 # Frames/Links
 from sam_msgs.msg import Links as SamLinks

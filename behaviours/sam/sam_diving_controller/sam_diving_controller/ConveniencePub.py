@@ -6,8 +6,9 @@ from rclpy.clock import Clock
 
 import numpy as np
 
-from smarc_control_msgs.msg import Topics as ControlTopics
-from smarc_control_msgs.msg import ControlError, ControlInput, ControlReference, ControlState
+from auv_control_msgs.msg import Topics as ControlTopics
+from auv_control_msgs.msg import ControlError, ControlInput
+from sam_msgs.msg import ADHOCTopics as AdhocTopics
 
 from geometry_msgs.msg import PoseWithCovarianceStamped, PoseStamped, Pose
 from nav_msgs.msg import Odometry, Path
@@ -33,11 +34,11 @@ class ConveniencePub(IDivePub):
         self._ref_pub = node.create_publisher(Odometry, ControlTopics.REF_CONV, 10)
         self._error_pub = node.create_publisher(ControlError, ControlTopics.CONTROL_ERROR_CONV, 10)
         self._input_pub = node.create_publisher(ControlInput, ControlTopics.CONTROL_INPUT_CONV, 10)
-        self._ref_input_pub = node.create_publisher(ControlInput, 'ctrl/conv/ref_input', 10)
+        self._ref_input_pub = node.create_publisher(ControlInput, AdhocTopics.REF_INPUT_TOPIC, 10)
         self._waypoint_pub = node.create_publisher(Odometry, ControlTopics.WAYPOINT_CONV, 10)
-        self._mpc_pred_pub = node.create_publisher(Path, 'ctrl/conv/mpc_pred', 10)
-        self._mpc_path_pub = node.create_publisher(Path, 'ctrl/conv/mpc_path', 10)
-        self._mpc_spline_pub = node.create_publisher(Path, 'ctrl/conv/mpc_spline', 10)
+        self._mpc_pred_pub = node.create_publisher(Path, AdhocTopics.MPC_PRED_TOPIC, 10)
+        self._mpc_path_pub = node.create_publisher(Path, AdhocTopics.MPC_PATH_TOPIC, 10)
+        self._mpc_spline_pub = node.create_publisher(Path, AdhocTopics.MPC_SPLINE_TOPIC, 10)
 
         self._state_msg = None
         self._ref_msg = None

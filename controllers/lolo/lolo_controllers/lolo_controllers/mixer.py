@@ -8,7 +8,7 @@ from rclpy.executors import MultiThreadedExecutor
 
 from lolo_msgs.msg import Topics as LoloTopics
 from smarc_msgs.msg import Topics as SmarcTopics
-from smarc_control_msgs.msg import Topics as ControlTopics
+from auv_control_msgs.msg import Topics as ControlTopics
 
 #Basic PID regulator
 class control_mixer(Node):

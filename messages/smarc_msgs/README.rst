@@ -254,7 +254,7 @@ Note that the odometry topic may be used to construct the TF transformations.
 In general, the TF tree will be used to construct the convenience topics:
 latitude, longitude, depth, yaw, pitch and roll.
 
-SEE dead_reckoning_msgs package
+SEE sam_dr_msgs package
 
 **Topics**
 

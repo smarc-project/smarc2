@@ -7,8 +7,8 @@ import rclpy
 from rclpy.node import Node
 
 from geographic_msgs.msg import GeoPoint
-from smarc_mission_msgs.srv import GeoFenceChecker
-from smarc_mission_msgs.msg import Topics as MissionTopics
+from sam_mission_msgs.srv import GeoFenceChecker
+from sam_mission_msgs.msg import Topics as MissionTopics
 
 class GeoFenceCheckerClient(Node):
     def __init__(self):
