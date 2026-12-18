@@ -4,6 +4,8 @@ import json
 from collections.abc import Callable
 from types import SimpleNamespace
 
+import pytest
+
 from smarc_action_base.smarc_action_base import ActionClientState
 from smarc_msgs.msg import Topics
 
@@ -1181,7 +1183,7 @@ def test_feedback_carries_the_tasks_com_uuid_and_the_wara_ps_status_words() -> N
     start(officer, published, task_uuid='t1')
     officer.publish_status(1.0, STAMP)
     assert document(published.exec_feedback[-1]) == {
-        'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 't1', 'feedback': '', 'status': 'planning'}
+        'agent-uuid': '', 'com-uuid': 'c', 'task-uuid': 't1', 'feedback': '', 'status': 'starting'}
 
     officer.advance_tasks(1.1)
     client.state = ActionClientState.RUNNING
@@ -1269,7 +1271,7 @@ def test_a_query_answers_the_task_state_in_the_feedback_word_or_says_it_is_not_f
     officer, _, published = officer_with()
     start(officer, published, task_uuid='t1')
     officer.handle_exec_command(json.dumps({'command': 'query-task', 'com-uuid': 'q', 'task-uuid': 't1'}), 1.0)
-    assert document(published.exec_response[-1])['response'] == 'planning'
+    assert document(published.exec_response[-1])['response'] == 'starting'
     officer.handle_exec_command(json.dumps({'command': 'query-task', 'com-uuid': 'q2', 'task-uuid': 'nope'}), 1.0)
     assert document(published.exec_response[-1])['response'] == 'task not found'
 
@@ -1279,3 +1281,83 @@ def test_the_execution_infos_carry_the_stamp_they_are_given() -> None:
     officer.publish_status(1.0, STAMP)
     assert document(published.direct_execution_info[-1])['stamp'] == STAMP
     assert document(published.tst_execution_info[-1])['stamp'] == STAMP
+
+
+def test_a_started_task_answers_running_then_feedback_starting() -> None:
+    officer, _, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    assert document(published.exec_response[-1])['response'] == 'running'
+    [feedback] = published.exec_feedback
+    assert document(feedback)['status'] == 'starting'
+    assert document(feedback)['task-uuid'] == 't1'
+
+
+def test_a_started_tst_leaf_sends_its_starting_feedback() -> None:
+    officer, _, published = officer_with()
+    published.clear()
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'children': [{'name': NAME, 'task-uuid': 'a', 'params': {}}]}}), 1.0)
+    [feedback] = published.tst_feedback
+    assert document(feedback)['status'] == 'starting'
+    assert document(feedback)['task-uuid'] == 'a'
+
+
+def test_a_refused_start_sends_failed_feedback_with_the_reason() -> None:
+    officer, _, published = officer_with()
+    start(officer, published, task_uuid='t1', name='no-such-task')
+    [feedback] = published.exec_feedback
+    assert document(feedback)['status'] == 'failed'
+    assert document(feedback)['feedback'] == document(published.exec_response[-1])['fail-reason']
+
+
+def test_a_start_sent_again_for_a_running_task_does_not_say_that_task_failed() -> None:
+    officer, _, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    start(officer, published, task_uuid='t1')
+    assert document(published.exec_response[-1])['fail-reason'] == 'task-uuid already running'
+    assert published.exec_feedback == []
+
+
+def test_a_running_task_uuid_is_not_started_again_under_another_name() -> None:
+    officer, clients, published = officer_with_clients([ROS, '/sam0/wait'])
+    start(officer, published, task_uuid='t1')
+    start(officer, published, task_uuid='t1', name='wait')
+    assert document(published.exec_response[-1])['fail-reason'] == 'task-uuid already running'
+    assert [task.uuid for task in officer.executing] == ['t1']
+
+
+@pytest.mark.parametrize('command', ['signal-task', 'signal-unit'])
+def test_pause_and_continue_send_the_new_status_at_once(command: str) -> None:
+    officer, client, published = officer_with()
+    start(officer, published, task_uuid='t1')
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.RUNNING
+    for signal, status in (('$pause', 'paused'), ('$continue', 'running')):
+        published.clear()
+        officer.handle_exec_command(json.dumps(
+            {'command': command, 'com-uuid': 's', 'task-uuid': 't1', 'signal': signal}), 1.2)
+        [feedback] = published.exec_feedback
+        assert document(feedback)['status'] == status
+        assert document(feedback)['feedback'] == signal
+
+
+def test_the_infos_go_out_when_the_rows_change_and_not_again_until_they_do() -> None:
+    officer, client, published = officer_with()
+    officer.publish_status(0.5, STAMP)
+    published.clear()
+    officer.publish_changed_execution_info(STAMP)
+    assert published.direct_execution_info == []
+
+    start(officer, published, task_uuid='t1')
+    officer.publish_changed_execution_info(STAMP)
+    [info] = published.direct_execution_info
+    assert [row['task-status'] for row in document(info)['tasks-executing']] == ['planning']
+    assert len(published.tst_execution_info) == 1
+    assert len(published.executing_tasks) == 1
+
+    officer.publish_changed_execution_info(STAMP)
+    assert len(published.direct_execution_info) == 1
+
+    officer.advance_tasks(1.1)
+    officer.publish_changed_execution_info(STAMP)
+    assert [row['task-status'] for row in document(published.direct_execution_info[-1])['tasks-executing']] == ['running']

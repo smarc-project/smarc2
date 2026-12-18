@@ -32,7 +32,7 @@ def test_replies_and_feedback_documents():
 
 
 @pytest.mark.parametrize('state, word', [
-    (WaraPSTaskStates.STARTED, 'planning'),
+    (WaraPSTaskStates.STARTED, 'starting'),
     (WaraPSTaskStates.RUNNING, 'running'),
     (WaraPSTaskStates.PAUSED, 'paused'),
     (WaraPSTaskStates.RESUMED, 'running'),

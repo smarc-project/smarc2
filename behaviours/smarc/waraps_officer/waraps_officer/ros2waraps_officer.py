@@ -153,6 +153,8 @@ class Ros2WarapsOfficer:
             slot.poll()
         now_s = self._now_s()
         self._officer.advance_tasks(now_s)
+        # Commands and goal changes land between pulses; the infos follow them within a tick.
+        self._officer.publish_changed_execution_info(time.time())
         self._services.reply_to_calls(now_s)
 
     def _service_caller(self, ros_name: str) -> ServiceCaller:

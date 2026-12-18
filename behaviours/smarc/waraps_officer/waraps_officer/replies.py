@@ -8,7 +8,7 @@ from waraps_officer.tasks import HeardServer, ExecutingTask, TASK_SIGNALS, WaraP
 
 # The officer's own task states that WARA-PS 1.1.2 TaskFeedback calls something else.
 _FEEDBACK_STATUS = {
-    WaraPSTaskStates.STARTED: 'planning',
+    WaraPSTaskStates.STARTED: 'starting',
     WaraPSTaskStates.RESUMED: 'running',
     WaraPSTaskStates.ENOUGH: 'finished',
     WaraPSTaskStates.ERROR: 'failed',
