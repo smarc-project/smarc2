@@ -1,5 +1,5 @@
-/* file: lolo_depth_move_to.cpp
- * description: auv_depth_move_to in c++
+/* file: lolo_loiter.cpp
+ * description: Loiter in c++
  * license: MIT
  */
 #include <memory>
@@ -15,7 +15,7 @@
 #include "smarc_action_base_cpp/gentler_action_server.hpp"
 #include "smarc_action_base_cpp/graceful_shutdown.hpp"
 
-namespace auv_depth_move_to {
+namespace Loiter {
 
 class Loiter {
  public:
@@ -218,8 +218,8 @@ int main(int argc, char** argv) {
   rclcpp::init(argc, argv, init_options);
   smarc_action_base_cpp::install_signal_handlers();
 
-  auto node = rclcpp::Node::make_shared("lolo_auv_depth_move_to");
-  auto action = std::make_shared<auv_depth_move_to::Loiter>(node);
+  auto node = rclcpp::Node::make_shared("lolo_loiter_cpp");
+  auto action = std::make_shared<Loiter::Loiter>(node);
 
   rclcpp::executors::MultiThreadedExecutor executor;
   executor.add_node(node);

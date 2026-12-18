@@ -3,11 +3,23 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/tmux_layout.sh"
 
+# Pass 'testing' to run the simulation bringup without a simulator (used by the CI)
+TESTING_MODE=False
+ROBOT_NAME_ARG=""
+for arg in "$@"; do
+    if [[ "$arg" == "testing" ]]; then
+        echo "Testing mode enabled!"
+        TESTING_MODE=True
+    elif [[ -z "$ROBOT_NAME_ARG" ]]; then
+        ROBOT_NAME_ARG="$arg"
+    fi
+done
+
 # Allow custom robot name as first argument, default to 'lolo'
-ROBOT_NAME=${1:-lolo}
+ROBOT_NAME=${ROBOT_NAME_ARG:-lolo}
 SESSION=${ROBOT_NAME}_bringup
 
-if [[ "$(whoami)" == *"lolo"* ]]; then
+if [[ "$(whoami)" == *"lolo"* && "$TESTING_MODE" == "False" ]]; then
     USE_SIM_TIME=False
 else
     USE_SIM_TIME=True
@@ -22,13 +34,18 @@ if [ "$USE_SIM_TIME" = "True" ]; then
     REALSIM=simulation
     LINK_SUFFIX="_gt"
     # Optionally override robot name for simulation, but only if not set by user
-    if [ -z "$1" ]; then
+    if [ -z "$ROBOT_NAME_ARG" ]; then
         ROBOT_NAME=lolo_auv_v1
     fi
 else
     REALSIM=real
     LINK_SUFFIX=""
 fi
+
+if [ "$TESTING_MODE" = "True" ]; then
+    USE_SIM_TIME=False # no simulator to publish /clock
+fi
+
 
 ################## TMUX WINDOWS ##################
 
@@ -88,12 +105,25 @@ row(
     col(var(WAIT_CMD))
 )"
 
-# WARA-PS bridge
+
+# MQTT
+LOCAL_MQTT_CMD="sleep 7; ros2 launch str_json_mqtt_bridge waraps_bridge.launch broker_addr:=127.0.0.1 broker_port:=1883 robot_name:=$ROBOT_NAME domain:=$AGENT_TYPE realsim:=$REALSIM use_sim_time:=$USE_SIM_TIME context:=$CONTEXT"
 WARA_PS_MQTT_CMD="sleep 7; ros2 launch str_json_mqtt_bridge waraps_bridge.launch broker_addr:=20.240.40.232 broker_port:=1884 robot_name:=$ROBOT_NAME domain:=$AGENT_TYPE realsim:=$REALSIM use_sim_time:=$USE_SIM_TIME context:=$CONTEXT"
-tmux_make_layout "$SESSION" waraps-mqtt "
-col(
-    var(WARA_PS_MQTT_CMD)
-)"
+
+if [ "$TESTING_MODE" = "False" ]; then
+    tmux_make_layout "$SESSION" waraps-mqtt "
+    col(
+        var(WARA_PS_MQTT_CMD),
+        var(LOCAL_MQTT_CMD)
+    )"
+else
+    tmux_make_layout "$SESSION" waraps-mqtt "
+    col(
+        var(LOCAL_MQTT_CMD)
+    )"
+fi
+
+
 
 
 # launch hardware drivers if REALSIM is set to real
@@ -171,13 +201,13 @@ if [ "$REALSIM" = "real" ]; then
     )"
 fi
 
-ZENOH_CMD="export ZENOH_CONFIG_OVERRIDE='listen/endpoints=[\"tcp/0.0.0.0:7447\"]' && ros2 run rmw_zenoh_cpp rmw_zenohd"
+if [ "$TESTING_MODE" = "False" ]; then
+    ZENOH_CMD="export ZENOH_CONFIG_OVERRIDE='listen/endpoints=[\"tcp/0.0.0.0:7447\"]' && ros2 run rmw_zenoh_cpp rmw_zenohd"
 
-tmux_make_layout "$SESSION" zenoh "
-col(
-    var(ZENOH_CMD)
-)"
-
-# Set default window
-tmux select-window -t $SESSION:1
-tmux -2 attach-session -t $SESSION
+    tmux_make_layout "$SESSION" zenoh "
+    col(
+        var(ZENOH_CMD)
+    )"
+    tmux select-window -t $SESSION:1
+    tmux -2 attach-session -t $SESSION
+fi

@@ -394,7 +394,7 @@ private:
     //Automaticaly set roll=0 if either steering or depth control is active
     if(!roll_set && (depth_set || steering_set)) { 
       roll_setpoint = 0;
-      roll_set = 0;
+      roll_set = true;
     }
     if(roll_set) {
       double error = roll_setpoint - robot_roll;

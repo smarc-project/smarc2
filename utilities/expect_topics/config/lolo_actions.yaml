@@ -1,0 +1,38 @@
+nodes:
+  - name: "lolo_auv_depth_move_to"
+  - name: "lolo_loiter_cpp"
+  - name: "lolo_cruise_depth_at_heading_server"
+  - name: "proxops_server"
+  - name: "path_planner"
+  - name: "lolo_tuper"
+
+topics:
+  - topic: "smarc_msgs.msg::Topics.WARA_PS_ACTION_SERVER_HB_TOPIC"
+    type: "std_msgs/msg/String"
+    qos:
+      reliability: reliable
+      durability: volatile
+      depth: 10
+    content:
+      field: "data"
+      values:
+        - "/lolo_auv_v1/auv_depth_move_to"
+        - "/lolo_auv_v1/loiter"
+        - "/lolo_auv_v1/cruise_depth_at_heading"
+        - "/lolo_auv_v1/lolo_prox_ops"
+        - "/lolo_auv_v1/lolo_tuper"
+        - "/lolo_auv_v1/smarc_log"
+        - "/lolo_auv_v1/smarc_wait"
+
+#Services
+  - topic: "smarc_msgs.msg::Topics.WARA_PS_SERVICE_HB_TOPIC"
+    type: "std_msgs/msg/String"
+    qos:
+      reliability: reliable
+      durability: volatile
+      depth: 10
+    content:
+      field: "data"
+      values:
+        - "/lolo_auv_v1/smarc/srv/geofence"
+        - "/lolo_auv_v1/smarc/srv/cancel_emergency"
