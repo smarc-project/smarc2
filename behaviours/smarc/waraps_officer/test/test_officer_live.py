@@ -404,3 +404,12 @@ def test_a_running_service_is_in_services_executing_and_its_feedback_is_forwarde
     assert wait_for(lambda: executing() == [SERVICE_WARAPS_NAME])
     info = rig.heard.last[Topics.WARA_PS_SRV_EXECUTION_INFO_TOPIC]
     assert [row['name'] for row in info['services-executing']] == [SERVICE_WARAPS_NAME]
+
+
+def test_execution_info_stamps_are_wall_clock_while_the_node_runs_on_sim_time(ros_graph, sim_clock):
+    """In the sim the ROS clock is sim time; WARA-PS stamps are UTC epoch seconds."""
+    node = _officer(ros_graph, use_sim_time=True)
+    heard = Heard(ros_graph('listener', ROOT), [Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC])
+    info = wait_for(lambda: heard.last.get(Topics.WARA_PS_DIRECT_EXECUTION_INFO_TOPIC))
+    assert node.get_clock().now().nanoseconds * 1e-9 < 10000
+    assert info['stamp'] == pytest.approx(time.time(), abs=5.0)

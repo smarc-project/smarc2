@@ -115,14 +115,15 @@ class WarapsServices:
 
     # ---- timer work ----------------------------------------------------------
 
-    def publish_status(self, now_s: float) -> None:
+    def publish_status(self, now_s: float, stamp_s: float) -> None:
+        """now_s is the node's clock, for liveliness; stamp_s goes out as the info's stamp."""
         forget_silent(self.available, now_s, self._liveliness_s)
         forget_silent(self.running, now_s, self._liveliness_s)
         executing = tuple(_service_row(service) for service in self.running.values())
         self._publish_execution_info(ServiceExecutionInfo(
             name=self._name,
             rate=self._rate_hz,
-            stamp=now_s,
+            stamp=stamp_s,
             available=tuple(_service_row(service) for service in self.available.values()),
             executing=executing,
         ))

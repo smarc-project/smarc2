@@ -143,12 +143,13 @@ class WarapsOfficer:
 
     # ---- timer work ----------------------------------------------------------
 
-    def publish_status(self, now_s: float) -> None:
+    def publish_status(self, now_s: float, stamp_s: float) -> None:
+        """now_s is the node's clock, for liveliness; stamp_s goes out as the infos' stamp."""
         # A server busy with one of our goals stays known even if it skips heartbeats.
         busy = frozenset(item.ros_name for item in self.executing)
         forget_silent(self.available, now_s, self._liveliness_s, keep=busy)
         available = list(self.available.values())
-        direct = execution_info(ExecutionInfoKind.DIRECT, self._name, self._rate_hz, now_s, available, self.executing)
+        direct = execution_info(ExecutionInfoKind.DIRECT, self._name, self._rate_hz, stamp_s, available, self.executing)
         tst = replace(direct, kind=ExecutionInfoKind.TST)
         self._publish_direct_execution_info(direct)
         self._publish_tst_execution_info(tst)
