@@ -19,7 +19,7 @@ from smarc_action_base.smarc_action_base import (
     ActionType,
     SMARCActionClient,
 )
-from auv_control_msgs.msg import TrajectoryMPC, WpMPC
+from sam_msgs.msg import TrajectoryMPC, WpMPC
 from sam_msgs.msg import ADHOCTopics as AdhocTopics
 from smarc_msgs.action import BaseAction
 from tf2_ros import TransformException

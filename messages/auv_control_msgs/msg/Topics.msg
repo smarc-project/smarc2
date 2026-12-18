@@ -17,7 +17,7 @@ string MOCAP_STATE = 'smarc/odom' # Type: Odometry
 string DEPTH_SETPOINT = 'ctrl/depth_setpoint' # Type: Float64
 string PITCH_SETPOINT = 'ctrl/pitch_setpoint' # Type: Float64
 string WAYPOINT = 'ctrl/waypoint' # Type: PoseWithCovarianceStamped
-string TRAJ_MPC = 'ctrl/traj_mpc' # Type: auv_control_msgs/TrajectoryMPC
+string TRAJ_MPC = 'ctrl/traj_mpc' # Type: sam_msgs/TrajectoryMPC
 string MOCAP_HYDROPOINT = '/mocap/hula/pose' # Type: PoseStamped
 string MPC_PRED = 'ctrl/mpc_pred' # Type: Path
 

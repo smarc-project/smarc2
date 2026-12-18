@@ -1,6 +1,6 @@
 ## Goal
 std_msgs/Header header
-auv_control_msgs/WpMPC[] trajectory
+sam_msgs/WpMPC[] trajectory
 ---
 ## Result
 bool success

@@ -12,7 +12,7 @@ from tf2_ros import Buffer, TransformListener, TransformException
 from rclpy.executors import MultiThreadedExecutor
 from rcl_interfaces.msg import ParameterDescriptor
 from auv_control_msgs.msg import Topics as ControlTopics
-from auv_control_msgs.msg import SamControl
+from sam_msgs.msg import SamControl
 from smarc_msgs.msg import PercentStamped, ThrusterRPM, ThrusterFeedback
 from sam_msgs.msg import Topics as SamTopics
 from sam_msgs.msg import ADHOCTopics as AdhocTopics

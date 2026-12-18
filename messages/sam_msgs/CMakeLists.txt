@@ -24,6 +24,10 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/DualThrusterRPM.msg"
   "msg/DualThrusterFeedback.msg"
   "msg/SensorStatus.msg"
+  "msg/SamControl.msg"
+  "msg/WpMPC.msg"
+  "msg/TrajectoryMPC.msg"
+  "action/TrajectoryMPC.action"
   DEPENDENCIES geometry_msgs sensor_msgs std_msgs smarc_msgs
  )
 
