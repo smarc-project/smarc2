@@ -69,9 +69,9 @@ public:
       evolo_msgs::msg::Topics::EVOLO_CBF_OBSTACLES, 10,
       std::bind(&ObstacleAvoidanceNode::obstacle_callback, this, std::placeholders::_1));
 
-    // Timer: fires every 5s
-    timer_ = this->create_wall_timer(
-      5000ms, std::bind(&ObstacleAvoidanceNode::timer_callback, this));
+    timer_ = rclcpp::create_timer(
+      this, this->get_clock(), rclcpp::Duration::from_seconds(5.0),
+      std::bind(&ObstacleAvoidanceNode::timer_callback, this));
 
     RCLCPP_INFO(this->get_logger(), "Node started");
   }

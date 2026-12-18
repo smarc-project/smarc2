@@ -36,7 +36,7 @@ public:
     min_altitude = this->declare_parameter<float>("min_altitude", 2.0);
     max_rpm = this->declare_parameter<float>("max_rpm", 900);
     differential_thrust_gain = this->declare_parameter<float>("differential_thrust_gain", 1200.0);
-    int period_ms = 1000.0 / update_rate;
+    double period_s = 1.0 / update_rate;
 
     //Rosparam for PID settings
     double pid_yaw_p = this->declare_parameter<double>("pid_yaw_p", 1.0);
@@ -167,8 +167,8 @@ public:
     odom_received_time  = this->now() - rclcpp::Duration::from_seconds(100.0);
     altitude_fb_received_time  = this->now() - rclcpp::Duration::from_seconds(100.0);
 
-    timer_ = this->create_wall_timer(
-      std::chrono::milliseconds(period_ms),
+    timer_ = rclcpp::create_timer(
+      this, this->get_clock(), rclcpp::Duration::from_seconds(period_s),
       std::bind(&Lolocontrol::on_timer, this));
   }
 
