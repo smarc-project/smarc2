@@ -158,9 +158,9 @@ The officer also answers `failed` with `service not available` when no service h
 
 ## waraps_agents_to_ros
 
-The bridge mirrors another agent's sensors onto `<agent>/waraps/sensor/*`. This node reads those strings and publishes `<agent>/latlon` (`GeoPoint`) and `<agent>/odom` (`Odometry`) in the frame `<robot_name>/odom`.
+The bridge mirrors another agent's sensors onto `<agent>/waraps/sensor/*`. This node reads those strings and publishes `<agent>/smarc/latlon` (`GeoPoint`) and `<agent>/smarc/odom` (`Odometry`) in the frame `<robot_name>/odom`, the same topics our own vehicles use.
 
-The node stays at `/`. The agent name is already the topic namespace, and our own robot is skipped. Latlon becomes a pose in `<robot_name>/odom` through `smarc_georef_cpp`, and that transform is cached. Heading is preferred over course. A heading of 0 (north) is ENU yaw pi/2. Speed is along the course, written into the body frame: when the course and the heading differ it has a `linear.y`. The covariance diagonal is the ellipse squared.
+The node stays at `/`. The agent name is already the topic namespace. Our own robot is skipped. So is any agent whose `smarc/latlon` has a publisher other than a `waraps_agents_to_ros` node: that agent is a vehicle on this graph. This is checked every round, so an agent mirrored before its vehicle showed up on the graph is dropped. Latlon becomes a pose in `<robot_name>/odom` through `smarc_georef_cpp`, and that transform is cached. Heading is preferred over course. A heading of 0 (north) is ENU yaw pi/2. Speed is along the course, written into the body frame: when the course and the heading differ it has a `linear.y`. The covariance diagonal is the ellipse squared.
 
 ```bash
 ros2 launch waraps_officer waraps_agents_to_ros.launch broker_addr:=20.240.40.232 broker_port:=1884 robot_name:=evolo mqtt_agent_name:=aldo_evolo domain:=surface ellipse_x_m:=1.0 ellipse_y_m:=0.5
@@ -172,8 +172,6 @@ ros2 launch waraps_officer waraps_agents_to_ros.launch broker_addr:=20.240.40.23
 |---|---|---|
 | `robot_name` | `evolo` | odom frame is `<robot_name>/odom` |
 | `use_sim_time` | `false` | the launch passes it through; set it when `/clock` is the sim |
-| `latlon_name` | `latlon` | topic under the agent |
-| `odom_name` | `odom` | topic under the agent |
 | `odom_link` | `odom` | TF frame under `robot_name` |
 | `base_link` | `base_link` | child frame under the agent |
 | `publish_rate_hz` | `1.0` | |

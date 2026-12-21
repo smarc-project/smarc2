@@ -1,8 +1,9 @@
-"""Publish mirrored WARA-PS agents as latlon and odom.
+"""Publish mirrored WARA-PS agents on the same smarc topics as our own vehicles.
 
 The node stays at ``/``. Each agent already has its namespace on the topic
-(``<agent>/latlon``, ``<agent>/odom``). Putting this node under ``robot_name``
-would nest that namespace a second time. ``robot_name`` is only the odom frame.
+(``<agent>/smarc/latlon``, ``<agent>/smarc/odom``). Putting this node under
+``robot_name`` would nest that namespace a second time. ``robot_name`` is only
+the odom frame.
 """
 
 from collections.abc import Callable
@@ -80,8 +81,6 @@ class AgentsToRos:
     def __init__(self, node: Node) -> None:
         self._node = node
         self._robot_name = node.declare_parameter('robot_name', 'evolo').get_parameter_value().string_value
-        self._latlon_name = node.declare_parameter('latlon_name', 'latlon').get_parameter_value().string_value
-        self._odom_name = node.declare_parameter('odom_name', 'odom').get_parameter_value().string_value
         odom_link = node.declare_parameter('odom_link', 'odom').get_parameter_value().string_value
         self._base_link = node.declare_parameter('base_link', 'base_link').get_parameter_value().string_value
         self.odom_frame = namespaced(self._robot_name, odom_link)
@@ -103,7 +102,7 @@ class AgentsToRos:
         self._timer = node.create_timer(period, self._publish_agents)
 
         node.get_logger().info(
-            f'Publishing mirrored agents as {self._latlon_name} and {self._odom_name} '
+            f'Publishing mirrored agents as {Topics.POS_LATLON_TOPIC} and {Topics.ODOM_TOPIC} '
             f'in frame {self.odom_frame}')
         node.get_logger().info(
             f'Position covariance ellipse is {ellipse_x:.3f} m x {ellipse_y:.3f} m x '
@@ -111,9 +110,27 @@ class AgentsToRos:
             f'{self._covariance[2]:.3f})')
 
     def _publish_agents(self) -> None:
+        # Discovery can show a vehicle's position string before its own smarc/latlon, and a
+        # vehicle can join after its name was mirrored, so this is checked every round.
+        for root in [root for root in self._agents if self._vehicle_publishes(root)]:
+            self._stop_tracking(root)
         self._track_new_agents()
         for root, agent in self._agents.items():
             self._publish_agent(root, agent)
+
+    def _vehicle_publishes(self, root: str) -> bool:
+        """Whether a node that is not a mirror like this one publishes root's smarc/latlon.
+
+        A vehicle on this graph publishes its own position string for the bridge, and its
+        own smarc/latlon; mirroring it would publish beside the vehicle's own data. Another
+        robot's mirror node has this node's name, and is not counted, so two mirrors of one
+        agent do not keep dropping it.
+        """
+        me = (self._node.get_name(), self._node.get_namespace())
+        latlon_topic = namespaced(root, Topics.POS_LATLON_TOPIC)
+        return any(
+            (info.node_name, info.node_namespace) != me
+            for info in self._node.get_publishers_info_by_topic(latlon_topic))
 
     def _track_new_agents(self) -> None:
         topics = self._node.get_topic_names_and_types()
@@ -128,13 +145,15 @@ class AgentsToRos:
             publishers = self._node.get_publishers_info_by_topic(mirrored.position)
             if not any(info.topic_type == STRING_MSG for info in publishers):
                 continue
+            if self._vehicle_publishes(mirrored.root):
+                continue
             self._start_tracking(mirrored)
 
     def _start_tracking(self, mirrored: MirroredAgent) -> None:
         root = mirrored.root
         agent = TrackedAgent(
-            latlon=self._node.create_publisher(GeoPoint, namespaced(root, self._latlon_name), 10),
-            odom=self._node.create_publisher(Odometry, namespaced(root, self._odom_name), 10),
+            latlon=self._node.create_publisher(GeoPoint, namespaced(root, Topics.POS_LATLON_TOPIC), 10),
+            odom=self._node.create_publisher(Odometry, namespaced(root, Topics.ODOM_TOPIC), 10),
         )
         self._agents[root] = agent
         agent.subscriptions = [
@@ -150,8 +169,18 @@ class AgentsToRos:
             self._subscribe_scalar(root, Topics.WARA_PS_SENSOR_PITCH_TOPIC, agent.set_pitch),
         ]
         self._node.get_logger().info(
-            f'Publishing {root} as {namespaced(root, self._latlon_name)} and '
-            f'{namespaced(root, self._odom_name)} in {self.odom_frame}')
+            f'Publishing {root} as {namespaced(root, Topics.POS_LATLON_TOPIC)} and '
+            f'{namespaced(root, Topics.ODOM_TOPIC)} in {self.odom_frame}')
+
+    def _stop_tracking(self, root: str) -> None:
+        agent = self._agents.pop(root)
+        for subscription in agent.subscriptions:
+            self._node.destroy_subscription(subscription)
+        self._node.destroy_publisher(agent.latlon)
+        self._node.destroy_publisher(agent.odom)
+        self._node.get_logger().info(
+            f'Stopped publishing {root}: it is a vehicle on this graph, with its own '
+            f'{namespaced(root, Topics.POS_LATLON_TOPIC)}')
 
     def _subscribe_scalar(
         self,
