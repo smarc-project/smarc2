@@ -9,6 +9,7 @@
       max_prediction_s: 10.0
 
     landing_manager:
+      default_timeout: 120.0
       align_xy_tolerance_m: 0.35
       align_speed_tolerance_mps: 0.2
       descent_rate_mps: 0.8
@@ -16,8 +17,8 @@
       descent_pause_speed_mps: 0.6
       final_descent_height_m: 3.0
       final_descent_rate_mps: 0.35
-      touchdown_height_m: 0.2
-      touchdown_detection_height_m: 0.25
+      touchdown_height_m: 0.0
+      touchdown_detection_height_m: 0.05
       touchdown_xy_tolerance_m: 0.2
       touchdown_vertical_speed_mps: 0.2
       estimate_loss_abort_s: 2.0

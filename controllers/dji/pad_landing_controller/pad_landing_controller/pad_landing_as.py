@@ -53,7 +53,7 @@ class LandingState(Enum):
 class PadLandingAS:
     """Action server for autonomous landing on pad:"
     "   --- Node (Done)
-    "   --- GAS (Missing)
+    "   --- GAS (Done)
     "   --- Subs (Done)
     "   --- Pubs (Done)
     "   Includes relative state estimation of the drone with respect to the landing pad,
@@ -62,10 +62,9 @@ class PadLandingAS:
 
     PAD_CLASS_NAME = 'land_pad'
     ACTION_NAME = 'alars_land_on_pad'
-    MAX_EKF_UPDATE_AGE_S = 0.35
+    MAX_EKF_UPDATE_AGE_S = 0.8
     MAX_STATUS_AGE_S = 1.5
     MAX_PAD_POSITION_COV_TRACE= 3.0
-    TEST_LANDING = True  # Start test (remove later)
     MAX_CONTROL_STATE_AGE_S = 0.2
 
     ACQUIRE_DWELL_S = 2.0
@@ -78,12 +77,6 @@ class PadLandingAS:
     def __init__(self, node):
         self._node = node
 
-        # TODO: Build the AS after adding FSM and control.
-        # self._as: GentlerActionServer = GentlerActionServer(
-        #     self._node, self.ACTION_NAME,
-        #     self._on_goal_received, self._on_cancel_received, self._prepare_loop,
-        #     self._loop_inner, self._give_feedback, loop_frequency=10.0)
-
         self._node.declare_parameter('robot_name', 'M350')
         
         self._node.declare_parameter('landing_relative_state.max_drone_age_s', 0.8)
@@ -91,6 +84,7 @@ class PadLandingAS:
         
         self._node.declare_parameter('pad_odometry.max_prediction_s', 10.0)
 
+        self._node.declare_parameter('landing_manager.default_timeout', 120.0)
         self._node.declare_parameter('landing_manager.align_xy_tolerance_m', 0.35)
         self._node.declare_parameter('landing_manager.align_speed_tolerance_mps', 0.2)
         self._node.declare_parameter('landing_manager.descent_rate_mps', 0.8)
@@ -128,6 +122,7 @@ class PadLandingAS:
         
         self._max_prediction_s: float = self._node.get_parameter('pad_odometry.max_prediction_s').get_parameter_value().double_value
 
+        self._default_timeout: float = self._node.get_parameter('landing_manager.default_timeout').get_parameter_value().double_value
         self._align_xy_tolerance_m: float = self._node.get_parameter('landing_manager.align_xy_tolerance_m').get_parameter_value().double_value
         self._align_speed_tolerance_mps: float = self._node.get_parameter('landing_manager.align_speed_tolerance_mps').get_parameter_value().double_value
         self._descent_rate_mps: float = self._node.get_parameter('landing_manager.descent_rate_mps').get_parameter_value().double_value
@@ -155,6 +150,8 @@ class PadLandingAS:
         self._max_up_speed_mps: float = self._node.get_parameter('landing_lqr_controller.max_up_speed_mps').get_parameter_value().double_value
         self._max_down_speed_mps: float = self._node.get_parameter('landing_lqr_controller.max_down_speed_mps').get_parameter_value().double_value
 
+        if not np.isfinite(self._default_timeout) or self._default_timeout <= 0.0:
+            raise ValueError('Landing default_timeout must be positive and finite')
         if not (self._touchdown_height_m <= self._final_descent_height_m):
             raise ValueError('Expected touchdown height <= final descent height')
 
@@ -184,10 +181,21 @@ class PadLandingAS:
             max_prediction_s=self._max_prediction_s)
         self._relative_position: np.ndarray | None = None
         self._relative_velocity: np.ndarray | None = None
+        self._pad_velocity_map: np.ndarray | None = None
+        self._relative_state_stamp: Time | None = None
+        self._relative_prediction_active: bool = False
         
         self._pad_input_valid: bool = False
         self._previous_relative_state_valid: bool = False
 
+        self._start_requested: bool = False
+        self._action_result: tuple[bool, str] | None = None
+        self._feedback: str = 'IDLE | waiting for landing data'
+        self._action_pending: bool = False
+        self._action_failure_reason: str = ''
+        self._action_started_at: Time | None = None
+        self._goal_timeout: float = self._default_timeout
+        self._cancel_requested: bool = False
         self._state = LandingState.IDLE
         self._state_entered: Time = self.now
         self._last_fsm_update: Time = self._state_entered
@@ -195,7 +203,6 @@ class PadLandingAS:
         self._invalid_since: Time | None = None
         self._height_reference = 0.0
         self._vertical_reference_velocity = 0.0
-        self._descent_allowed = False
         self._enable_descent = False
 
         # Subscribers
@@ -223,12 +230,15 @@ class PadLandingAS:
         # Service client to turn off motors
         self._turn_off_motors_client = node.create_client(Trigger, PsdkTopics.PROPS_OFF_SRV)
         
-        # Process the inputs, refresh predictions and detect stale data.
+        # Process estimation, FSM, control and inputs.
         node.create_timer(self._control.dt, self._update)
 
-        # Only test
-        if self.TEST_LANDING:
-            self._start_landing(enable_descent=True)
+        # GAS requests and monitors the landing attempt.
+        self._as: GentlerActionServer = GentlerActionServer(
+            self._node, self.ACTION_NAME,
+            self._on_goal_received, self._on_cancel_received, self._prepare_loop,
+            self._loop_inner, self._give_feedback, loop_frequency=10.0)
+
         self._node.get_logger().info(
             f'Landing model loaded from {self._model_path}, dt={self._control.dt:.3f}s; '
             f'state={self._state.name}.')
@@ -287,7 +297,7 @@ class PadLandingAS:
             logger.info(f'EKF status timestamp stale or in the future ({age:.3f}s)', throttle_duration_sec=1.0)
             return False
         
-        if not 0 <= status.time_since_last_update <= self.MAX_EKF_UPDATE_AGE_S:
+        if not 0 <= status.time_since_last_update + max(0.0, age) <= self.MAX_EKF_UPDATE_AGE_S:
             logger.info('EKF update is stale or invalid', throttle_duration_sec=1.0)
             return False
         if status.consecutive_outliers > 0 or status.consecutive_invalid_measurements > 0:
@@ -296,9 +306,12 @@ class PadLandingAS:
         return True
 
     def _are_relative_inputs_valid(self, now) -> bool:
-        """Check the prepared odometries and log failures before relative calculations."""
+        """Check odometry, EKF quality and the prediction time limit."""
         logger = self._node.get_logger()
         predicting = self._pad_tracker.prediction_active
+        if predicting and not 0 <= self._pad_tracker.observation_age(now) <= self._pad_tracker.max_prediction_s:
+            logger.info('landing-pad prediction has expired', throttle_duration_sec=1.0)
+            return False
         if not predicting and not self._is_ekf_status_valid(now):
             return False
         if self._drone_odom is None or self._pad_odom is None:
@@ -425,7 +438,7 @@ class PadLandingAS:
             self._pad_input_valid = False
             self._node.get_logger().info(f'pad data invalid: {error}', throttle_duration_sec=1.0)
 
-    ### Relative state update (only a logger for now, might need a proper topic later with FSM)
+    ### Relative state update
 
     def _update_relative_state(self):
         """Update the relative position and velocity of the drone with respect to the pad."""
@@ -447,6 +460,7 @@ class PadLandingAS:
             self._process_pad_estimate(self._pad_input, self._pad_received_at)
             self._pad_input = None
 
+        now = self.now
         prediction = self._pad_tracker.predict(now, enabled=prediction_enabled)
         self._pad_odom = (prediction if prediction is not None
                             else self._pad_tracker.last_observation)
@@ -455,8 +469,11 @@ class PadLandingAS:
             self._node.get_logger().info('Relative landing state is valid' if inputs_valid
                 else 'Relative landing state is invalid')
         self._previous_relative_state_valid = inputs_valid
+        self._relative_state_stamp = now
+        self._relative_prediction_active = self._pad_tracker.prediction_active
         if not inputs_valid:
             self._relative_position = self._relative_velocity = None
+            self._pad_velocity_map = None
             return
 
         drone_pose = self._drone_odom.pose.pose
@@ -467,6 +484,7 @@ class PadLandingAS:
         drone_velocity = rotation(drone_pose.orientation) @ vector3_to_numpy(self._drone_odom.twist.twist.linear)
         pad_velocity = rotation(pad_pose.orientation) @ vector3_to_numpy(self._pad_odom.twist.twist.linear)
         self._relative_velocity = drone_velocity - pad_velocity
+        self._pad_velocity_map = pad_velocity
         p, v = self._relative_position, self._relative_velocity
         self._node.get_logger().info(
             f'Relative state in {self.MAP_FRAME} (drone - pad, '
@@ -478,6 +496,100 @@ class PadLandingAS:
             f'xy={np.linalg.norm(p[:2]):.2f} m, height={p[2]:.2f} m',
             throttle_duration_sec=1.0)
     
+    # Gentler action callbacks
+
+    def _on_goal_received(self, goal_request: dict) -> tuple[bool, str]:
+        if self._action_pending:
+            return False, 'Landing is already active or cleanup is unfinished.'
+        self._action_pending = True
+        try:
+            timeout = float(goal_request.get('timeout', self._default_timeout))
+        except (TypeError, ValueError, OverflowError):
+            timeout = 0.0
+        if not 0.0 < timeout < np.inf:
+            self._action_pending = False
+            return False, 'timeout must be a positive finite number.'
+        enable_descent = goal_request.get('enable_descent', False)
+        if not isinstance(enable_descent, bool):
+            self._action_pending = False
+            return False, 'enable_descent must be true or false.'
+        self._goal_timeout = timeout
+        self._enable_descent = enable_descent
+        self._action_failure_reason = ''
+        self._cancel_requested = False
+        self._start_requested = False
+        self._action_started_at = None
+        self._action_result = None
+        return True, ''
+
+    def _prepare_loop(self) -> None:
+        self._start_requested = True
+
+    def _on_cancel_received(self) -> bool:
+        if not self._action_pending or self._action_result is not None:
+            return False
+        self._cancel_requested = True
+        return True
+
+    def _loop_inner(self) -> tuple[bool | None, str]:
+        if self._cancel_requested:
+            return None, ''
+        return self._action_result if self._action_result is not None else (None, '')
+
+    def _give_feedback(self) -> str:
+        return self._feedback
+
+    def _update(self) -> None:
+        """Run landing updates during a goal and finish any pending cleanup."""
+        if not self._action_pending:
+            return
+        try:
+            if self._start_requested:
+                self._start_requested = False
+                self._action_started_at = self.now
+                if not self._cancel_requested and self._action_result is None:
+                    if not self._start_landing(enable_descent=self._enable_descent):
+                        raise ValueError('Landing could not start from the current state.')
+            if self._action_started_at is None:
+                return
+            if (not self._as.is_valid_goal and not self._cancel_requested
+                    and self._action_result is None):
+                self._reset_states()
+                self._transition(LandingState.IDLE, 'action execution ended')
+                self._action_result = (False, 'GAS execution ended before landing completed.')
+            if self._action_result is None:
+                if not self._cancel_requested:
+                    self._update_relative_state()
+                    self._update_fsm(self.now)
+                    self._control_loop()
+                if (self._cancel_requested
+                        or self._state in (LandingState.LANDED, LandingState.IDLE)):
+                    success = self._state == LandingState.LANDED and not self._cancel_requested
+                    reason = self._action_failure_reason or 'Landing attempt stopped.'
+                    if self._cancel_requested:
+                        reason = 'Landing action cancelled.'
+                    elif success:
+                        reason = ''
+                    self._reset_states()
+                    self._transition(LandingState.IDLE, 'landing complete' if success else reason)
+                    self._action_result = (success, reason)
+        except Exception as error:
+            self._reset_states()
+            self._transition(LandingState.IDLE, 'landing execution failed')
+            if self._action_result is None:
+                self._action_result = (False, str(error))
+            self._node.get_logger().error(f'Landing execution failed: {error}')
+
+        xy_error, xy_speed, height, vertical_speed = self._landing_values()
+        valid = np.isfinite([xy_error, xy_speed, height, vertical_speed]).all()
+        self._feedback = (
+            f'{self._state.name} | xy={xy_error:.2f}m | h={height:.2f}m | '
+            f'vxy={xy_speed:.2f}m/s | estimate={"valid" if valid else "invalid"}')
+        if (self._action_result is not None and self._action_started_at is not None
+                and not self._as.is_valid_goal):
+            self._action_started_at = None
+            self._action_pending = False
+    
     # Landing FSM
 
     def _start_landing(self, enable_descent: bool = False) -> bool:
@@ -488,17 +600,12 @@ class PadLandingAS:
         self._transition(LandingState.ACQUIRE, 'landing requested')
         return True
 
-    def _abort_landing(self) -> None:
-        if self._state not in (LandingState.IDLE, LandingState.LANDED, LandingState.ABORT_CLIMB, LandingState.ABORT_HOLD):
-            self._transition(LandingState.ABORT_CLIMB, 'landing aborted')
-
     def _reset_states(self) -> None:
         """Clear this attempt while keeping the perception history."""
         self._publish_command(np.zeros(3), self.now)
         self._condition_since = self._invalid_since = None
         self._height_reference = 0.0
         self._vertical_reference_velocity = 0.0
-        self._descent_allowed = False
         self._enable_descent = False
         self._last_fsm_update = self.now
 
@@ -511,6 +618,8 @@ class PadLandingAS:
         self._condition_since = self._invalid_since = None
         if state == LandingState.ALIGN:
             self._height_reference = self._landing_values()[2]
+        if state == LandingState.ABORT_CLIMB:
+            self._action_failure_reason = detail
         self._node.get_logger().info(f'Landing state {previous.name} -> {state.name}: {detail}')
         if state == LandingState.LANDED and self._turn_off_motors_on_landed:
             if not self._turn_off_motors_client.service_is_ready():
@@ -534,7 +643,12 @@ class PadLandingAS:
     def _landing_values(self) -> tuple[float, float, float, float]:
         """Return XY error, XY relative speed, relative height and vertical relative speed."""
         position, velocity = self._relative_position, self._relative_velocity
-        if position is None or velocity is None:
+        now = self.now
+        age = (now - self._relative_state_stamp).nanoseconds * 1e-9 if self._relative_state_stamp is not None else float('inf')
+        prediction_allowed = self._state in (LandingState.FINAL_DESCENT, LandingState.TOUCHDOWN)
+        if (position is None or velocity is None or not 0.0 <= age <= self.MAX_CONTROL_STATE_AGE_S
+                or (self._relative_prediction_active and not prediction_allowed)
+                or not self._are_relative_inputs_valid(now)):
             return float('inf'), float('inf'), float('nan'), float('inf')
         return (float(np.linalg.norm(position[:2])), float(np.linalg.norm(velocity[:2])),
                 float(position[2]), float(velocity[2]))
@@ -547,22 +661,17 @@ class PadLandingAS:
             self._condition_since = now
         return (now - self._condition_since).nanoseconds * 1e-9 >= duration
 
-    def _update(self) -> None:
-        self._update_relative_state()
-        self._update_fsm(self.now)
-        self._control_loop()
-
     def _update_fsm(self, now: Time) -> None:
         """Advance the landing phase and its height/velocity references."""
         dt = max(0.0, min((now - self._last_fsm_update).nanoseconds * 1e-9, 0.2))
         self._last_fsm_update = now
-        self._descent_allowed = False
         self._vertical_reference_velocity = 0.0
-        if self._state == LandingState.LANDED:
-            self._reset_states()
-            self._transition(LandingState.IDLE, 'landing attempt finished')
-            return
-        if self._state == LandingState.IDLE:
+        if (self._action_started_at is not None
+                and not self._cancel_requested
+                and self._state not in (LandingState.IDLE, LandingState.LANDED, LandingState.ABORT_CLIMB, LandingState.ABORT_HOLD)
+                and (now - self._action_started_at).nanoseconds * 1e-9 >= self._goal_timeout):
+            self._transition(LandingState.ABORT_CLIMB, 'landing action timed out')
+        if self._state in (LandingState.IDLE, LandingState.LANDED):
             return
         state_elapsed = max(0.0, (now - self._state_entered).nanoseconds * 1e-9)
 
@@ -598,9 +707,9 @@ class PadLandingAS:
             final_descent = self._state == LandingState.FINAL_DESCENT
             rate = self._final_descent_rate_mps if final_descent else self._descent_rate_mps
             floor = self._touchdown_height_m if final_descent else self._final_descent_height_m
-            self._descent_allowed = (xy_error <= self._descent_pause_xy_m and xy_speed <= self._descent_pause_speed_mps)
+            descent_allowed = (xy_error <= self._descent_pause_xy_m and xy_speed <= self._descent_pause_speed_mps)
             
-            if self._descent_allowed and dt > 0.0:
+            if descent_allowed and dt > 0.0:
                 previous_height = self._height_reference
                 self._height_reference = min(previous_height, max(floor, previous_height - rate * dt))
                 self._vertical_reference_velocity = (self._height_reference - previous_height) / dt
@@ -640,6 +749,8 @@ class PadLandingAS:
 
     def _control_loop(self) -> None:
         now = self.now
+        if self._cancel_requested:
+            return
         reference_age = (now - self._last_fsm_update).nanoseconds * 1e-9
         if not 0.0 <= reference_age <= self.MAX_CONTROL_STATE_AGE_S:
             self._publish_command(np.zeros(3), now)
@@ -653,8 +764,7 @@ class PadLandingAS:
             return
 
         if (self._state not in (LandingState.ALIGN, LandingState.DESCEND, LandingState.FINAL_DESCENT)
-                or self._relative_position is None or self._relative_velocity is None
-                or not self._are_relative_inputs_valid(now)):
+                or not np.isfinite(self._landing_values()).all()):
             self._publish_command(np.zeros(3), now)
             return
 
@@ -663,9 +773,7 @@ class PadLandingAS:
             map_to_controller = rotation(transform.transform.rotation)
             relative_position = map_to_controller @ self._relative_position
             relative_velocity = map_to_controller @ self._relative_velocity
-            pad_to_map = rotation(self._pad_odom.pose.pose.orientation)
-            pad_velocity_map = pad_to_map @ vector3_to_numpy(self._pad_odom.twist.twist.linear)
-            pad_velocity = map_to_controller @ pad_velocity_map
+            pad_velocity = map_to_controller @ self._pad_velocity_map
 
             dt = (self._control.dt if self._last_control_time is None
                   else (now - self._last_control_time).nanoseconds * 1e-9)
@@ -677,12 +785,21 @@ class PadLandingAS:
                 self._height_reference, self._vertical_reference_velocity, dt,
                 max_xy_speed_mps=self._max_xy_speed_mps,
                 max_down_speed_mps=self._max_down_speed_mps)
+            # Recheck cancellation and estimate/reference freshness before publishing
+            if self._cancel_requested:
+                return
+            publish_time = self.now
+            reference_age = (publish_time - self._last_fsm_update).nanoseconds * 1e-9
+            if (not 0.0 <= reference_age <= self.MAX_CONTROL_STATE_AGE_S
+                    or not np.isfinite(self._landing_values()).all()):
+                self._publish_command(np.zeros(3), publish_time)
+                return
             self._last_control_time = now
-            self._publish_command(command, now)
+            self._publish_command(command, publish_time)
         except (TransformException, ValueError) as error:
             self._node.get_logger().info(
                 f'Landing control unavailable: {error}', throttle_duration_sec=1.0)
-            self._publish_command(np.zeros(3), now)
+            self._publish_command(np.zeros(3), self.now)
 
     def _publish_command(self, command: np.ndarray, now: Time) -> None:
         moving = bool(np.any(command))
@@ -714,6 +831,6 @@ def main(args=None):
     finally:
         executor.shutdown()
         action._georef.shutdown()
-        # action._as._server.destroy()
+        action._as._server.destroy()
         node.destroy_node()
         rclpy.try_shutdown()
