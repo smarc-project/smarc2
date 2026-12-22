@@ -1,0 +1,150 @@
+# .github/workflows/build-and-test-jazzy.yaml
+
+name: SMaRC2 Base on Jazzy
+
+on:
+  push:
+    branches: [jazzy, smarc_gh_workflow_testing, gh_ci_testing_jazzy]
+    paths:
+    - '**/CMakeLists.txt'
+    - '**/package.xml'
+    - '**/*.cmake'
+    - '**/*.c'
+    - '**/*.cc'
+    - '**/*.cpp'
+    - '**/*.cxx'
+    - '**/*.h'
+    - '**/*.hh'
+    - '**/*.hpp'
+    - '**/*.hxx'
+    - '**/*.msg'
+    - '**/*.srv'
+    - '**/*.action'
+    - '**/*.idl'
+    - '.github/workflows/smarc2-jazzy.yaml'
+    - '.github/workflows/*.sh'
+    - 'utilities/str_json_mqtt_bridge/**'
+    - 'utilities/expect_topics/**'
+    - 'behaviours/smarc/waraps_officer/**'
+    - 'behaviours/smarc/smarc_action_base/**'
+    - 'utilities/smarc_utilities/**'
+    - 'utilities/smarc_georef_cpp/**'
+  pull_request:
+    branches: [jazzy, smarc_gh_workflow_testing, gh_ci_testing_jazzy]
+    paths:
+    - '**/CMakeLists.txt'
+    - '**/package.xml'
+    - '**/*.cmake'
+    - '**/*.c'
+    - '**/*.cc'
+    - '**/*.cpp'
+    - '**/*.cxx'
+    - '**/*.h'
+    - '**/*.hh'
+    - '**/*.hpp'
+    - '**/*.hxx'
+    - '**/*.msg'
+    - '**/*.srv'
+    - '**/*.action'
+    - '**/*.idl'
+    - '.github/workflows/smarc2-jazzy.yaml'
+    - '.github/workflows/*.sh'
+    - 'utilities/str_json_mqtt_bridge/**'
+    - 'utilities/expect_topics/**'
+    - 'behaviours/smarc/waraps_officer/**'
+    - 'behaviours/smarc/smarc_action_base/**'
+    - 'utilities/smarc_utilities/**'
+    - 'utilities/smarc_georef_cpp/**'
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    env: 
+      ROS_DOMAIN_ID: 1
+
+    steps:
+      - uses: actions/checkout@v7
+        with: 
+            path: colcon_ws/src/${{ github.event.repository.name }}
+
+      - name: Install ROS 2 Jazzy
+        shell: bash
+        run: bash colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/01_install_ros.sh jazzy
+
+      - name: Get base submodules
+        shell: bash
+        run: bash colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/02_get_base_submodules.sh
+
+      - name: Rosdep
+        shell: bash
+        run: bash colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/04_rosdep.sh jazzy
+
+      - name: Build workspace
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --symlink-install
+
+      - name: Setup tmux logging
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          tmux start-server \; set-option -g exit-empty off
+          LOGGER="$GITHUB_WORKSPACE/colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/log_tmux_pane.sh"
+          tmux set-hook -g after-new-session \
+            "run-shell '$LOGGER \"#{pane_id}\" \"#{session_name}\" \"#{window_index}\" \"#{pane_index}\"'"
+
+          tmux set-hook -g after-new-window \
+            "run-shell '$LOGGER \"#{pane_id}\" \"#{session_name}\" \"#{window_index}\" \"#{pane_index}\"'"
+
+          tmux set-hook -g after-split-window \
+            "run-shell '$LOGGER \"#{pane_id}\" \"#{session_name}\" \"#{window_index}\" \"#{pane_index}\"'"
+
+      - name: waraps_officer tests
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          # Each test file runs in its own tmux session, one after another, so the
+          # last step prints each file's output on its own.
+          tests="$GITHUB_WORKSPACE/colcon_ws/src/${{ github.event.repository.name }}/behaviours/smarc/waraps_officer/test"
+          failed=()
+          for test_file in "$tests"/test_*.py; do
+            name=$(basename "$test_file" .py)
+            status="$RUNNER_TEMP/$name.status"
+            tmux new-session -d -s "$name" -c "$GITHUB_WORKSPACE/colcon_ws"
+            tmux send-keys -t "$name" "source install/setup.bash && colcon test --packages-select waraps_officer --event-handlers console_direct+ --pytest-args $test_file && colcon test-result --verbose; echo \$? > $status" Enter
+            for _ in $(seq 300); do
+              [ -f "$status" ] && break
+              sleep 1
+            done
+            if [ ! -f "$status" ]; then
+              echo "$name: no result after 300 s"
+              failed+=("$name")
+            elif [ "$(cat "$status")" != 0 ]; then
+              echo "$name: failed"
+              failed+=("$name")
+            else
+              echo "$name: passed"
+            fi
+          done
+          [ ${#failed[@]} -eq 0 ] || { echo "Failed: ${failed[*]}"; exit 1; }
+
+      - name: str_json_mqtt_bridge lives
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          # The launch's own broker address, localhost:1889, and the stock config as shipped.
+          mosquitto -d -p 1889
+          ros2 launch str_json_mqtt_bridge waraps_bridge.launch > bridge.log 2>&1 &
+          ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=waraps_bridge.yaml -r __ns:=/sam0/waraps || { cat bridge.log; exit 1; }
+
+      - name: Print tmux pane output and kill tmux server
+        if: always()
+        shell: bash
+        working-directory: colcon_ws/src/${{ github.event.repository.name }}/.github/workflows
+        run: |
+          sh print_tmux_logs.sh
+          tmux kill-server

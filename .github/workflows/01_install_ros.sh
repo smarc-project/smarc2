@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
-# Install ROS 2 Humble (via ros-apt-source) on an ubuntu-22.04 runner.
+# Install a ROS 2 distro (via ros-apt-source). Usage: 01_install_ros.sh [distro]
+# Default: humble (ubuntu-22.04 / jammy). Jazzy needs ubuntu-24.04 / noble.
 set -eo pipefail
+
+DISTRO="${1:-humble}"
+case "$DISTRO" in
+  humble) CODENAME=jammy ;;
+  jazzy)  CODENAME=noble ;;
+  *) echo "Unsupported distro: $DISTRO (expected humble or jazzy)" >&2; exit 1 ;;
+esac
 
 sudo apt-get update
 sudo apt-get install -y software-properties-common curl
@@ -13,11 +21,11 @@ export ROS_APT_SOURCE_VERSION=$(
 )
 
 curl -L -o /tmp/ros2-apt-source.deb \
-  "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.jammy_all.deb"
+  "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.${CODENAME}_all.deb"
 
 sudo dpkg -i /tmp/ros2-apt-source.deb
 
-# GitHub ubuntu-22.04 runners may contain LLVM's versioned
+# GitHub runners may contain LLVM's versioned
 # libunwind development package, which conflicts with Ubuntu's
 # libunwind-dev required by GStreamer.
 sudo apt-get remove -y \
@@ -27,6 +35,6 @@ sudo apt-get remove -y \
 
 sudo apt-get update
 sudo apt-get install -y \
-  ros-humble-ros-base \
+  "ros-${DISTRO}-ros-base" \
   ros-dev-tools \
   libunwind-dev
