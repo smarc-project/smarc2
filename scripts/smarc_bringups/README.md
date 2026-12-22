@@ -52,7 +52,7 @@ If you want to set the server in your vehicle, install the fastdds-discovery dae
 
 Launches everything related to DJI drones and the ALARS project.
 
-Check `.github/alars-humble.yaml` if in doubt!
+Check `.github/workflows/isee-humble.yaml` if in doubt!
 
 - Required manual setup:
 

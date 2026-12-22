@@ -1,10 +1,10 @@
-# .github/workflows/alars-humble.yaml
+# .github/workflows/isee-humble.yaml
 
-name: Test ALARS and ActiveHook Bringup on Humble
+name: Test ISEE on Humble
 
 on:
   push:
-    branches: [humble, alars_gh_workflow_testing, activehook_gh_workflow_testing]
+    branches: [humble, isee_gh_workflow_testing]
     paths:
     - '**/CMakeLists.txt'
     - '**/package.xml'
@@ -21,7 +21,7 @@ on:
     - '**/*.srv'
     - '**/*.action'
     - '**/*.idl'
-    - '.github/workflows/alars-humble.yaml'
+    - '.github/workflows/isee-humble.yaml'
     - '.github/workflows/*.sh'
     - '**/*dji*/**'
     - '**/*alars*/**'
@@ -29,7 +29,7 @@ on:
     - '**/*active_hook*/**'
     - '**/*smarc*/**'
   pull_request:
-    branches: [humble, alars_gh_workflow_testing, activehook_gh_workflow_testing]
+    branches: [humble, isee_gh_workflow_testing]
     paths:
     - '**/CMakeLists.txt'
     - '**/package.xml'
@@ -46,7 +46,7 @@ on:
     - '**/*.srv'
     - '**/*.action'
     - '**/*.idl'
-    - '.github/workflows/alars-humble.yaml'
+    - '.github/workflows/isee-humble.yaml'
     - '.github/workflows/*.sh'
     - '**/*dji*/**'
     - '**/*alars*/**'
@@ -55,7 +55,7 @@ on:
     - '**/*smarc*/**'
 
 jobs:
-  alars-humble:
+  isee-humble:
     runs-on: ubuntu-22.04
     env: 
       ROS_DOMAIN_ID: 1
