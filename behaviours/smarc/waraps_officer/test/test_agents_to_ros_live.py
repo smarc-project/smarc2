@@ -1,4 +1,4 @@
-"""One mirrored agent becomes latlon and odom on a private domain."""
+"""One mirrored agent becomes smarc latlon and odom on a private domain."""
 
 import json
 import math
@@ -20,6 +20,8 @@ from waraps_officer.waraps_agents_to_ros import AgentsToRos
 
 ROBOT = 'evolo'
 AGENT = 'aldo_evolo'
+# A vehicle on this graph: it publishes its position string for the bridge and its own latlon.
+VEHICLE = 'sam1'
 LAT, LON, ALT = 58.85, 17.67, 1.5
 SPEED = 1.25
 
@@ -53,14 +55,16 @@ def test_a_mirrored_agent_becomes_latlon_and_odom(ros_graph):
         Topics.WARA_PS_SENSOR_COURSE_TOPIC: json.dumps(90.0),
         Topics.WARA_PS_SENSOR_SPEED_TOPIC: json.dumps(SPEED),
     }
+    # Before the strings, so the vehicle's own latlon is on the graph when its string is.
+    source.create_publisher(GeoPoint, namespaced(VEHICLE, Topics.POS_LATLON_TOPIC), 10)
     publishers = []
-    for root in (AGENT, ROBOT):
+    for root in (AGENT, ROBOT, VEHICLE):
         for constant in pubs:
             publishers.append(source.create_publisher(String, namespaced(root, constant), 10))
 
     def tick():
         index = 0
-        for _root in (AGENT, ROBOT):
+        for _root in (AGENT, ROBOT, VEHICLE):
             for constant, payload in pubs.items():
                 publishers[index].publish(String(data=payload))
                 index += 1
@@ -84,11 +88,9 @@ def test_a_mirrored_agent_becomes_latlon_and_odom(ros_graph):
             heard[kind + '_n'] = heard.get(kind + '_n', 0) + 1
         return callback
 
-    latlon_name = node.get_parameter('latlon_name').value
-    odom_name = node.get_parameter('odom_name').value
-    source.create_subscription(GeoPoint, namespaced(AGENT, latlon_name), keep('latlon'), 10)
-    source.create_subscription(Odometry, namespaced(AGENT, odom_name), keep('odom'), 10)
-    source.create_subscription(GeoPoint, namespaced(ROBOT, latlon_name), keep('own'), 10)
+    source.create_subscription(GeoPoint, namespaced(AGENT, Topics.POS_LATLON_TOPIC), keep('latlon'), 10)
+    source.create_subscription(Odometry, namespaced(AGENT, Topics.ODOM_TOPIC), keep('odom'), 10)
+    source.create_subscription(GeoPoint, namespaced(ROBOT, Topics.POS_LATLON_TOPIC), keep('own'), 10)
 
     assert wait_for(lambda: heard.get('odom_n', 0) >= 2, timeout_s=8.0)
     # Each odom carries its position's arrival stamp, not the static transform's.
@@ -119,3 +121,23 @@ def test_a_mirrored_agent_becomes_latlon_and_odom(ros_graph):
     assert odom.pose.covariance[7] == 0.25
     assert odom.pose.covariance[14] == 0.0
     assert 'own' not in heard
+    assert node.count_publishers(namespaced(VEHICLE, Topics.ODOM_TOPIC)) == 0
+
+
+def test_an_agent_that_turns_out_to_be_a_vehicle_here_is_no_longer_mirrored(ros_graph):
+    source = ros_graph('source')
+    position = source.create_publisher(String, namespaced(VEHICLE, Topics.WARA_PS_SENSOR_POSITION_TOPIC), 10)
+    payload = json.dumps({'rostype': 'GeoPoint', 'latitude': LAT, 'longitude': LON, 'altitude': ALT})
+    source.create_timer(0.05, lambda: position.publish(String(data=payload)))
+    node = ros_graph('agents', parameter_overrides=[
+        Parameter('robot_name', value=ROBOT),
+        Parameter('publish_rate_hz', value=20.0),
+    ])
+    AgentsToRos(node)
+    mirrored_odom = namespaced(VEHICLE, Topics.ODOM_TOPIC)
+    assert wait_for(lambda: node.count_publishers(mirrored_odom) == 1, timeout_s=8.0)
+
+    # The vehicle's own latlon shows up after its position string, as discovery may order it.
+    source.create_publisher(GeoPoint, namespaced(VEHICLE, Topics.POS_LATLON_TOPIC), 10)
+
+    assert wait_for(lambda: node.count_publishers(mirrored_odom) == 0, timeout_s=8.0)
