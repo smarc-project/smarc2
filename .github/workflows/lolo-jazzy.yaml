@@ -4,7 +4,7 @@ name: Test LoLo on Jazzy
 
 on:
   push:
-    branches: [jazzy, lolo_ci, gh_ci_testing_jazzy]
+    branches: [jazzy, lolo_ci, gh_ci_testing_jazzy, humble]
     paths:
     - '**/CMakeLists.txt'
     - '**/package.xml'
@@ -28,7 +28,7 @@ on:
     - '**/*lolo*/**'
     - '**/*smarc*/**'
   pull_request:
-    branches: [jazzy, lolo_ci, gh_ci_testing_jazzy]
+    branches: [jazzy, lolo_ci, gh_ci_testing_jazzy, humble]
     paths:
     - '**/CMakeLists.txt'
     - '**/package.xml'
@@ -55,6 +55,8 @@ on:
 jobs:
   lolo-jazzy:
     runs-on: ubuntu-24.04
+    # Non-blocking only on the humble branch: Jazzy runs against humble code are exploratory, so a failure there must not fail the run. On jazzy/gh_ci_testing_jazzy/etc. failures still fail.
+    continue-on-error: ${{ (github.event_name == 'push' && github.ref_name == 'humble') || (github.event_name == 'pull_request' && github.base_ref == 'humble') }}
     env:
       ROS_DOMAIN_ID: 1
 
