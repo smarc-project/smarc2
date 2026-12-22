@@ -49,6 +49,7 @@ string OBJECT_EKF_RESET_SERVICE = 'alars_ekf/reset' # dji_msgs/ResetObjectEkf
 
 # Only for visualization
 string OBJECT_EKF_MARKERS_TOPIC = 'rviz/alars_projection/object_pose_markers' # visualization_msgs/MarkerArray
+string PAD_LANDING_STATUS_TOPIC = 'rviz/pad_landing/status' # dji_msgs/PadLandingStatus
 
 # Hook Kalman Filter Topics 
 string HOOK_STATE_CARTESIAN = "alars_hook_kf/hook_state" # nav_msgs.msg/Odometry                -- hook estimate in cartesian coordinates 

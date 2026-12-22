@@ -30,6 +30,7 @@ from dji_msgs.msg import (
     ObjectEkfStatus,
     ObjectPoseWithCovariance,
     ObjectPoseWithCovarianceArray,
+    PadLandingStatus,
     Topics as DJITopics,
     Links as DJILinks,
     PsdkTopics,
@@ -197,6 +198,7 @@ class PadLandingAS:
         self._goal_timeout: float = self._default_timeout
         self._cancel_requested: bool = False
         self._state = LandingState.IDLE
+        self._state_detail: str = 'waiting for landing goal'
         self._state_entered: Time = self.now
         self._last_fsm_update: Time = self._state_entered
         self._condition_since: Time | None = None
@@ -204,6 +206,7 @@ class PadLandingAS:
         self._height_reference = 0.0
         self._vertical_reference_velocity = 0.0
         self._enable_descent = False
+        self._descent_allowed = False
 
         # Subscribers
         node.create_subscription(
@@ -226,6 +229,7 @@ class PadLandingAS:
         
         # Publisher
         self._velocity_publisher = node.create_publisher(TwistStamped, DJITopics.VELOCITY_SETPOINT_TOPIC, 10)
+        self._status_publisher = node.create_publisher(PadLandingStatus, DJITopics.PAD_LANDING_STATUS_TOPIC, 10)
         
         # Service client to turn off motors
         self._turn_off_motors_client = node.create_client(Trigger, PsdkTopics.PROPS_OFF_SRV)
@@ -542,6 +546,7 @@ class PadLandingAS:
     def _update(self) -> None:
         """Run landing updates during a goal and finish any pending cleanup."""
         if not self._action_pending:
+            self._publish_status()
             return
         try:
             if self._start_requested:
@@ -551,6 +556,7 @@ class PadLandingAS:
                     if not self._start_landing(enable_descent=self._enable_descent):
                         raise ValueError('Landing could not start from the current state.')
             if self._action_started_at is None:
+                self._publish_status()
                 return
             if (not self._as.is_valid_goal and not self._cancel_requested
                     and self._action_result is None):
@@ -589,6 +595,7 @@ class PadLandingAS:
                 and not self._as.is_valid_goal):
             self._action_started_at = None
             self._action_pending = False
+        self._publish_status()
     
     # Landing FSM
 
@@ -607,6 +614,7 @@ class PadLandingAS:
         self._height_reference = 0.0
         self._vertical_reference_velocity = 0.0
         self._enable_descent = False
+        self._descent_allowed = False
         self._last_fsm_update = self.now
 
     def _transition(self, state: LandingState, detail: str) -> None:
@@ -614,6 +622,7 @@ class PadLandingAS:
             return
         previous = self._state
         self._state = state
+        self._state_detail = detail
         self._state_entered = self.now
         self._condition_since = self._invalid_since = None
         if state == LandingState.ALIGN:
@@ -621,6 +630,8 @@ class PadLandingAS:
         if state == LandingState.ABORT_CLIMB:
             self._action_failure_reason = detail
         self._node.get_logger().info(f'Landing state {previous.name} -> {state.name}: {detail}')
+        # Publish every transition, including LANDED before the attempt resets.
+        self._publish_status()
         if state == LandingState.LANDED and self._turn_off_motors_on_landed:
             if not self._turn_off_motors_client.service_is_ready():
                 self._node.get_logger().warning('Motor shutdown service is unavailable.')
@@ -666,6 +677,7 @@ class PadLandingAS:
         dt = max(0.0, min((now - self._last_fsm_update).nanoseconds * 1e-9, 0.2))
         self._last_fsm_update = now
         self._vertical_reference_velocity = 0.0
+        self._descent_allowed = False
         if (self._action_started_at is not None
                 and not self._cancel_requested
                 and self._state not in (LandingState.IDLE, LandingState.LANDED, LandingState.ABORT_CLIMB, LandingState.ABORT_HOLD)
@@ -707,9 +719,9 @@ class PadLandingAS:
             final_descent = self._state == LandingState.FINAL_DESCENT
             rate = self._final_descent_rate_mps if final_descent else self._descent_rate_mps
             floor = self._touchdown_height_m if final_descent else self._final_descent_height_m
-            descent_allowed = (xy_error <= self._descent_pause_xy_m and xy_speed <= self._descent_pause_speed_mps)
+            self._descent_allowed = (xy_error <= self._descent_pause_xy_m and xy_speed <= self._descent_pause_speed_mps)
             
-            if descent_allowed and dt > 0.0:
+            if self._descent_allowed and dt > 0.0:
                 previous_height = self._height_reference
                 self._height_reference = min(previous_height, max(floor, previous_height - rate * dt))
                 self._vertical_reference_velocity = (self._height_reference - previous_height) / dt
@@ -800,6 +812,30 @@ class PadLandingAS:
             self._node.get_logger().info(
                 f'Landing control unavailable: {error}', throttle_duration_sec=1.0)
             self._publish_command(np.zeros(3), self.now)
+
+    def _publish_status(self) -> None:
+        """Publish the FSM and map-frame readings only for debug."""
+        now = self.now
+        stamp = self._relative_state_stamp
+        age = (now - stamp).nanoseconds * 1e-9 if stamp is not None else float('inf')
+        valid = bool(self._state != LandingState.IDLE and self._previous_relative_state_valid
+                     and self._relative_position is not None and self._relative_velocity is not None
+                     and 0.0 <= age <= self.MAX_CONTROL_STATE_AGE_S
+                     and np.isfinite([self._relative_position, self._relative_velocity]).all())
+        message = PadLandingStatus()
+        message.header.stamp = now.to_msg()
+        message.header.frame_id = self.MAP_FRAME
+        message.state_name = self._state.name
+        message.detail = self._state_detail
+        message.estimate_valid = valid
+        message.prediction_active = (self._state != LandingState.IDLE
+                                     and self._relative_prediction_active)
+        message.relative_position = numpy_to_vector3(self._relative_position if valid else np.full(3, np.nan))
+        message.relative_velocity = numpy_to_vector3(self._relative_velocity if valid else np.full(3, np.nan))
+        message.height_reference = float(self._height_reference)
+        message.descent_allowed = bool(valid and not self._cancel_requested and self._descent_allowed
+                                       and self._state in (LandingState.DESCEND, LandingState.FINAL_DESCENT))
+        self._status_publisher.publish(message)
 
     def _publish_command(self, command: np.ndarray, now: Time) -> None:
         moving = bool(np.any(command))
