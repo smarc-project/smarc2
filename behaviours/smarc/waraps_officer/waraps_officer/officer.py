@@ -103,6 +103,8 @@ class WarapsOfficer:
         self._mission: ActiveMission | None = None
         self._health_value: int | None = None
         self._health_stamp_s: float | None = None
+        # The executing rows last sent, so a change goes out before the next pulse.
+        self._published_rows: list[ExecutingRow] | None = None
 
     # ---- inputs --------------------------------------------------------------
 
@@ -148,16 +150,20 @@ class WarapsOfficer:
         # A server busy with one of our goals stays known even if it skips heartbeats.
         busy = frozenset(item.ros_name for item in self.executing)
         forget_silent(self.available, now_s, self._liveliness_s, keep=busy)
-        available = list(self.available.values())
-        direct = execution_info(ExecutionInfoKind.DIRECT, self._name, self._rate_hz, stamp_s, available, self.executing)
-        tst = replace(direct, kind=ExecutionInfoKind.TST)
-        self._publish_direct_execution_info(direct)
-        self._publish_tst_execution_info(tst)
-        self._publish_executing_tasks(executing_tasks(self.executing))
+        self._send_execution_info(stamp_s)
         for task in self.executing:
             text = getattr(task.client.poll(), 'feedback', '')
             self._send_feedback(task, text)
         self._publish_health(self.health())
+
+    def publish_changed_execution_info(self, stamp_s: float) -> None:
+        """Publish the execution infos and executing rows, stamped stamp_s, if the rows differ
+        from the last ones published.
+
+        The pulse publishes them every time.
+        """
+        if executing_tasks(self.executing) != self._published_rows:
+            self._send_execution_info(stamp_s)
 
     def health(self) -> int:
         return officer_health(
@@ -201,12 +207,18 @@ class WarapsOfficer:
             self._start_mission(command, now_s)
 
     def _start_one(self, task: StartTask, now_s: float) -> None:
+        # A start-task sent again for a task that runs is refused, but that task has not
+        # failed, so there is no failed feedback for its uuid.
+        if self._executing_task(task.task_uuid) is not None:
+            reply = self._failed_reply(task.com_uuid, task.task_uuid, 'task-uuid already running')
+            self._publish_exec_response(reply)
+            return
         refusal = self._refusal_for(task.name, now_s)
         if refusal is not None:
-            self._publish_exec_response(self._failed_reply(task.com_uuid, task.task_uuid, refusal))
+            self._send_start_refused(task.com_uuid, task.task_uuid, refusal, tst_uuid=None)
             return
         server = self._server_for(task.name)
-        self.executing.append(ExecutingTask(
+        started = ExecutingTask(
             uuid=task.task_uuid,
             name=task.name,
             ros_name=server.ros_name,
@@ -216,13 +228,16 @@ class WarapsOfficer:
             client=self.clients[server.ros_name],
             com_uuid=task.com_uuid,
             tst_uuid=None,
-        ))
+        )
+        self.executing.append(started)
         self._publish_exec_response(TaskReply(
             agent_uuid=self.agent_uuid,
             com_uuid=task.com_uuid,
             task_uuid=task.task_uuid,
             response=TaskResponse.RUNNING,
         ))
+        # The spec follows the running reply with a starting feedback.
+        self._send_feedback(started, '')
 
     def _start_mission(self, mission: Mission, now_s: float) -> None:
         def reject(reason: str) -> None:
@@ -290,10 +305,13 @@ class WarapsOfficer:
             refusal = self._failed_reply(signal.com_uuid, signal.task_uuid, 'task is stopping')
             self._publish_exec_response(refusal)
             return
+        paused_or_continued = False
         if signal.signal == WaraPSCommandSignals.PAUSE:
             task.status = WaraPSTaskStates.PAUSED
+            paused_or_continued = True
         elif signal.signal == WaraPSCommandSignals.CONTINUE and task.status == WaraPSTaskStates.PAUSED:
             task.status = _status_after_continue(task)
+            paused_or_continued = True
         elif signal.signal in _STOP_STATUS:
             status = _STOP_STATUS[signal.signal]
             aborts_leaf = signal.signal == WaraPSCommandSignals.ABORT
@@ -324,18 +342,26 @@ class WarapsOfficer:
             task_uuid=signal.task_uuid,
             response=TaskResponse.RUNNING,
         ))
+        # The spec follows it with the task's new status. A stop already sent its cancelling feedback.
+        if paused_or_continued:
+            self._send_feedback(task, signal.signal)
 
     def _signal_unit(self, signal: SignalUnit, respond: Callable[[ExecReply], None]) -> None:
+        changed: list[ExecutingTask] = []
         if signal.signal == WaraPSCommandSignals.PAUSE:
             # Pausing a task we already asked to cancel would drop that cancel.
             for task in self.executing:
                 if task.status not in _ENDING:
                     task.status = WaraPSTaskStates.PAUSED
+                    changed.append(task)
         elif signal.signal == WaraPSCommandSignals.CONTINUE:
             for task in self.executing:
                 if task.status == WaraPSTaskStates.PAUSED:
                     task.status = _status_after_continue(task)
+                    changed.append(task)
         respond(ExecReply(self.agent_uuid, signal.com_uuid, 'ok'))
+        for task in changed:
+            self._send_feedback(task, signal.signal)
         if signal.signal in _STOP:
             self._stop_all(
                 _STOP_STATUS[signal.signal],
@@ -557,15 +583,7 @@ class WarapsOfficer:
         busy = None if server is None else self._task_on_server(server.ros_name)
         if server is None or busy is not None:
             reason = 'task not available' if busy is None else f'task already executing on {busy.name}'
-            self._publish_tst_feedback(Feedback(
-                agent_uuid=self.agent_uuid,
-                com_uuid=tst.com_uuid,
-                task_uuid=leaf.task_uuid,
-                feedback=reason,
-                status=WaraPSTaskStates.ERROR,
-                tst_uuid=tst.tst_uuid,
-            ))
-            self._publish_tst_response(self._failed_reply(tst.com_uuid, leaf.task_uuid, reason))
+            self._send_start_refused(tst.com_uuid, leaf.task_uuid, reason, tst_uuid=tst.tst_uuid)
             self._mission.note_failure(leaf.task_uuid, leaf.name, reason)
             if self._mission.run_has_leaf(leaf.task_uuid):
                 step = next_after_leaf(self._mission.run, leaf.task_uuid, WaraPSTaskStates.ERROR)
@@ -584,8 +602,9 @@ class WarapsOfficer:
         )
         self.executing.append(task)
         # Each leaf gets a running response when it starts, so the commander sees it
-        # start before it ends.
+        # start before it ends, and the starting feedback that follows it in the spec.
         self._send_response(task, TaskResponse.RUNNING, '')
+        self._send_feedback(task, '')
         return True
 
     def _remove_from_executing(self, task: ExecutingTask) -> None:
@@ -606,6 +625,35 @@ class WarapsOfficer:
             self._publish_tst_feedback(message)
         else:
             self._publish_exec_feedback(message)
+
+    def _send_start_refused(self, com_uuid: str, task_uuid: str, reason: str, tst_uuid: str | None) -> None:
+        """Publish failed feedback carrying reason for a task that never ran, then the failed reply."""
+        feedback = Feedback(
+            agent_uuid=self.agent_uuid,
+            com_uuid=com_uuid,
+            task_uuid=task_uuid,
+            feedback=reason,
+            status=WaraPSTaskStates.ERROR,
+            tst_uuid=tst_uuid,
+        )
+        reply = self._failed_reply(com_uuid, task_uuid, reason)
+        if tst_uuid is None:
+            self._publish_exec_feedback(feedback)
+            self._publish_exec_response(reply)
+        else:
+            self._publish_tst_feedback(feedback)
+            self._publish_tst_response(reply)
+
+    def _send_execution_info(self, stamp_s: float) -> None:
+        available = list(self.available.values())
+        direct = execution_info(
+            ExecutionInfoKind.DIRECT, self._name, self._rate_hz, stamp_s, available, self.executing)
+        tst = replace(direct, kind=ExecutionInfoKind.TST)
+        rows = executing_tasks(self.executing)
+        self._publish_direct_execution_info(direct)
+        self._publish_tst_execution_info(tst)
+        self._publish_executing_tasks(rows)
+        self._published_rows = rows
 
     def _send_response(self, task: ExecutingTask, response: TaskResponse, fail_reason: str) -> None:
         message = TaskReply(self.agent_uuid, task.com_uuid, task.uuid, response, fail_reason)
