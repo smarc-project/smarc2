@@ -1,8 +1,8 @@
 /**:
   ros__parameters:
     landing_relative_state:
-      max_drone_age_s: 0.8
-      max_pad_age_s: 1.5
+      max_drone_age_s: 0.3
+      max_pad_age_s: 1.0
 
     pad_odometry:
       # Only in FINAL_DESCENT and TOUCHDOWN.
@@ -10,11 +10,11 @@
 
     landing_manager:
       default_timeout: 120.0
-      align_xy_tolerance_m: 0.35
+      align_xy_tolerance_m: 0.2
       align_speed_tolerance_mps: 0.2
-      descent_rate_mps: 0.8
-      descent_pause_xy_m: 0.2
-      descent_pause_speed_mps: 0.6
+      descent_rate_mps: 0.4
+      descent_pause_xy_m: 0.3
+      descent_pause_speed_mps: 0.4
       final_descent_height_m: 3.0
       final_descent_rate_mps: 0.35
       touchdown_height_m: 0.0
@@ -36,4 +36,4 @@
 
       max_xy_speed_mps: 1.5
       max_up_speed_mps: 0.45
-      max_down_speed_mps: 0.35
+      max_down_speed_mps: 0.5

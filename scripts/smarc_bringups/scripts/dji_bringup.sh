@@ -197,12 +197,28 @@ BALLOON_MODE_AS_CMD="ros2 run alars alars_balloon_mode_action_server --ros-args 
 -p use_sim_time:=$USE_SIM_TIME \
 "
 BALLOON_MODE_RUN_CMD="ros2 action send_goal /M350/alars_balloon_mode smarc_msgs/action/BaseAction '{\"goal\": {\"data\": \"{\\\"a\\\": 1}\"}}'"
+
+# Pad landing params
+LANDING_TURN_OFF_MOTORS='false' # Maybe only for sim
+LANDING_ENABLE_DESCENT='true'
+
+PAD_LANDING_CMD="ros2 launch pad_landing_controller pad_landing_controller.launch.py \
+robot_name:=$ROBOT_NAME \
+use_sim_time:=$USE_SIM_TIME \
+turn_off_motors_on_landed:=$LANDING_TURN_OFF_MOTORS"
+
+PAD_LANDING_FEEDBACK_CMD="ros2 action send_goal /$ROBOT_NAME/alars_land_on_pad smarc_msgs/action/BaseAction '{\"goal\": {\"data\": \"{\\\"timeout\\\": 120.0, \\\"enable_descent\\\": $LANDING_ENABLE_DESCENT}\"}}' --feedback"
+
 tmux_make_layout "$SESSION" Experimental "
 row(
     var(LOADCELL_FORCE_ESTIM_CMD),
     col(
         3:var(BALLOON_MODE_AS_CMD),
         1:var(BALLOON_MODE_RUN_CMD)
+    ),
+    col(
+        2:var(PAD_LANDING_CMD),
+        2:var(PAD_LANDING_FEEDBACK_CMD)
     )
 )"
 
@@ -306,7 +322,7 @@ else
     LANDING_PAD_HEIGHT=${LANDING_PAD_HEIGHT:-1.88} # Nominal pad Z in the map frame [m].
 
     if [[ $USE_SIM_TIME = "True" ]]; then
-        YOLO_DEVICE="cpu" # In case you have GPU, might be better to use "cuda:0" for the landing on pad.
+        YOLO_DEVICE="cuda:0" # In case you have GPU, might be better to use "cuda:0" for the landing on pad.
     fi
 
     YOLO_CMD="ros2 launch yolo_bringup yolocustom.launch.py \
