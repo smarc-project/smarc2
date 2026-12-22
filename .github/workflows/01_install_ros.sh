@@ -26,7 +26,7 @@ for attempt in 1 2 3 4 5; do
       -H "Accept: application/vnd.github+json" \
       -H "User-Agent: smarc2-ci" \
       https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest \
-    | grep -F '"tag_name"' | awk -F'"' '{print $4}'
+    | grep -oP '"tag_name"\s*:\s*"\K[^"]+' | head -n 1
   ) && [[ "$ROS_APT_SOURCE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     break
   fi
