@@ -23,8 +23,8 @@
   <exec_depend>dji_msgs</exec_depend>
   <exec_depend>dji_captain</exec_depend>
   <exec_depend>smarc_msgs</exec_depend>
-  <exec_depend>smarc_action_base</exec_depend>
   <exec_depend>smarc_georef_cpp</exec_depend>
+  <exec_depend>smarc_action_base</exec_depend>
 
   <export>
     <build_type>ament_python</build_type>

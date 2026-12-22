@@ -198,6 +198,7 @@ BALLOON_MODE_AS_CMD="ros2 run alars alars_balloon_mode_action_server --ros-args 
 "
 BALLOON_MODE_RUN_CMD="ros2 action send_goal /M350/alars_balloon_mode smarc_msgs/action/BaseAction '{\"goal\": {\"data\": \"{\\\"a\\\": 1}\"}}'"
 
+# Here just for testing
 # Pad landing params
 LANDING_TURN_OFF_MOTORS='false' # Maybe only for sim
 LANDING_ENABLE_DESCENT='true'
@@ -322,7 +323,7 @@ else
     LANDING_PAD_HEIGHT=${LANDING_PAD_HEIGHT:-1.88} # Nominal pad Z in the map frame [m].
 
     if [[ $USE_SIM_TIME = "True" ]]; then
-        YOLO_DEVICE="cuda:0" # In case you have GPU, might be better to use "cuda:0" for the landing on pad.
+        YOLO_DEVICE="cpu" # In case you have GPU, might be better to use "cuda:0" for the landing on pad.
     fi
 
     YOLO_CMD="ros2 launch yolo_bringup yolocustom.launch.py \
