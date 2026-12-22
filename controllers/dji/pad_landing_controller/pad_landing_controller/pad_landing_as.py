@@ -543,6 +543,8 @@ class PadLandingAS:
     def _give_feedback(self) -> str:
         return self._feedback
 
+    # Main update loop
+
     def _update(self) -> None:
         """Run landing updates during a goal and finish any pending cleanup."""
         if not self._action_pending:
@@ -838,6 +840,7 @@ class PadLandingAS:
         self._status_publisher.publish(message)
 
     def _publish_command(self, command: np.ndarray, now: Time) -> None:
+        """Publish the cmd to the drone"""
         moving = bool(np.any(command))
         if not moving:
             self._control.reset()

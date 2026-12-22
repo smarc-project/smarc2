@@ -1,0 +1,22 @@
+# Published without camera detections or an active landing goal.
+nodes:
+  - name: "pad_landing_action_server"
+
+topics:
+  - topic: "smarc_msgs.msg::Topics.WARA_PS_ACTION_SERVER_HB_TOPIC"
+    type: "std_msgs/msg/String"
+    qos:
+      reliability: reliable
+      durability: volatile
+      depth: 10
+    content:
+      field: "data"
+      values:
+        - "/M350/alars_land_on_pad"
+
+  - topic: "dji_msgs.msg::Topics.PAD_LANDING_STATUS_TOPIC"
+    type: "dji_msgs/msg/PadLandingStatus"
+    qos:
+      reliability: reliable
+      durability: volatile
+      depth: 10

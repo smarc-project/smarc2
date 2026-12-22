@@ -155,6 +155,13 @@ jobs:
           source install/setup.bash
           ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=alars_actions.yaml -r __ns:=/M350
 
+      - name: dji pad landing live
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=dji_pad_landing.yaml -r __ns:=/M350
+
       - name: waraps_officer lives
         shell: bash
         working-directory: colcon_ws
