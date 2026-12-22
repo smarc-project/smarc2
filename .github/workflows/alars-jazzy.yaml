@@ -1,10 +1,10 @@
 # .github/workflows/alars-jazzy.yaml
 
-name: Test ALARS Bringup on Jazzy
+name: Test ALARS and ActiveHook Bringup on Jazzy
 
 on:
   push:
-    branches: [jazzy, alars_gh_workflow_testing, gh_ci_testing_jazzy, humble]
+    branches: [jazzy, alars_gh_workflow_testing, activehook_gh_workflow_testing, gh_ci_testing_jazzy, humble]
     paths:
     - '**/CMakeLists.txt'
     - '**/package.xml'
@@ -26,9 +26,10 @@ on:
     - '**/*dji*/**'
     - '**/*alars*/**'
     - '**/*psdk*/**'
+    - '**/*active_hook*/**'
     - '**/*smarc*/**'
   pull_request:
-    branches: [jazzy, alars_gh_workflow_testing, gh_ci_testing_jazzy, humble]
+    branches: [jazzy, alars_gh_workflow_testing, activehook_gh_workflow_testing, gh_ci_testing_jazzy, humble]
     paths:
     - '**/CMakeLists.txt'
     - '**/package.xml'
@@ -50,6 +51,7 @@ on:
     - '**/*dji*/**'
     - '**/*alars*/**'
     - '**/*psdk*/**'
+    - '**/*active_hook*/**'
     - '**/*smarc*/**'
 
 jobs:
@@ -80,6 +82,12 @@ jobs:
             git submodule update --init messages/psdk_interfaces
             git submodule update --init perception/smarc_yolo/yolo_ros
 
+      - name: Get ActiveHook submodules
+        shell: bash
+        working-directory: colcon_ws/src/${{ github.event.repository.name }}
+        run: |
+            echo "TODO"
+
       - name: Ignore unrelated packages
         shell: bash
         run: bash colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/03_ignore_unrelated_packages_isee.sh
@@ -95,14 +103,26 @@ jobs:
             sudo apt remove -y python3-transforms3d
             pip install --no-input sympy control transforms3d  # no numpy pin: Jazzy ships numpy 2.x
 
+            # Temp mavros install for ActiveHook (moved here from the old
+            # activehook workflow, whose standalone step ran before rosdep).
+            # Needed before the build, so it lives in the hacky-bits step.
+            sudo apt install ros-jazzy-mavros ros-jazzy-mavros-msgs ros-jazzy-mavros-extras || {
+              cd "$GITHUB_WORKSPACE/colcon_ws/src"
+              git clone https://github.com/mavlink/mavros.git
+              cd mavros
+              git checkout 7f7e8fdda872a13755ea3f5814b7a42ac2660eef
+              rm -rf mavros_examples
+            }
+
       - name: Build workspace
+        id: build
         shell: bash
         working-directory: colcon_ws
         run: |
           source /opt/ros/jazzy/setup.bash
           colcon build --symlink-install
 
-      - name: Setup tmux logging
+      - name: Setup tmux logging (ALARS)
         shell: bash
         working-directory: colcon_ws
         run: |
@@ -172,7 +192,52 @@ jobs:
       #     source install/setup.bash
       #     ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=dji_rope_swingers.yaml -r __ns:=/M350
 
-      - name: Print tmux pane output and kill tmux server
+      - name: Print tmux pane output and kill tmux server (ALARS)
+        if: always()
+        shell: bash
+        working-directory: colcon_ws/src/${{ github.event.repository.name }}/.github/workflows
+        run: |
+          sh print_tmux_logs.sh
+          tmux kill-server
+
+      - name: Setup tmux logging (ActiveHook)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          tmux start-server \; set-option -g exit-empty off
+          LOGGER="$GITHUB_WORKSPACE/colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/log_tmux_pane.sh"
+          tmux set-hook -g after-new-session \
+            "run-shell '$LOGGER \"#{pane_id}\" \"#{session_name}\" \"#{window_index}\" \"#{pane_index}\"'"
+
+          tmux set-hook -g after-new-window \
+            "run-shell '$LOGGER \"#{pane_id}\" \"#{session_name}\" \"#{window_index}\" \"#{pane_index}\"'"
+
+          tmux set-hook -g after-split-window \
+            "run-shell '$LOGGER \"#{pane_id}\" \"#{session_name}\" \"#{window_index}\" \"#{pane_index}\"'"
+
+      - name: Run active_hook_bringup.sh
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          ros2 run smarc_bringups active_hook_bringup.sh testing
+          echo "Waiting for active_hook_bringup.sh to start..."
+          sleep 10
+          echo ">>>> ROS NODES"
+          ros2 node list
+
+      - name: Active hook captain lives
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=active_hook_captain.yaml -r __ns:=/ActiveHook
+
+      - name: Print tmux pane output and kill tmux server (ActiveHook)
         if: always()
         shell: bash
         working-directory: colcon_ws/src/${{ github.event.repository.name }}/.github/workflows
