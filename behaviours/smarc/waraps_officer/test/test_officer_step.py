@@ -1231,6 +1231,72 @@ def test_the_executing_rows_follow_the_task_from_planning_to_stopping() -> None:
     assert row() == {'task-status': 'aborted', 'task-ttf': -1}
 
 
+def tst_rows(published: Published) -> list[dict]:
+    return document(published.tst_execution_info[-1])['tsts-executing']
+
+
+def test_a_tsts_leaves_are_listed_with_the_direct_tasks_tagged_with_their_tst() -> None:
+    officer, clients, published = officer_with_clients([ROS, '/sam0/wait'])
+    start(officer, published, task_uuid='t1')
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'children': [{'name': 'wait', 'task-uuid': 'a', 'params': {}}]}}), 1.0)
+    officer.publish_status(1.0, STAMP)
+    rows = {row['task-uuid']: row for row in document(published.direct_execution_info[-1])['tasks-executing']}
+    assert rows['a']['tst-uuid'] == 'm'
+    assert 'tst-uuid' not in rows['t1']
+    assert 'tasks-executing' not in document(published.tst_execution_info[-1])
+    assert 'tasks-available' not in document(published.tst_execution_info[-1])
+    assert tst_rows(published) == [{'tst-uuid': 'm', 'tst-status': 'running'}]
+
+
+def test_a_tst_row_says_aborted_while_its_leaves_cancel_then_leaves_the_list() -> None:
+    officer, client, published = officer_with()
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'children': [{'name': NAME, 'task-uuid': 'a', 'params': {}}]}}), 1.0)
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.RUNNING
+    officer.publish_status(1.1, STAMP)
+    assert tst_rows(published) == [{'tst-uuid': 'm', 'tst-status': 'running'}]
+    signal_task(officer, 'a', '$abort', 1.2)
+    officer.publish_status(1.2, STAMP)
+    assert tst_rows(published) == [{'tst-uuid': 'm', 'tst-status': 'aborted'}]
+    client.state = ActionClientState.CANCELLED
+    officer.advance_tasks(1.3)
+    officer.publish_status(1.3, STAMP)
+    assert tst_rows(published) == []
+
+
+def test_a_tst_row_says_enough_while_its_leaves_cancel_after_a_unit_enough() -> None:
+    officer, client, published = officer_with()
+    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
+        'name': 'seq', 'tst-uuid': 'm', 'children': [{'name': NAME, 'task-uuid': 'a', 'params': {}}]}}), 1.0)
+    officer.advance_tasks(1.1)
+    client.state = ActionClientState.RUNNING
+    officer.handle_tst_command(json.dumps({'command': 'signal-unit', 'com-uuid': 'u', 'signal': '$enough'}), 1.2)
+    officer.publish_status(1.2, STAMP)
+    assert tst_rows(published) == [{'tst-uuid': 'm', 'tst-status': 'enough'}]
+
+
+def test_enough_on_one_leaf_leaves_its_tst_running() -> None:
+    officer, client, published = mission_leaf_stopped_with_enough()
+    officer.publish_status(1.2, STAMP)
+    assert tst_rows(published) == [{'tst-uuid': 'm', 'tst-status': 'running'}]
+
+
+def test_the_tst_info_goes_out_when_the_tst_row_changes() -> None:
+    officer, client, published = mission_leaf_stopped_with_enough()
+    officer.publish_changed_execution_info(STAMP)
+    rows_before = published.executing_tasks[-1]
+    published.clear()
+    # The leaf is already cancelling after its own $enough, so only the TST's row changes here.
+    officer.handle_tst_command(json.dumps({'command': 'signal-unit', 'com-uuid': 'u', 'signal': '$enough'}), 1.3)
+    officer.publish_changed_execution_info(STAMP)
+    assert published.executing_tasks == [rows_before]
+    assert tst_rows(published) == [{'tst-uuid': 'm', 'tst-status': 'enough'}]
+    officer.publish_changed_execution_info(STAMP)
+    assert len(published.tst_execution_info) == 1
+
+
 # ---- replies to signals and queries ----------------------------------------------
 
 
