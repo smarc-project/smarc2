@@ -7,6 +7,7 @@ import pytest
 from waraps_officer.replies import (
     ExecReply,
     ExecutingRow,
+    ExecutionInfo,
     ExecutionInfoKind,
     Feedback,
     ServiceExecutionInfo,
@@ -14,6 +15,7 @@ from waraps_officer.replies import (
     ServiceRow,
     TaskReply,
     TaskResponse,
+    TstRow,
     dumps,
     execution_info,
     to_feedback_status,
@@ -58,11 +60,29 @@ def test_task_replies_are_the_wara_ps_task_response():
 
 def test_execution_info_type_is_the_wara_ps_word():
     available = [HeardServer('move-to', '/sam0/move_to', 3.0)]
-    direct = json.loads(dumps(execution_info(ExecutionInfoKind.DIRECT, 'sam0', 1.0, 4.0, available, [])))
-    tst = json.loads(dumps(execution_info(ExecutionInfoKind.TST, 'sam0', 1.0, 4.0, available, [])))
+    direct = json.loads(dumps(execution_info('sam0', 1.0, 4.0, available, [])))
+    tst = json.loads(dumps(ExecutionInfo('sam0', 1.0, ExecutionInfoKind.TST, 4.0)))
     assert direct['type'] == 'DirectExecutionInfo'
     assert tst['type'] == 'TSTExecutionInfo'
-    assert tst['tasks-available'] == direct['tasks-available']
+
+
+def test_the_tst_info_lists_the_tsts_and_no_tasks():
+    rows = (TstRow('m', None),)
+    tst = json.loads(dumps(ExecutionInfo('sam0', 1.0, ExecutionInfoKind.TST, 4.0, tsts=rows)))
+    assert tst == {'name': 'sam0', 'rate': 1.0, 'type': 'TSTExecutionInfo', 'stamp': 4.0,
+                   'tsts-executing': [{'tst-uuid': 'm', 'tst-status': 'running'}]}
+
+
+def test_a_stopping_tst_row_says_how_it_will_end_in_the_task_rows_words():
+    assert TstRow('m', TaskResponse.FAILED).document() == {'tst-uuid': 'm', 'tst-status': 'aborted'}
+    assert TstRow('m', TaskResponse.FINISHED).document() == {'tst-uuid': 'm', 'tst-status': 'enough'}
+
+
+def test_only_a_tst_leafs_row_carries_tst_uuid():
+    leaf = ExecutingRow('a', 'move-to', WaraPSTaskStates.RESUMED, 'go', tst_uuid='m').document()
+    direct = ExecutingRow('t1', 'move-to', WaraPSTaskStates.RESUMED, 'go').document()
+    assert leaf['tst-uuid'] == 'm'
+    assert 'tst-uuid' not in direct
 
 
 def test_service_info_and_feedback_documents():

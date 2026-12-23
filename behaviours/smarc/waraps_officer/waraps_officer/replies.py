@@ -127,11 +127,16 @@ _NO_TTF = -1
 
 @dataclass(frozen=True)
 class ExecutingRow:
-    """WARA-PS 1.1.2 ExecutingTask, plus description. status is the officer's own state."""
+    """WARA-PS 1.1.2 ExecutingTask, plus description and tst-uuid. status is the officer's own state.
+
+    tst_uuid is the TST a leaf belongs to, None for a direct task. The swarm spec tags a
+    Sub-Task's row with its Parent the same way (parent-task-uuid).
+    """
     task_uuid: str
     task_name: str
     status: str
     description: str
+    tst_uuid: str | None = None
 
     def document(self) -> dict:
         word = _ROW_STATUS.get(self.status, self.status)
@@ -144,27 +149,58 @@ class ExecutingRow:
         # The spec leaves task-ttf out while planning, and needs it otherwise.
         if self.status != WaraPSTaskStates.STARTED:
             body['task-ttf'] = _NO_TTF
+        if self.tst_uuid is not None:
+            body['tst-uuid'] = self.tst_uuid
         return body
+
+
+# A TST row's tst-status while its leaves answer their cancels, by how the TST will end: the
+# same words a stopping task row carries. The spec does not define TST rows.
+_TST_STOPPING_STATUS = {
+    TaskResponse.FINISHED: 'enough',
+    TaskResponse.FAILED: 'aborted',
+}
+
+
+@dataclass(frozen=True)
+class TstRow:
+    """A TST whose final response has not been sent. end_response is None while it can still start leaves."""
+    tst_uuid: str
+    end_response: TaskResponse | None
+
+    def document(self) -> dict:
+        status = 'running' if self.end_response is None else _TST_STOPPING_STATUS[self.end_response]
+        return {'tst-uuid': self.tst_uuid, 'tst-status': status}
 
 
 @dataclass(frozen=True)
 class ExecutionInfo:
+    """direct_execution_info lists the tasks; tst_execution_info lists only the TSTs.
+
+    A TST's leaves are tasks like any other (same servers, same signals), so they stay in
+    the direct info's tasks-executing, tagged with their tst-uuid.
+    """
     name: str
     rate: float
     kind: ExecutionInfoKind
     stamp: float
-    available: tuple[AvailableRow, ...]
-    executing: tuple[ExecutingRow, ...]
+    available: tuple[AvailableRow, ...] = ()
+    executing: tuple[ExecutingRow, ...] = ()
+    tsts: tuple[TstRow, ...] = ()
 
     def document(self) -> dict:
-        return {
+        body = {
             'name': self.name,
             'rate': self.rate,
             'type': self.kind.value,
             'stamp': self.stamp,
-            'tasks-available': [row.document() for row in self.available],
-            'tasks-executing': [row.document() for row in self.executing],
         }
+        if self.kind is ExecutionInfoKind.TST:
+            body['tsts-executing'] = [row.document() for row in self.tsts]
+        else:
+            body['tasks-available'] = [row.document() for row in self.available]
+            body['tasks-executing'] = [row.document() for row in self.executing]
+        return body
 
 
 @dataclass(frozen=True)
@@ -220,17 +256,17 @@ class ServiceFeedback:
 
 
 def execution_info(
-    kind: ExecutionInfoKind,
     name: str,
     rate_hz: float,
     stamp_s: float,
     available: list[HeardServer],
     executing: list[ExecutingTask],
 ) -> ExecutionInfo:
+    """The direct execution info: every task the officer runs, a TST's leaves included."""
     return ExecutionInfo(
         name=name,
         rate=rate_hz,
-        kind=kind,
+        kind=ExecutionInfoKind.DIRECT,
         stamp=stamp_s,
         available=tuple(AvailableRow(task.name, TASK_SIGNALS, task.last_seen, task.ros_name) for task in available),
         executing=tuple(_executing_row(task) for task in executing),
@@ -242,7 +278,7 @@ def executing_tasks(executing: list[ExecutingTask]) -> list[ExecutingRow]:
 
 
 def _executing_row(task: ExecutingTask) -> ExecutingRow:
-    return ExecutingRow(task.uuid, task.name, task.status, task.description)
+    return ExecutingRow(task.uuid, task.name, task.status, task.description, task.tst_uuid)
 
 
 def dumps(

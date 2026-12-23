@@ -7,7 +7,6 @@ starts all its children together.
 
 import json
 from collections.abc import Callable
-from dataclasses import replace
 
 from smarc_action_base.gentler_action_client import ClientReport, GentlerActionClient
 from smarc_action_base.smarc_action_base import SMARCActionClient
@@ -38,6 +37,7 @@ from waraps_officer.replies import (
     Feedback,
     TaskReply,
     TaskResponse,
+    TstRow,
     execution_info,
     executing_tasks,
     to_feedback_status,
@@ -103,8 +103,9 @@ class WarapsOfficer:
         self._mission: ActiveMission | None = None
         self._health_value: int | None = None
         self._health_stamp_s: float | None = None
-        # The executing rows last sent, so a change goes out before the next pulse.
+        # The executing and TST rows last sent, so a change goes out before the next pulse.
         self._published_rows: list[ExecutingRow] | None = None
+        self._published_tsts: tuple[TstRow, ...] | None = None
 
     # ---- inputs --------------------------------------------------------------
 
@@ -157,12 +158,12 @@ class WarapsOfficer:
         self._publish_health(self.health())
 
     def publish_changed_execution_info(self, stamp_s: float) -> None:
-        """Publish the execution infos and executing rows, stamped stamp_s, if the rows differ
-        from the last ones published.
+        """Publish the execution infos and executing rows, stamped stamp_s, if the task or TST
+        rows differ from the last ones published.
 
         The pulse publishes them every time.
         """
-        if executing_tasks(self.executing) != self._published_rows:
+        if executing_tasks(self.executing) != self._published_rows or self._tst_rows() != self._published_tsts:
             self._send_execution_info(stamp_s)
 
     def health(self) -> int:
@@ -646,14 +647,20 @@ class WarapsOfficer:
 
     def _send_execution_info(self, stamp_s: float) -> None:
         available = list(self.available.values())
-        direct = execution_info(
-            ExecutionInfoKind.DIRECT, self._name, self._rate_hz, stamp_s, available, self.executing)
-        tst = replace(direct, kind=ExecutionInfoKind.TST)
+        direct = execution_info(self._name, self._rate_hz, stamp_s, available, self.executing)
+        tsts = self._tst_rows()
+        tst = ExecutionInfo(self._name, self._rate_hz, ExecutionInfoKind.TST, stamp_s, tsts=tsts)
         rows = executing_tasks(self.executing)
         self._publish_direct_execution_info(direct)
         self._publish_tst_execution_info(tst)
         self._publish_executing_tasks(rows)
         self._published_rows = rows
+        self._published_tsts = tsts
+
+    def _tst_rows(self) -> tuple[TstRow, ...]:
+        if self._mission is None:
+            return ()
+        return (TstRow(self._mission.tst.tst_uuid, self._mission.end_response),)
 
     def _send_response(self, task: ExecutingTask, response: TaskResponse, fail_reason: str) -> None:
         message = TaskReply(self.agent_uuid, task.com_uuid, task.uuid, response, fail_reason)
