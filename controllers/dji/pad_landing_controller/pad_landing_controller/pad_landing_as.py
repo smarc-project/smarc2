@@ -186,6 +186,7 @@ class PadLandingAS:
         self._vertical_reference_velocity = 0.0
         self._enable_descent = False
         self._descent_allowed = False
+        self._alignment_complete = False # will be set when descent is not allowed but alignment is done, so GAS can succeed.
 
         # Subscribers
         node.create_subscription(
@@ -510,6 +511,7 @@ class PadLandingAS:
         self._start_requested = False
         self._action_started_at = None
         self._action_result = None
+        self._alignment_complete = False
         return True, ''
 
     def _prepare_loop(self) -> None:
@@ -558,7 +560,8 @@ class PadLandingAS:
                     self._control_loop()
                 if (self._cancel_requested
                         or self._state in (LandingState.LANDED, LandingState.IDLE)):
-                    success = self._state == LandingState.LANDED and not self._cancel_requested
+                    success = (self._state == LandingState.LANDED or self._alignment_complete)\
+                          and not self._cancel_requested
                     reason = self._action_failure_reason or 'Landing attempt stopped.'
                     if self._cancel_requested:
                         reason = 'Landing action cancelled.'
@@ -603,6 +606,7 @@ class PadLandingAS:
         self._vertical_reference_velocity = 0.0
         self._enable_descent = False
         self._descent_allowed = False
+        self._alignment_complete = False
         self._last_fsm_update = self.now
 
     def _transition(self, state: LandingState, detail: str) -> None:
@@ -702,8 +706,11 @@ class PadLandingAS:
                        and xy_speed <= self._align_speed_tolerance_mps)
             dwell_done = self._condition_dwell(aligned, now, self.ALIGN_DWELL_S)
             if dwell_done:
-                if self._enable_descent: self._transition(LandingState.DESCEND, 'horizontal alignment stable')
-                else: self._transition(LandingState.IDLE, 'horizontal alignment stable but descent disabled')
+                if self._enable_descent: 
+                    self._transition(LandingState.DESCEND, 'horizontal alignment stable')
+                else: 
+                    self._alignment_complete = True
+                    self._transition(LandingState.IDLE, 'aligned, no descent.')
 
 
         elif self._state in (LandingState.DESCEND, LandingState.FINAL_DESCENT):
