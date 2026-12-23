@@ -197,7 +197,7 @@ class DirectExecutionInfo:
 class TstExecutionInfo:
     """The document on WARA_PS_TST_EXEC_INFO_TOPIC: one row per TST whose final response has not been sent.
 
-    Its leaves are rows in the direct info.
+    A TST's leaves are rows in the direct info.
     """
     name: str
     rate: float
