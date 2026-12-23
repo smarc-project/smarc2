@@ -164,14 +164,17 @@ class TstRow:
     end_response: TaskResponse | None
 
     def document(self) -> dict:
-        status = WaraPSTaskStates.RUNNING if self.end_response is None else _TST_STOPPING_STATUS[self.end_response]
-        return {'tst-uuid': self.tst_uuid, 'tst-status': status}
+        if self.end_response is None:
+            return {'tst-uuid': self.tst_uuid, 'tst-status': WaraPSTaskStates.RUNNING}
+        return {'tst-uuid': self.tst_uuid, 'tst-status': _TST_STOPPING_STATUS[self.end_response]}
 
 
 @dataclass(frozen=True)
 class DirectExecutionInfo:
-    """direct_execution_info: every task the officer runs. A TST's leaves are tasks like any
-    other (same servers, same signals), so they are listed here too, tagged with their tst-uuid.
+    """The document on WARA_PS_DIRECT_EXECUTION_INFO_TOPIC: every task the officer runs.
+
+    A TST's leaves are tasks like any other (same servers, same signals), so they are listed
+    here too, tagged with their tst-uuid.
     """
     name: str
     rate: float
@@ -192,7 +195,7 @@ class DirectExecutionInfo:
 
 @dataclass(frozen=True)
 class TstExecutionInfo:
-    """tst_execution_info: one row per TST whose final response has not been sent.
+    """The document on WARA_PS_TST_EXEC_INFO_TOPIC: one row per TST whose final response has not been sent.
 
     Its leaves are rows in the direct info.
     """
@@ -273,7 +276,7 @@ def direct_execution_info(
     available: list[HeardServer],
     executing: list[ExecutingTask],
 ) -> DirectExecutionInfo:
-    """The direct execution info: every task the officer runs, a TST's leaves included."""
+    """Build the DirectExecutionInfo stamped stamp_s from the heard servers in available and the tasks in executing."""
     return DirectExecutionInfo(
         name=name,
         rate=rate_hz,
