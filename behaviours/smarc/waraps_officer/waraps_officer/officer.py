@@ -30,15 +30,15 @@ from waraps_officer.mission_run import (
     ActiveMission, MissionRun, NextSteps, Phase, next_after_leaf, start_run,
 )
 from waraps_officer.replies import (
+    DirectExecutionInfo,
     ExecReply,
     ExecutingRow,
-    ExecutionInfo,
     Feedback,
     TaskReply,
     TaskResponse,
     TstExecutionInfo,
     TstRow,
-    execution_info,
+    direct_execution_info,
     executing_tasks,
     to_feedback_status,
 )
@@ -78,7 +78,7 @@ class WarapsOfficer:
         publish_tst_response: Callable[[ExecReply | TaskReply], None],
         publish_exec_feedback: Callable[[Feedback], None],
         publish_tst_feedback: Callable[[Feedback], None],
-        publish_direct_execution_info: Callable[[ExecutionInfo], None],
+        publish_direct_execution_info: Callable[[DirectExecutionInfo], None],
         publish_tst_execution_info: Callable[[TstExecutionInfo], None],
         publish_executing_tasks: Callable[[list[ExecutingRow]], None],
     ) -> None:
@@ -649,7 +649,7 @@ class WarapsOfficer:
 
     def _send_execution_info(self, stamp_s: float) -> None:
         available = list(self.available.values())
-        direct = execution_info(self._name, self._rate_hz, stamp_s, available, self.executing)
+        direct = direct_execution_info(self._name, self._rate_hz, stamp_s, available, self.executing)
         tsts = self._tst_rows()
         tst = TstExecutionInfo(self._name, self._rate_hz, stamp_s, tsts)
         rows = executing_tasks(self.executing)

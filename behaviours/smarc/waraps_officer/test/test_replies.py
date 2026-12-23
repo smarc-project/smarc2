@@ -15,8 +15,8 @@ from waraps_officer.replies import (
     TaskResponse,
     TstExecutionInfo,
     TstRow,
+    direct_execution_info,
     dumps,
-    execution_info,
     to_feedback_status,
 )
 from waraps_officer.tasks import HeardServer, WaraPSTaskStates
@@ -59,7 +59,7 @@ def test_task_replies_are_the_wara_ps_task_response():
 
 def test_execution_info_type_is_the_wara_ps_word():
     available = [HeardServer('move-to', '/sam0/move_to', 3.0)]
-    direct = json.loads(dumps(execution_info('sam0', 1.0, 4.0, available, [])))
+    direct = json.loads(dumps(direct_execution_info('sam0', 1.0, 4.0, available, [])))
     tst = json.loads(dumps(TstExecutionInfo('sam0', 1.0, 4.0, ())))
     assert direct['type'] == 'DirectExecutionInfo'
     assert tst['type'] == 'TSTExecutionInfo'

@@ -169,7 +169,7 @@ class TstRow:
 
 
 @dataclass(frozen=True)
-class ExecutionInfo:
+class DirectExecutionInfo:
     """direct_execution_info: every task the officer runs. A TST's leaves are tasks like any
     other (same servers, same signals), so they are listed here too, tagged with their tst-uuid.
     """
@@ -228,7 +228,10 @@ class ServiceRow:
 
 @dataclass(frozen=True)
 class ServiceExecutionInfo:
-    """ExecutionInfo for services, on its own topic: WARA-PS has no services, so they stay out of tasks-available."""
+    """The execution info for services, on its own topic.
+
+    WARA-PS has no services, so they stay out of tasks-available.
+    """
     name: str
     rate: float
     stamp: float
@@ -263,15 +266,15 @@ class ServiceFeedback:
         }
 
 
-def execution_info(
+def direct_execution_info(
     name: str,
     rate_hz: float,
     stamp_s: float,
     available: list[HeardServer],
     executing: list[ExecutingTask],
-) -> ExecutionInfo:
+) -> DirectExecutionInfo:
     """The direct execution info: every task the officer runs, a TST's leaves included."""
-    return ExecutionInfo(
+    return DirectExecutionInfo(
         name=name,
         rate=rate_hz,
         stamp=stamp_s,
@@ -289,7 +292,7 @@ def _executing_row(task: ExecutingTask) -> ExecutingRow:
 
 
 def dumps(
-    payload: ExecReply | TaskReply | Feedback | ExecutionInfo | TstExecutionInfo | ServiceExecutionInfo
+    payload: ExecReply | TaskReply | Feedback | DirectExecutionInfo | TstExecutionInfo | ServiceExecutionInfo
     | ServiceFeedback | list[ExecutingRow],
 ) -> str:
     """The JSON document for one published record. The executing-tasks topic carries a bare list of rows."""
