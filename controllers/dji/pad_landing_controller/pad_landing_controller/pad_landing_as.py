@@ -499,10 +499,10 @@ class PadLandingAS:
         if not 0.0 < timeout < np.inf:
             self._action_pending = False
             return False, 'timeout must be a positive finite number.'
-        enable_descent = goal_request.get('enable_descent', False)
+        enable_descent = goal_request.get('enable-descent', False)
         if not isinstance(enable_descent, bool):
             self._action_pending = False
-            return False, 'enable_descent must be true or false.'
+            return False, 'enable-descent must be true or false.'
         self._goal_timeout = timeout
         self._enable_descent = enable_descent
         self._action_failure_reason = ''
@@ -700,8 +700,11 @@ class PadLandingAS:
         elif self._state == LandingState.ALIGN:
             aligned = (xy_error <= self._align_xy_tolerance_m
                        and xy_speed <= self._align_speed_tolerance_mps)
-            if self._condition_dwell(aligned, now, self.ALIGN_DWELL_S) and self._enable_descent:
-                self._transition(LandingState.DESCEND, 'horizontal alignment stable')
+            dwell_done = self._condition_dwell(aligned, now, self.ALIGN_DWELL_S)
+            if dwell_done:
+                if self._enable_descent: self._transition(LandingState.DESCEND, 'horizontal alignment stable')
+                else: self._transition(LandingState.IDLE, 'horizontal alignment stable but descent disabled')
+
 
         elif self._state in (LandingState.DESCEND, LandingState.FINAL_DESCENT):
             final_descent = self._state == LandingState.FINAL_DESCENT
