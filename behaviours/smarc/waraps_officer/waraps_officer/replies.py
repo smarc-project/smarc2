@@ -152,8 +152,8 @@ class ExecutingRow:
 # A TST row's tst-status while its leaves answer their cancels, by how the TST will end: the
 # same words a stopping task row carries. The spec does not define TST rows.
 _TST_STOPPING_STATUS = {
-    TaskResponse.FINISHED: 'enough',
-    TaskResponse.FAILED: 'aborted',
+    TaskResponse.FINISHED: WaraPSTaskStates.ENOUGH,
+    TaskResponse.FAILED: WaraPSTaskStates.ABORTED,
 }
 
 
@@ -164,7 +164,7 @@ class TstRow:
     end_response: TaskResponse | None
 
     def document(self) -> dict:
-        status = 'running' if self.end_response is None else _TST_STOPPING_STATUS[self.end_response]
+        status = WaraPSTaskStates.RUNNING if self.end_response is None else _TST_STOPPING_STATUS[self.end_response]
         return {'tst-uuid': self.tst_uuid, 'tst-status': status}
 
 
@@ -192,7 +192,10 @@ class ExecutionInfo:
 
 @dataclass(frozen=True)
 class TstExecutionInfo:
-    """tst_execution_info: the TSTs whose final response has not been sent, not their leaves."""
+    """tst_execution_info: one row per TST whose final response has not been sent.
+
+    Its leaves are rows in the direct info.
+    """
     name: str
     rate: float
     stamp: float

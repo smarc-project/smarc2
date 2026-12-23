@@ -163,7 +163,9 @@ class WarapsOfficer:
 
         The pulse publishes them every time.
         """
-        if executing_tasks(self.executing) != self._published_rows or self._tst_rows() != self._published_tsts:
+        # A TST's row can change without any task row changing (a unit $enough while its leaves already cancel).
+        if (executing_tasks(self.executing) != self._published_rows or
+                self._tst_rows() != self._published_tsts):
             self._send_execution_info(stamp_s)
 
     def health(self) -> int:

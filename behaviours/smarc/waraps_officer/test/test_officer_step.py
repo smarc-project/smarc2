@@ -1284,12 +1284,15 @@ def test_enough_on_one_leaf_leaves_its_tst_running() -> None:
 
 
 def test_the_tst_info_goes_out_when_the_tst_row_changes() -> None:
-    officer, client, published = officer_with()
-    officer.handle_tst_command(json.dumps({'command': 'start-tst', 'com-uuid': 'c', 'tst': {
-        'name': 'seq', 'tst-uuid': 'm', 'children': [{'name': NAME, 'task-uuid': 'a', 'params': {}}]}}), 1.0)
-    published.clear()
+    officer, client, published = mission_leaf_stopped_with_enough()
     officer.publish_changed_execution_info(STAMP)
-    assert tst_rows(published) == [{'tst-uuid': 'm', 'tst-status': 'running'}]
+    rows_before = published.executing_tasks[-1]
+    published.clear()
+    # The leaf is already cancelling after its own $enough, so only the TST's row changes here.
+    officer.handle_tst_command(json.dumps({'command': 'signal-unit', 'com-uuid': 'u', 'signal': '$enough'}), 1.3)
+    officer.publish_changed_execution_info(STAMP)
+    assert published.executing_tasks == [rows_before]
+    assert tst_rows(published) == [{'tst-uuid': 'm', 'tst-status': 'enough'}]
     officer.publish_changed_execution_info(STAMP)
     assert len(published.tst_execution_info) == 1
 
