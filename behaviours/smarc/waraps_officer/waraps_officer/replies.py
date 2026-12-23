@@ -20,11 +20,6 @@ def to_feedback_status(state: str) -> str:
     return _FEEDBACK_STATUS.get(state, state)
 
 
-class ExecutionInfoKind(Enum):
-    DIRECT = 'DirectExecutionInfo'
-    TST = 'TSTExecutionInfo'
-
-
 @dataclass(frozen=True)
 class ExecReply:
     """The reply to a ping, a query-task or an accepted signal-unit: those commands are not in the spec."""
@@ -175,32 +170,42 @@ class TstRow:
 
 @dataclass(frozen=True)
 class ExecutionInfo:
-    """direct_execution_info lists the tasks; tst_execution_info lists only the TSTs.
-
-    A TST's leaves are tasks like any other (same servers, same signals), so they stay in
-    the direct info's tasks-executing, tagged with their tst-uuid.
+    """direct_execution_info: every task the officer runs. A TST's leaves are tasks like any
+    other (same servers, same signals), so they are listed here too, tagged with their tst-uuid.
     """
     name: str
     rate: float
-    kind: ExecutionInfoKind
     stamp: float
-    available: tuple[AvailableRow, ...] = ()
-    executing: tuple[ExecutingRow, ...] = ()
-    tsts: tuple[TstRow, ...] = ()
+    available: tuple[AvailableRow, ...]
+    executing: tuple[ExecutingRow, ...]
 
     def document(self) -> dict:
-        body = {
+        return {
             'name': self.name,
             'rate': self.rate,
-            'type': self.kind.value,
+            'type': 'DirectExecutionInfo',
             'stamp': self.stamp,
+            'tasks-available': [row.document() for row in self.available],
+            'tasks-executing': [row.document() for row in self.executing],
         }
-        if self.kind is ExecutionInfoKind.TST:
-            body['tsts-executing'] = [row.document() for row in self.tsts]
-        else:
-            body['tasks-available'] = [row.document() for row in self.available]
-            body['tasks-executing'] = [row.document() for row in self.executing]
-        return body
+
+
+@dataclass(frozen=True)
+class TstExecutionInfo:
+    """tst_execution_info: the TSTs whose final response has not been sent, not their leaves."""
+    name: str
+    rate: float
+    stamp: float
+    executing: tuple[TstRow, ...]
+
+    def document(self) -> dict:
+        return {
+            'name': self.name,
+            'rate': self.rate,
+            'type': 'TSTExecutionInfo',
+            'stamp': self.stamp,
+            'tsts-executing': [row.document() for row in self.executing],
+        }
 
 
 @dataclass(frozen=True)
@@ -266,7 +271,6 @@ def execution_info(
     return ExecutionInfo(
         name=name,
         rate=rate_hz,
-        kind=ExecutionInfoKind.DIRECT,
         stamp=stamp_s,
         available=tuple(AvailableRow(task.name, TASK_SIGNALS, task.last_seen, task.ros_name) for task in available),
         executing=tuple(_executing_row(task) for task in executing),
@@ -282,7 +286,7 @@ def _executing_row(task: ExecutingTask) -> ExecutingRow:
 
 
 def dumps(
-    payload: ExecReply | TaskReply | Feedback | ExecutionInfo | ServiceExecutionInfo | ServiceFeedback
+    payload: ExecReply | TaskReply | Feedback | ExecutionInfo | TstExecutionInfo | ServiceExecutionInfo | ServiceFeedback
     | list[ExecutingRow],
 ) -> str:
     """The JSON document for one published record. The executing-tasks topic carries a bare list of rows."""

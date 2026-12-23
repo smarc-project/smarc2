@@ -33,10 +33,10 @@ from waraps_officer.replies import (
     ExecReply,
     ExecutingRow,
     ExecutionInfo,
-    ExecutionInfoKind,
     Feedback,
     TaskReply,
     TaskResponse,
+    TstExecutionInfo,
     TstRow,
     execution_info,
     executing_tasks,
@@ -79,7 +79,7 @@ class WarapsOfficer:
         publish_exec_feedback: Callable[[Feedback], None],
         publish_tst_feedback: Callable[[Feedback], None],
         publish_direct_execution_info: Callable[[ExecutionInfo], None],
-        publish_tst_execution_info: Callable[[ExecutionInfo], None],
+        publish_tst_execution_info: Callable[[TstExecutionInfo], None],
         publish_executing_tasks: Callable[[list[ExecutingRow]], None],
     ) -> None:
         self._client_factory = client_factory
@@ -649,7 +649,7 @@ class WarapsOfficer:
         available = list(self.available.values())
         direct = execution_info(self._name, self._rate_hz, stamp_s, available, self.executing)
         tsts = self._tst_rows()
-        tst = ExecutionInfo(self._name, self._rate_hz, ExecutionInfoKind.TST, stamp_s, tsts=tsts)
+        tst = TstExecutionInfo(self._name, self._rate_hz, stamp_s, tsts)
         rows = executing_tasks(self.executing)
         self._publish_direct_execution_info(direct)
         self._publish_tst_execution_info(tst)
