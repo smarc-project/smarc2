@@ -196,7 +196,8 @@ BALLOON_MODE_AS_CMD="ros2 run alars alars_balloon_mode_action_server --ros-args 
 -p robot_name:=$ROBOT_NAME \
 -p use_sim_time:=$USE_SIM_TIME \
 "
-BALLOON_MODE_RUN_CMD="ros2 action send_goal /M350/alars_balloon_mode smarc_msgs/action/BaseAction '{\"goal\": {\"data\": \"{\\\"a\\\": 1}\"}}'"
+BALLOON_MODE_RUN_CMD="ros2 action send_goal /$ROBOT_NAME/alars_balloon_mode smarc_msgs/action/BaseAction '{\"goal\": {\"data\": \"{\\\"a\\\": 1}\"}}'"
+BALLOON_MODE_RUN_CMD="read -n1 -p \"Press any key to start balloon mode\" && $BALLOON_MODE_RUN_CMD"
 
 # Here just for testing
 # Pad landing params
@@ -208,7 +209,8 @@ robot_name:=$ROBOT_NAME \
 use_sim_time:=$USE_SIM_TIME \
 turn_off_motors_on_landed:=$LANDING_TURN_OFF_MOTORS"
 
-PAD_LANDING_FEEDBACK_CMD="ros2 action send_goal /$ROBOT_NAME/alars_land_on_pad smarc_msgs/action/BaseAction '{\"goal\": {\"data\": \"{\\\"timeout\\\": 120.0, \\\"enable_descent\\\": $LANDING_ENABLE_DESCENT}\"}}' --feedback"
+PAD_LANDING_RUN_CMD="ros2 action send_goal /$ROBOT_NAME/alars_land_on_pad smarc_msgs/action/BaseAction '{\"goal\": {\"data\": \"{\\\"timeout\\\": 120.0, \\\"enable_descent\\\": $LANDING_ENABLE_DESCENT}\"}}' --feedback"
+PAD_LANDING_RUN_CMD="read -n1 -p \"Press any key to land\" && $PAD_LANDING_RUN_CMD" 
 
 tmux_make_layout "$SESSION" Experimental "
 row(
@@ -219,7 +221,7 @@ row(
     ),
     col(
         2:var(PAD_LANDING_CMD),
-        2:var(PAD_LANDING_FEEDBACK_CMD)
+        2:var(PAD_LANDING_RUN_CMD)
     )
 )"
 
