@@ -53,7 +53,7 @@ def generate_launch_description():
         
         Node(
             package='pad_landing_controller', executable='pad_landing_as',
-            name='pad_landing_action_server', namespace=robot_name, output='screen',
+            name='pad_landing_as', namespace=robot_name, output='screen',
             parameters=[
                 config_file,
                 {

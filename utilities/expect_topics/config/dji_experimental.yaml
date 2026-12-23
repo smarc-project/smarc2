@@ -1,6 +1,11 @@
 # Published without camera detections or an active landing goal.
 nodes:
-  - name: "pad_landing_action_server"
+  - name: "pad_landing_as"
+  - name: "alars_balloon_mode"
+  # not ran in bringup atm
+  # - name: "estimate_length_and_damping_node"
+  # - name: "alars_move_to_damped_server"
+  # - name: "hook_kalman_filter_node"
 
 topics:
   - topic: "smarc_msgs.msg::Topics.WARA_PS_ACTION_SERVER_HB_TOPIC"
@@ -13,6 +18,9 @@ topics:
       field: "data"
       values:
         - "/M350/alars_land_on_pad"
+        - "/M350/alars_balloon_mode"
+        # - "/M350/alars_estimate_rope_swing"
+        # - "/M350/alars_move_to_damped"
 
   - topic: "dji_msgs.msg::Topics.PAD_LANDING_STATUS_TOPIC"
     type: "dji_msgs/msg/PadLandingStatus"
@@ -20,3 +28,5 @@ topics:
       reliability: reliable
       durability: volatile
       depth: 10
+
+
