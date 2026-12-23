@@ -36,7 +36,7 @@ class RopeEstimationNode(Node):
                 
         # PARAMETERS
         self.rope_lever_arm = double_param("rope_lever_arm", 0.05, 0.0, 1.0, "Lever arm of the rope w.r.t. the load cells (m).")
-        self.sub_timeout = double_param("topics.sub_timeout", 0.5, 0, 5.0, "Timeout (s) for the load cell topics.")
+        self.sub_timeout = double_param("topics.sub_timeout", 0.5, 0.0, 5.0, "Timeout (s) for the load cell topics.")
         self.publish_rate = double_param("topics.publish_rate", 10.0, 1.0, 60.0, "Publishing rate (Hz) for the rope estimate.")
         self.calibration_window_s = double_param("calibration_window_s", 0.5, 0.1, 10.0, "Time window for collecting calibration samples.")
         self.calibration_max_angle_deg = double_param("calibration_max_angle_deg", 30.0, 0.1, 90.0, "Maximum allowed angle (degrees) for the calibration.")
