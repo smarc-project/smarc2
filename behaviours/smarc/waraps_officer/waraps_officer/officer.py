@@ -174,7 +174,13 @@ class WarapsOfficer:
             word = health_label(self._health_value, fresh(self._health_stamp_s, now_s, self._health_timeout_s))
             self._stop_all(WaraPSTaskStates.ABORTED, unit=False, text=f'vehicle health {word}')
         if self._mission is not None and self._mission.expired(now_s):
-            self._stop_all(WaraPSTaskStates.ABORTED, unit=False, text='mission timeout exceeded')
+            # Only the TST's own leaves: a direct task running beside it is not part of it.
+            reason = 'mission timeout exceeded'
+            tst_uuid = self._mission.tst.tst_uuid
+            for task in list(self.executing):
+                if task.tst_uuid == tst_uuid and task.status != WaraPSTaskStates.ABORTED:
+                    self._mark_stopping(task, WaraPSTaskStates.ABORTED, reason)
+            self._stop_mission(TaskResponse.FAILED, reason)
         for task in list(self.executing):
             self._advance_task(task, now_s)
         self._publish_health(self.health())
