@@ -45,7 +45,7 @@ All relative to the robot namespace, all from `smarc_msgs/msg/Topics`.
 | `agent_type` | `air` | `agent-type` in the heartbeat (`underwater`, `surface`, `air`, ...) |
 | `pulse_rate` | `1.0` | Hz; one heartbeat, sensor sweep and sensor_info per pulse |
 | `agent_uuid` | `""` → random uuid4 | fixed id if the WARA-PS side needs one |
-| `stale_after_s` | `10.0` | a reading older than this is not published, and an officer health older than this takes the execution levels out of the heartbeat |
+| `stale_after_s` | `10.0` | a reading older than this, counted from when it arrived, is not published, and an officer health older than this takes the execution levels out of the heartbeat |
 | `use_sim_time` | | staleness follows the ROS clock. `stamp` is always the wall clock, UTC epoch seconds, as WARA-PS wants |
 
 ## waraps_officer

@@ -19,6 +19,14 @@ ROOT = '/sam0'
 PREFIX = Topics.WARA_PS_SENSOR_PREFIX
 LAT, LON, WATER_ALT, GROUND_ALT = 58.8, 17.6, -1.5, 4.2
 DEPTH, ROLL, PITCH = 3.5, 0.1, 0.2
+PULSE_RATE_HZ = 10.0
+STALE_AFTER_S = 0.5
+# Heartbeats a reading is still published for after it last arrived.
+STALE_PULSES = round(STALE_AFTER_S * PULSE_RATE_HZ)
+# Heartbeats with nothing out before a topic counts as stopped. An input that arrives late is stamped fresh
+# and starts the output again, so this is a margin over that: on a starved runner the output took up to
+# 8 heartbeats to stop for good.
+QUIET_PULSES = 2 * STALE_PULSES
 
 
 class Listener:
@@ -35,6 +43,31 @@ class Listener:
             self.last[topic] = json.loads(msg.data)
             self.count[topic] += 1
         return cb
+
+    def wait_until_quiet(self, *topics: str, timeout_s: float = 5.0) -> int:
+        """Wait until nothing arrives on any of ``topics`` while the heartbeat goes up by QUIET_PULSES,
+        and return how many heartbeats came between the call and the last message. Raises
+        TimeoutError if that takes longer than ``timeout_s``.
+
+        Messages sent before an input stopped can still be queued and come out after it, so a fixed
+        sleep cannot say when the output has stopped. Quiet is counted in heartbeats, not seconds,
+        because a stalled executor stops the heartbeat too and must not pass for quiet. The listener
+        must hear the heartbeat.
+        """
+        deadline = time.monotonic() + timeout_s
+        heartbeats_at_call = self.count[Topics.WARA_PS_HEARTBEAT_TOPIC]
+        heartbeats_at_last = heartbeats_at_call
+        count_at_call = last_count = sum(self.count[t] for t in topics)
+        while time.monotonic() < deadline:
+            time.sleep(0.05)
+            count = sum(self.count[t] for t in topics)
+            if count != last_count:
+                last_count, heartbeats_at_last = count, self.count[Topics.WARA_PS_HEARTBEAT_TOPIC]
+            elif self.count[Topics.WARA_PS_HEARTBEAT_TOPIC] - heartbeats_at_last >= QUIET_PULSES:
+                return heartbeats_at_last - heartbeats_at_call
+        raise TimeoutError(
+            f'{topics} not quiet after {timeout_s} s: {last_count - count_at_call} messages, '
+            f'heartbeat {heartbeats_at_call} -> {self.count[Topics.WARA_PS_HEARTBEAT_TOPIC]}')
 
 
 class FakeVehicle:
@@ -71,8 +104,8 @@ def vehicle(ros_graph):
         Parameter('robot_name', value='sam0'),
         Parameter('agent_type', value='underwater'),
         Parameter('agent_uuid', value='test-uuid'),
-        Parameter('pulse_rate', value=10.0),
-        Parameter('stale_after_s', value=0.5),
+        Parameter('pulse_rate', value=PULSE_RATE_HZ),
+        Parameter('stale_after_s', value=STALE_AFTER_S),
     ])
     Ros2WarapsVehicle(node)
     return node
@@ -100,7 +133,7 @@ def test_heartbeat_sensors_and_sensor_info(ros_graph, vehicle):
     assert hb['name'] == 'sam0'
     assert hb['agent-type'] == 'underwater'
     assert hb['agent-uuid'] == 'test-uuid'
-    assert hb['rate'] == 10.0
+    assert hb['rate'] == PULSE_RATE_HZ
     assert hb['levels'] == ['sensor']
 
     position = wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_POSITION_TOPIC))
@@ -163,23 +196,19 @@ def test_nan_and_stale_readings_are_not_published(ros_graph, vehicle):
 
     sensors.depth = math.nan
     sensors.ground_alt = math.nan
-    time.sleep(0.3)                                   # let the NaN replace the good reading
-    depth_count = heard.count[Topics.WARA_PS_SENSOR_DEPTH_TOPIC]
-    alt_count = heard.count[Topics.WARA_PS_SENSOR_ALTITUDE_TOPIC]
+    # A NaN that replaced the reading stops it within a pulse or two; an ignored one would leave
+    # the old reading going out for STALE_PULSES.
+    assert heard.wait_until_quiet(Topics.WARA_PS_SENSOR_DEPTH_TOPIC,
+                                  Topics.WARA_PS_SENSOR_ALTITUDE_TOPIC) < STALE_PULSES
     position_before = heard.count[Topics.WARA_PS_SENSOR_POSITION_TOPIC]
-    time.sleep(0.5)
-    assert heard.count[Topics.WARA_PS_SENSOR_DEPTH_TOPIC] == depth_count
-    assert heard.count[Topics.WARA_PS_SENSOR_ALTITUDE_TOPIC] == alt_count
-    assert heard.count[Topics.WARA_PS_SENSOR_POSITION_TOPIC] > position_before   # water-level altitude still fine
+    # Water-level altitude is still fine.
+    assert wait_for(lambda: heard.count[Topics.WARA_PS_SENSOR_POSITION_TOPIC] > position_before)
     assert heard.last[Topics.WARA_PS_SENSOR_POSITION_TOPIC]['altitude'] == WATER_ALT
 
     sensors.stop()
-    time.sleep(0.8)                                   # stale_after_s is 0.5
-    position_count = heard.count[Topics.WARA_PS_SENSOR_POSITION_TOPIC]
-    hb_count = heard.count[Topics.WARA_PS_HEARTBEAT_TOPIC]
-    time.sleep(0.5)
-    assert heard.count[Topics.WARA_PS_SENSOR_POSITION_TOPIC] == position_count
-    assert heard.count[Topics.WARA_PS_HEARTBEAT_TOPIC] > hb_count                 # heartbeat never stops
+    # The last position goes stale STALE_PULSES after it arrived; on a busy runner it can arrive a few
+    # heartbeats late. Quiet is counted in heartbeats, so this also checks the heartbeat never stops.
+    assert heard.wait_until_quiet(Topics.WARA_PS_SENSOR_POSITION_TOPIC) <= 2 * STALE_PULSES
 
 
 def test_health_is_a_sensor_while_fresh(ros_graph, vehicle):
@@ -202,19 +231,16 @@ def test_health_is_a_sensor_while_fresh(ros_graph, vehicle):
 
     # A value smarc_msgs does not define replaces the last one and is not published.
     health['value'] = 7
-    time.sleep(0.3)
-    unknown_count = heard.count[Topics.WARA_PS_SENSOR_HEALTH_TOPIC]
-    time.sleep(0.5)
-    assert heard.count[Topics.WARA_PS_SENSOR_HEALTH_TOPIC] == unknown_count
+    # Replaced, 'error' stops within a pulse or two; kept, it would go out for STALE_PULSES.
+    assert heard.wait_until_quiet(Topics.WARA_PS_SENSOR_HEALTH_TOPIC) < STALE_PULSES
 
     health['value'] = Topics.VEHICLE_HEALTH_READY
     assert wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_HEALTH_TOPIC) == 'ready')
 
     timer.cancel()
-    time.sleep(0.8)                                   # stale_after_s is 0.5
-    stale_count = heard.count[Topics.WARA_PS_SENSOR_HEALTH_TOPIC]
-    time.sleep(0.5)
-    assert heard.count[Topics.WARA_PS_SENSOR_HEALTH_TOPIC] == stale_count
+    # The last health goes stale STALE_PULSES after it arrived; on a busy runner it can arrive a few
+    # heartbeats late.
+    assert heard.wait_until_quiet(Topics.WARA_PS_SENSOR_HEALTH_TOPIC) <= 2 * STALE_PULSES
 
 
 def test_stamps_are_wall_clock_while_the_node_runs_on_sim_time(ros_graph, sim_clock):
