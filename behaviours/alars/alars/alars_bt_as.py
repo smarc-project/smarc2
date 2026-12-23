@@ -466,7 +466,7 @@ class AlarsBT():
 
 def main():
     rclpy.init(args=sys.argv)
-    node = rclpy.create_node("alars_bt_node")
+    node = rclpy.create_node("alars_bt_as")
     alars_bt = AlarsBT(node)
     setup_success = alars_bt.setup()
 

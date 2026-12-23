@@ -20,7 +20,7 @@ def generate_launch_description():
         package="smarc_action_base",
         executable="trigger_service_action_server",
         namespace=robot_name,
-        name="take_control_action_server",
+        name="take_control_as",
         output="screen",
         parameters=[
             {
@@ -35,7 +35,7 @@ def generate_launch_description():
         package="smarc_action_base",
         executable="trigger_service_action_server",
         namespace=robot_name,
-        name="release_control_action_server",
+        name="release_control_as",
         output="screen",
         parameters=[
             {
@@ -50,7 +50,7 @@ def generate_launch_description():
         package="smarc_action_base",
         executable="trigger_service_action_server",
         namespace=robot_name,
-        name="takeoff_action_server",
+        name="takeoff_as",
         output="screen",
         parameters=[
             {
@@ -65,7 +65,7 @@ def generate_launch_description():
         package="smarc_action_base",
         executable="trigger_service_action_server",
         namespace=robot_name,
-        name="land_action_server",
+        name="land_as",
         output="screen",
         parameters=[
             {

@@ -180,7 +180,7 @@ class BalloonModeAction():
 
 def main():
     rclpy.init()
-    node = Node("alars_balloon_mode_action_server")
+    node = Node("alars_balloon_mode_as")
     
     BalloonModeAction(node)
 
@@ -189,7 +189,7 @@ def main():
     try:
         executor.spin()
     except KeyboardInterrupt:
-        node.get_logger().info("Shutting down alars_balloon_mode_action_server")
+        node.get_logger().info("Shutting down alars_balloon_mode_as")
     finally:
         executor.shutdown()
         node.destroy_node()

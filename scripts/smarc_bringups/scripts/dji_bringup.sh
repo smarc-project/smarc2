@@ -159,11 +159,11 @@ row(
 ############
 # 2 Basic Drone Action Servers
 ############
-ALARS_MOVE_TO_CMD="ros2 run alars alars_move_to_action_server --ros-args -r __ns:=/$ROBOT_NAME \
+ALARS_MOVE_TO_CMD="ros2 run alars alars_move_to_as --ros-args -r __ns:=/$ROBOT_NAME \
 -p robot_name:=$ROBOT_NAME \
 -p use_sim_time:=$USE_SIM_TIME"
 
-ALARS_SEARCH_CMD="ros2 run alars alars_search_action_server --ros-args -r __ns:=/$ROBOT_NAME \
+ALARS_SEARCH_CMD="ros2 run alars alars_search_as --ros-args -r __ns:=/$ROBOT_NAME \
 -p robot_name:=$ROBOT_NAME \
 -p use_sim_time:=$USE_SIM_TIME \
 -p setpoint_threshold:=0.5 \
@@ -172,7 +172,7 @@ ALARS_SEARCH_CMD="ros2 run alars alars_search_action_server --ros-args -r __ns:=
 -p detection_freshness_threshold:=1.0"
 
 
-ALARS_FOLLOW_AUV_CMD="ros2 run alars alars_follow_auv_action_server --ros-args -r __ns:=/$ROBOT_NAME \
+ALARS_FOLLOW_AUV_CMD="ros2 run alars alars_follow_auv_as --ros-args -r __ns:=/$ROBOT_NAME \
 -p robot_name:=$ROBOT_NAME \
 -p use_sim_time:=$USE_SIM_TIME \
 -p detection_freshness_threshold:=$EKF_STALENESS_SECONDS"
@@ -192,17 +192,36 @@ LOADCELL_FORCE_ESTIM_CMD="ros2 launch alars_rope_estimation rope_estim.launch.py
 use_sim_time:=$USE_SIM_TIME \
 robot_name:=$ROBOT_NAME\
 "
-BALLOON_MODE_AS_CMD="ros2 run alars alars_balloon_mode_action_server --ros-args -r __ns:=/$ROBOT_NAME \
+BALLOON_MODE_AS_CMD="ros2 run alars alars_balloon_mode_as --ros-args -r __ns:=/$ROBOT_NAME \
 -p robot_name:=$ROBOT_NAME \
 -p use_sim_time:=$USE_SIM_TIME \
 "
-BALLOON_MODE_RUN_CMD="ros2 action send_goal /M350/alars_balloon_mode smarc_msgs/action/BaseAction '{\"goal\": {\"data\": \"{\\\"a\\\": 1}\"}}'"
+BALLOON_MODE_RUN_CMD="ros2 action send_goal /$ROBOT_NAME/alars_balloon_mode smarc_msgs/action/BaseAction '{\"goal\": {\"data\": \"{\\\"a\\\": 1}\"}}'"
+BALLOON_MODE_RUN_CMD="read -n1 -p \"Press any key to start balloon mode\" && $BALLOON_MODE_RUN_CMD"
+
+# Here just for testing
+# Pad landing params
+LANDING_TURN_OFF_MOTORS='false' # Maybe only for sim
+LANDING_ENABLE_DESCENT='true'
+
+PAD_LANDING_CMD="ros2 launch pad_landing_controller pad_landing_controller.launch.py \
+robot_name:=$ROBOT_NAME \
+use_sim_time:=$USE_SIM_TIME \
+turn_off_motors_on_landed:=$LANDING_TURN_OFF_MOTORS"
+
+PAD_LANDING_RUN_CMD="ros2 action send_goal /$ROBOT_NAME/alars_land_on_pad smarc_msgs/action/BaseAction '{\"goal\": {\"data\": \"{\\\"timeout\\\": 120.0, \\\"enable_descent\\\": $LANDING_ENABLE_DESCENT}\"}}' --feedback"
+PAD_LANDING_RUN_CMD="read -n1 -p \"Press any key to land\" && $PAD_LANDING_RUN_CMD" 
+
 tmux_make_layout "$SESSION" Experimental "
 row(
     var(LOADCELL_FORCE_ESTIM_CMD),
     col(
         3:var(BALLOON_MODE_AS_CMD),
         1:var(BALLOON_MODE_RUN_CMD)
+    ),
+    col(
+        2:var(PAD_LANDING_CMD),
+        2:var(PAD_LANDING_RUN_CMD)
     )
 )"
 
@@ -211,7 +230,7 @@ row(
 # if [[ $USE_SIM_TIME = "True" ]]; then
 #     ALARS_RECOVER_SETPOINT_TOLERANCE=0.25
 # fi
-# ALARS_RECOVER_CMD="ros2 run alars alars_recover_action_server --ros-args -r __ns:=/$ROBOT_NAME \
+# ALARS_RECOVER_CMD="ros2 run alars alars_recover_as --ros-args -r __ns:=/$ROBOT_NAME \
 # -p robot_name:=$ROBOT_NAME \
 # -p use_sim_time:=$USE_SIM_TIME \
 # -p setpoint_tolerance:=$ALARS_RECOVER_SETPOINT_TOLERANCE \
@@ -262,7 +281,7 @@ row(
 # ALARS_BT_STATUS_CMD="ros2 topic echo ${ROBOT_NAME}/${dji_topics[ALARS_BT_STATUS_STR_TOPIC]} std_msgs/msg/String --field data"
 
 # This was fun for a demo, but unlikely to be useful for a long while...
-# ALARS_PING_SEARCH_CMD="ros2 run alars alars_ping_search_action_server --ros-args -r __ns:=/$ROBOT_NAME \
+# ALARS_PING_SEARCH_CMD="ros2 run alars alars_ping_search_as --ros-args -r __ns:=/$ROBOT_NAME \
 # -p robot_name:=$ROBOT_NAME \
 # -p use_sim_time:=$USE_SIM_TIME"
 

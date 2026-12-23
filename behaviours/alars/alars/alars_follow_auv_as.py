@@ -162,7 +162,7 @@ class FollowAUVAction():
 def main(args=None):
     rclpy.init(args=args)
 
-    node = Node("alars_follow_auv_action_server")
+    node = Node("alars_follow_auv_as")
 
     follow_auv_action = FollowAUVAction(node)
 

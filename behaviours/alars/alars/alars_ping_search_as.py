@@ -389,7 +389,7 @@ class AlarsPingSearch():
 
 def main():
     rclpy.init(args=sys.argv)
-    node = rclpy.create_node("alars_ping_search_action_server")
+    node = rclpy.create_node("alars_ping_search_as")
     alars_ping_search = AlarsPingSearch(node)
     setup_success = alars_ping_search.setup()
 

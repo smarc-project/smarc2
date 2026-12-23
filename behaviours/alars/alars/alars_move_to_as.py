@@ -224,7 +224,7 @@ class MoveToAction():
 
 def main(args=None):
     rclpy.init(args=args)
-    node = Node("alars_move_to_action_server")
+    node = Node("alars_move_to_as")
     move_to_action = MoveToAction(node)
     executor = MultiThreadedExecutor()
     rclpy.spin(node, executor=executor)

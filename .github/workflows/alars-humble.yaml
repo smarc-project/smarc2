@@ -134,6 +134,13 @@ jobs:
           source install/setup.bash
           ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=smarc_basics.yaml -r __ns:=/M350
 
+      - name: waraps_officer lives
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=waraps_officer.yaml -r __ns:=/M350
+
       - name: dji_captain lives
         shell: bash
         working-directory: colcon_ws
@@ -155,20 +162,12 @@ jobs:
           source install/setup.bash
           ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=alars_actions.yaml -r __ns:=/M350
 
-      - name: waraps_officer lives
+      - name: experimental stuff live
         shell: bash
         working-directory: colcon_ws
         run: |
           source install/setup.bash
-          ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=waraps_officer.yaml -r __ns:=/M350
-
-      # probably wont be used. removed in bringup
-      # - name: dji rope swingers live
-      #   shell: bash
-      #   working-directory: colcon_ws
-      #   run: |
-      #     source install/setup.bash
-      #     ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=dji_rope_swingers.yaml -r __ns:=/M350
+          ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=dji_experimental.yaml -r __ns:=/M350
 
       - name: Print tmux pane output and kill tmux server
         if: always()

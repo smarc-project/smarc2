@@ -24,6 +24,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ObjectPoseWithCovarianceArray.msg"  # array of estimated object poses with covariance
   "msg/ObjectEkfStatus.msg"                # EKF status information for a single estimated object
   "msg/ObjectEkfStatusArray.msg"           # array of EKF status for all estimated objects
+  "msg/PadLandingStatus.msg"               # pad landing FSM and relative state debug
   
   "srv/ResetObjectEkf.srv"                 # service to reset EKF filters
 

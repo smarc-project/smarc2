@@ -328,7 +328,7 @@ class EstimateLengthAndDamping:
 def main():
     rclpy.init()
 
-    node = Node("estimate_length_and_damping_node")
+    node = Node("alars_estimate_rope_swing_as")
     node.declare_parameter("robot_name", "M350")
     robot_name = node.get_parameter("robot_name").value
 
