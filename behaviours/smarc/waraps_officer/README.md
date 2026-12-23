@@ -21,7 +21,7 @@ All relative to the robot namespace, all from `smarc_msgs/msg/Topics`.
 | `POS_LATLON_TOPIC` | `geographic_msgs/GeoPoint` | `sensor/position`, `{latitude, longitude, altitude, rostype: "GeoPoint", type: "GeoPoint"}`. `altitude` is the GeoPoint's own field, relative to the water level. `rostype` is the spec's key; `type` stays until the QGIS plugin reads `rostype`. |
 | `ALTITUDE_TOPIC` | `std_msgs/Float32` | `sensor/altitude`, height above the ground below, a JSON number |
 | `HEADING_TOPIC`, `COURSE_TOPIC`, `SPEED_TOPIC`, `DEPTH_TOPIC` | `std_msgs/Float32` | `sensor/heading`, `sensor/course`, `sensor/speed`, `sensor/depth`, each a JSON number |
-| `ODOM_TOPIC` | `nav_msgs/Odometry` | `sensor/roll`, `sensor/pitch` (radians, from the orientation quaternion) |
+| `ODOM_TOPIC` | `nav_msgs/Odometry` | `sensor/roll`, `sensor/pitch` (degrees, from the orientation quaternion; roll positive starboard down, pitch positive nose down) |
 | `VEHICLE_HEALTH_TOPIC` | `std_msgs/Int8` | `sensor/health`, the JSON string `"ready"`, `"waiting"` or `"error"`. A value that is not a `VEHICLE_HEALTH_*` is not published (logged once). |
 | `OFFICER_HEALTH_TOPIC` | `std_msgs/Int8` | `direct execution` and `tst execution` in the heartbeat's `levels`, while one arrived in the last `stale_after_s` (any value: an officer in ERROR still answers commands) |
 
