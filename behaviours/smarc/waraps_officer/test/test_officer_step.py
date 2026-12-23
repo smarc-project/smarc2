@@ -547,8 +547,9 @@ def test_a_mission_times_out_on_the_officers_clock() -> None:
     assert published.tst_feedback[0].feedback == 'cancelling: mission timeout exceeded'
 
 
-def start_tst_beside_a_direct_task() -> tuple[WarapsOfficer, dict[str, FakeClient], Published]:
-    """A direct wait task running, then a TST with a 5 s timeout whose one leaf runs on move-to."""
+def officer_with_tst_beside_direct_task() -> tuple[WarapsOfficer, dict[str, FakeClient], Published]:
+    """Return an officer running direct task d on wait, and TST m (5 s timeout) whose one leaf a
+    runs on move-to; every client is RUNNING."""
     officer, clients, published = officer_with_clients([ROS, '/sam0/wait'])
     start(officer, published, name='wait', task_uuid='d')
     officer.advance_tasks(1.0)
@@ -563,7 +564,7 @@ def start_tst_beside_a_direct_task() -> tuple[WarapsOfficer, dict[str, FakeClien
 
 
 def test_a_mission_timeout_leaves_a_direct_task_running() -> None:
-    officer, clients, published = start_tst_beside_a_direct_task()
+    officer, clients, published = officer_with_tst_beside_direct_task()
     officer.update_vehicle_health(Topics.VEHICLE_HEALTH_READY, 6.1)
     published.clear()
     officer.advance_tasks(6.1)
@@ -582,7 +583,7 @@ def test_a_mission_timeout_leaves_a_direct_task_running() -> None:
 
 
 def test_bad_health_aborts_a_tst_and_a_direct_task_beside_it() -> None:
-    officer, clients, published = start_tst_beside_a_direct_task()
+    officer, clients, published = officer_with_tst_beside_direct_task()
     officer.update_vehicle_health(Topics.VEHICLE_HEALTH_ERROR, 2.0)
     published.clear()
     officer.advance_tasks(2.1)
@@ -840,7 +841,13 @@ def running_conc_of_move_to_and_wait() -> tuple[WarapsOfficer, dict[str, FakeCli
 
 def test_abort_on_a_conc_leaf_aborts_its_sibling_too() -> None:
     officer, clients, published = running_conc_of_move_to_and_wait()
+    published.clear()
     signal_task(officer, 'b', '$abort', 1.2)
+    # The sibling is told first, with the reason the TST fails for; then the signalled leaf.
+    assert [(message.task_uuid, message.feedback) for message in published.tst_feedback] == [
+        ('a', 'cancelling: $abort on wait'),
+        ('b', 'cancelling: $abort'),
+    ]
     assert clients[ROS].cancels == 1
     clients[ROS].state = ActionClientState.CANCELLED
     clients['/sam0/wait'].state = ActionClientState.CANCELLED
