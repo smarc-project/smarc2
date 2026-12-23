@@ -521,6 +521,7 @@ class WarapsOfficer:
         for task in list(self.executing):
             if task is signalled or task.tst_uuid != tst_uuid:
                 continue
+            # A leaf already being aborted keeps its first reason; one stopping after $enough is turned into an abort.
             if task.status == WaraPSTaskStates.ABORTED:
                 continue
             self._mark_stopping(task, WaraPSTaskStates.ABORTED, reason)
