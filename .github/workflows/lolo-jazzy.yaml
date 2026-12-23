@@ -1,0 +1,186 @@
+# .github/workflows/lolo-jazzy.yaml
+
+name: Test LoLo on Jazzy
+
+on:
+  push:
+    branches: [jazzy, lolo_ci, gh_ci_testing_jazzy, humble]
+    paths:
+    - '**/CMakeLists.txt'
+    - '**/package.xml'
+    - '**/*.cmake'
+    - '**/*.c'
+    - '**/*.cc'
+    - '**/*.cpp'
+    - '**/*.cxx'
+    - '**/*.h'
+    - '**/*.hh'
+    - '**/*.hpp'
+    - '**/*.hxx'
+    - '**/*.msg'
+    - '**/*.srv'
+    - '**/*.action'
+    - '**/*.idl'
+    - '.github/workflows/lolo-jazzy.yaml'
+    - '.github/workflows/*.sh'
+    - 'scripts/smarc_bringups/**'
+    - 'utilities/expect_topics/**'
+    - '**/*lolo*/**'
+    - '**/*smarc*/**'
+  pull_request:
+    branches: [jazzy, lolo_ci, gh_ci_testing_jazzy, humble]
+    paths:
+    - '**/CMakeLists.txt'
+    - '**/package.xml'
+    - '**/*.cmake'
+    - '**/*.c'
+    - '**/*.cc'
+    - '**/*.cpp'
+    - '**/*.cxx'
+    - '**/*.h'
+    - '**/*.hh'
+    - '**/*.hpp'
+    - '**/*.hxx'
+    - '**/*.msg'
+    - '**/*.srv'
+    - '**/*.action'
+    - '**/*.idl'
+    - '.github/workflows/lolo-jazzy.yaml'
+    - '.github/workflows/*.sh'
+    - 'scripts/smarc_bringups/**'
+    - 'utilities/expect_topics/**'
+    - '**/*lolo*/**'
+    - '**/*smarc*/**'
+
+jobs:
+  lolo-jazzy:
+    runs-on: ubuntu-24.04
+    # Non-blocking only on the humble branch: Jazzy runs against humble code are exploratory, so a failure there must not fail the run. On jazzy/gh_ci_testing_jazzy/etc. failures still fail.
+    continue-on-error: ${{ (github.event_name == 'push' && github.ref_name == 'humble') || (github.event_name == 'pull_request' && github.base_ref == 'humble') }}
+    env:
+      ROS_DOMAIN_ID: 1
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+            path: colcon_ws/src/${{ github.event.repository.name }}
+
+      - name: Install ROS 2 Jazzy
+        shell: bash
+        run: bash colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/01_install_ros.sh jazzy
+
+      - name: Get base submodules
+        shell: bash
+        run: bash colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/02_get_base_submodules.sh
+
+      - name: Ignore unrelated packages
+        shell: bash
+        working-directory: colcon_ws/src/${{ github.event.repository.name }}
+        run: bash .github/workflows/create_colcon_ignores.sh sam brov evolo alars dji psdk yolo active_hook tank dead_reckoning smarc_control
+
+      - name: Rosdep
+        shell: bash
+        run: bash colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/04_rosdep.sh jazzy
+
+      - name: Build workspace
+        id: build
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --symlink-install
+
+      # Only the gtests: -L gtest leaves out the linters
+      - name: C++ unit tests
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          colcon test --event-handlers console_direct+ \
+            --packages-select lolo_controllers_cpp lolo_captain_cpp smarc_action_base_cpp smarc_georef_cpp \
+            --ctest-args -L gtest
+          colcon test-result --verbose
+
+      - name: Setup tmux logging
+        id: tmux
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          tmux start-server \; set-option -g exit-empty off
+          LOGGER="$GITHUB_WORKSPACE/colcon_ws/src/${{ github.event.repository.name }}/.github/workflows/log_tmux_pane.sh"
+          tmux set-hook -g after-new-session \
+            "run-shell '$LOGGER \"#{pane_id}\" \"#{session_name}\" \"#{window_index}\" \"#{pane_index}\"'"
+
+          tmux set-hook -g after-new-window \
+            "run-shell '$LOGGER \"#{pane_id}\" \"#{session_name}\" \"#{window_index}\" \"#{pane_index}\"'"
+
+          tmux set-hook -g after-split-window \
+            "run-shell '$LOGGER \"#{pane_id}\" \"#{session_name}\" \"#{window_index}\" \"#{pane_index}\"'"
+
+      - name: Run lolo_bringup.sh
+        id: bringup
+        if: ${{ !cancelled() && steps.tmux.outcome == 'success' }}
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          ros2 run smarc_bringups lolo_bringup.sh lolo_auv_v1 testing
+          echo "Waiting for lolo_bringup.sh to start..."
+          sleep 15
+          echo ">>>> ROS NODES"
+          ros2 node list
+
+      - name: lolo basics live
+        if: ${{ !cancelled() && steps.bringup.outcome == 'success' }}
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=lolo_basics.yaml -r __ns:=/lolo_auv_v1
+
+      - name: lolo actions live
+        if: ${{ !cancelled() && steps.bringup.outcome == 'success' }}
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=lolo_actions.yaml -r __ns:=/lolo_auv_v1
+
+      - name: waraps_officer lives
+        if: ${{ !cancelled() && steps.bringup.outcome == 'success' }}
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=waraps_officer.yaml -r __ns:=/lolo_auv_v1
+
+      - name: waraps bridge lives
+        if: ${{ !cancelled() && steps.bringup.outcome == 'success' }}
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=waraps_bridge.yaml -r __ns:=/lolo_auv_v1/waraps
+
+      - name: lolo nodes still live after 30 s
+        if: ${{ !cancelled() && steps.bringup.outcome == 'success' }}
+        shell: bash
+        working-directory: colcon_ws
+        run: |
+          source install/setup.bash
+          sleep 30
+          failed=0
+          for file in lolo_basics lolo_actions; do
+            ros2 run expect_topics expect_topics --ros-args -p timeout_sec:=60.0 -p topics_file:=$file.yaml -r __ns:=/lolo_auv_v1 || failed=1
+          done
+          exit $failed
+
+      - name: Print tmux pane output and kill tmux server
+        if: ${{ always() && steps.tmux.outcome == 'success' }}
+        shell: bash
+        working-directory: colcon_ws/src/${{ github.event.repository.name }}/.github/workflows
+        run: |
+          sh print_tmux_logs.sh
+          tmux kill-server

@@ -17,7 +17,7 @@
 
   <exec_depend>joy</exec_depend>
   <exec_depend>gscam</exec_depend>
-   <!-- Add this back in once mavros is back in apt! And remove the temp install in activehook-humble.yaml -->
+   <!-- Add this back in once mavros is back in apt! And remove the temp install in isee-humble.yaml -->
   <!-- <exec_depend>mavros</exec_depend>-->
 
 
