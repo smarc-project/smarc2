@@ -1,9 +1,9 @@
 nodes:
-  - name: "alars_move_to_action_server"
-  - name: "land_action_server"
-  - name: "takeoff_action_server"
-  - name: "release_control_action_server"
-  - name: "take_control_action_server"
+  - name: "alars_move_to_as"
+  - name: "land_as"
+  - name: "takeoff_as"
+  - name: "release_control_as"
+  - name: "take_control_as"
   - name: "dji_service_caller_node"
 
 topics:

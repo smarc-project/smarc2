@@ -750,7 +750,7 @@ class MoveToDampedAction():
 
 def main(args=None):
     rclpy.init(args=args)
-    node = Node("alars_move_to_damped_action_server")
+    node = Node("alars_move_to_damped_as")
     move_to_damped_action_server = MoveToDampedAction(node)
     executor = MultiThreadedExecutor()
     rclpy.spin(node, executor=executor)

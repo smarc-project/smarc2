@@ -223,7 +223,7 @@ class SearchAction():
 def main(args=None):
     rclpy.init(args=args)
 
-    node = Node("alars_search_action_server")
+    node = Node("alars_search_as")
 
     search_action = SearchAction(node)
 

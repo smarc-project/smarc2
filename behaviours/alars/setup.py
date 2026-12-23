@@ -23,15 +23,15 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            "alars_bt = alars.alars_bt:main",
-            "alars_move_to_action_server = alars.alars_move_to_as:main",
-            "alars_recover_action_server = alars.alars_recover_as:main",
-            "alars_search_action_server = alars.alars_search_as:main",
-            "alars_follow_auv_action_server = alars.alars_follow_auv_as:main",
-            "alars_ping_search_action_server = alars.alars_ping_search_as:main",
-            "alars_move_to_damped_action_server = alars.alars_move_to_damped_as:main",
-            "alars_estimate_length_and_damping_action_server = alars.alars_estimate_rope_swing_as:main",
-            "alars_balloon_mode_action_server = alars.alars_balloon_mode_as:main"
+            "alars_bt_as = alars.alars_bt_as:main",
+            "alars_move_to_as = alars.alars_move_to_as:main",
+            "alars_recover_as = alars.alars_recover_as:main",
+            "alars_search_as = alars.alars_search_as:main",
+            "alars_follow_auv_as = alars.alars_follow_auv_as:main",
+            "alars_ping_search_as = alars.alars_ping_search_as:main",
+            "alars_move_to_damped_as = alars.alars_move_to_damped_as:main",
+            "alars_estimate_rope_swing_as = alars.alars_estimate_rope_swing_as:main",
+            "alars_balloon_mode_as = alars.alars_balloon_mode_as:main"
         ],
     },
 )

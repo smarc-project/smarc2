@@ -294,7 +294,7 @@ def str_posestamp(pose: PoseStamped):
 def main(args=None):
     rclpy.init(args=args)
 
-    node = Node("alars_recover_action_server")
+    node = Node("alars_recover_as")
 
     recover_action = RecoverAction(node)
 

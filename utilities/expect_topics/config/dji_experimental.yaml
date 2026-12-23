@@ -1,9 +1,9 @@
 # Published without camera detections or an active landing goal.
 nodes:
   - name: "pad_landing_as"
-  - name: "alars_balloon_mode"
+  - name: "alars_balloon_mode_as"
   # not ran in bringup atm
-  # - name: "estimate_length_and_damping_node"
+  # - name: "alars_estimate_rope_swing_as"
   # - name: "alars_move_to_damped_server"
   # - name: "hook_kalman_filter_node"
 
