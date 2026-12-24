@@ -1,5 +1,6 @@
 #include "smarc_georef_cpp/georef_utils.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <regex>
 #include <stdexcept>
@@ -37,7 +38,8 @@ int longitude_zone(double longitude)
   if (longitude < -180.0 || longitude > 180.0) {
     throw std::invalid_argument("invalid longitude");
   }
-  return static_cast<int>(std::floor((longitude + 180.0) / 6.0)) + 1;
+  // Longitude 180 is the east edge of zone 60
+  return std::min(static_cast<int>(std::floor((longitude + 180.0) / 6.0)) + 1, 60);
 }
 
 bool match_utm_frame(const std::string & frame, int & zone, char & band)

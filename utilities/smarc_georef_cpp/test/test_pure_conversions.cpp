@@ -76,6 +76,8 @@ TEST(PureConversions, LatlonZoneUntilAFrameExists)
     "utm_33_V", 653015.744925, 6525308.628946);
   expect_fallback(georef, 0.1, 0.1, 0.0, "utm_31_N", 177164.295219, 11067.273502);
   expect_fallback(georef, 72.0, 18.0, 1.0, "utm_34_X", 396566.945625, 7991508.542710);
+  // Longitude 180 is in zone 60
+  expect_fallback(georef, 10.0, 180.0, 0.0, "utm_60_P", 828928.736059, 1106908.854243);
 
   geometry_msgs::msg::TransformStamped tf;
   tf.header.frame_id = "utm_33_V";
