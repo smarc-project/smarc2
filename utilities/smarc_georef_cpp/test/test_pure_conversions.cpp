@@ -76,6 +76,8 @@ TEST(PureConversions, LatlonZoneUntilAFrameExists)
     "utm_33_V", 653015.744925, 6525308.628946);
   expect_fallback(georef, 0.1, 0.1, 0.0, "utm_31_N", 177164.295219, 11067.273502);
   expect_fallback(georef, 72.0, 18.0, 1.0, "utm_34_X", 396566.945625, 7991508.542710);
+  // Longitude 180 is in zone 60
+  expect_fallback(georef, 10.0, 180.0, 0.0, "utm_60_P", 828928.736059, 1106908.854243);
 
   geometry_msgs::msg::TransformStamped tf;
   tf.header.frame_id = "utm_33_V";
@@ -109,15 +111,21 @@ TEST(PureConversions, EnuYawToCompassHeading)
   EXPECT_NEAR(
     convert_enu_pose_to_heading(pose_with_quat(0.923879532511287, 0, 0, 0.382683432365090)),
     45.0, 1e-6);
+  // ENU yaw 1e-9 rad past north is a hair short of 360, and comes out as 0.
+  const double yaw = std::acos(-1.0) / 2.0 + 1e-9;
+  EXPECT_DOUBLE_EQ(
+    convert_enu_pose_to_heading(pose_with_quat(std::cos(yaw / 2.0), 0, 0, std::sin(yaw / 2.0))),
+    0.0);
 }
 
 TEST(PureConversions, CourseAndSpeedFromTwoPoses)
 {
   const auto origin = pose_at(0.0, 0.0, 10, 0);
-  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(10.0, 0.0, 11, 0)), 0.0, 1e-9);
-  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(0.0, 10.0, 11, 0)), 90.0, 1e-9);
-  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(-10.0, 0.0, 11, 0)), 180.0, 1e-9);
-  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(0.0, -10.0, 11, 0)), 270.0, 1e-9);
+  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(10.0, 0.0, 11, 0)), 90.0, 1e-9);
+  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(0.0, 10.0, 11, 0)), 0.0, 1e-9);
+  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(-10.0, 0.0, 11, 0)), 270.0, 1e-9);
+  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(0.0, -10.0, 11, 0)), 180.0, 1e-9);
+  EXPECT_DOUBLE_EQ(compute_course_from_two_poses(origin, pose_at(-1e-9, 1.0, 11, 0)), 0.0);
   EXPECT_NEAR(compute_speed_from_two_poses(origin, pose_at(3.0, 4.0, 11, 0)), 5.0, 1e-9);
   EXPECT_DOUBLE_EQ(compute_speed_from_two_poses(origin, pose_at(3.0, 4.0, 10, 0)), 0.0);
 }
