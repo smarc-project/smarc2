@@ -4,12 +4,14 @@ WARA-PS agent nodes for a SMaRC vehicle. `waraps_vehicle` is level 1. `waraps_of
 
 Everything is plain `std_msgs/String` carrying JSON, for `str_json_mqtt_bridge` to put on the broker.
 
+The MQTT API these nodes speak is specified in [WARA-PS API](../../../documentation/WARA-PS%20API.md).
+
 ## waraps_vehicle
 
 Runs in the robot namespace, and the bringups launch it.
 
 ```bash
-ros2 launch waraps_officer waraps_vehicle.launch robot_name:=sam0 agent_type:=underwater pulse_rate:=1.0 use_sim_time:=true
+ros2 launch waraps_officer waraps_vehicle.launch robot_name:=sam0 agent_type:=subsurface pulse_rate:=1.0 use_sim_time:=true
 ```
 
 ### Subscribes
@@ -18,8 +20,8 @@ All relative to the robot namespace, all from `smarc_msgs/msg/Topics`.
 
 | Constant | Type | Becomes |
 |---|---|---|
-| `POS_LATLON_TOPIC` | `geographic_msgs/GeoPoint` | `sensor/position`, `{latitude, longitude, altitude, rostype: "GeoPoint", type: "GeoPoint"}`. `altitude` is the GeoPoint's own field, relative to the water level. `rostype` is the spec's key; `type` stays until the QGIS plugin reads `rostype`. |
-| `ALTITUDE_TOPIC` | `std_msgs/Float32` | `sensor/altitude`, height above the ground below, a JSON number |
+| `POS_LATLON_TOPIC` | `geographic_msgs/GeoPoint` | `sensor/position`, `{latitude, longitude, altitude, rostype: "GeoPoint", type: "GeoPoint"}`. `altitude` is the GeoPoint's own field, relative to the water surface. `rostype` is WARA-PS 1.1.2's key; `type` stays until the QGIS plugin reads `rostype`. |
+| `ALTITUDE_TOPIC` | `std_msgs/Float32` | `sensor/altitude`, height above whatever is directly below (sea floor, water surface or ground), a JSON number |
 | `HEADING_TOPIC`, `COURSE_TOPIC`, `SPEED_TOPIC`, `DEPTH_TOPIC` | `std_msgs/Float32` | `sensor/heading`, `sensor/course`, `sensor/speed`, `sensor/depth`, each a JSON number |
 | `ODOM_TOPIC` | `nav_msgs/Odometry` | `sensor/roll`, `sensor/pitch` (degrees, from the orientation quaternion; roll positive starboard down, pitch positive nose down) |
 | `VEHICLE_HEALTH_TOPIC` | `std_msgs/Int8` | `sensor/health`, the JSON string `"ready"`, `"waiting"` or `"error"`. A value that is not a `VEHICLE_HEALTH_*` is not published (logged once). |
@@ -35,14 +37,14 @@ All relative to the robot namespace, all from `smarc_msgs/msg/Topics`.
 
 `sensor-data-provided` is read off the graph: every `std_msgs/String` topic that a node under `/<robot_name>` publishes under `WARA_PS_SENSOR_PREFIX` (`waraps/sensor`), by the part of the name after the prefix. This node's own sensors are in it, and so is anything another node adds (a stick publishing `waraps/sensor/acoustic`). The scan is `smarc_utilities.topic_utils.node_string_topics_under`.
 
-`levels` is `["sensor"]`, plus `"direct execution"` and `"tst execution"` (the spec's words, with a space) if the officer published on `OFFICER_HEALTH_TOPIC` in the last `stale_after_s` seconds.
+`levels` is `["sensor"]`, plus `"direct execution"` and `"tst execution"` (WARA-PS 1.1.2's words, with a space) if the officer published on `OFFICER_HEALTH_TOPIC` in the last `stale_after_s` seconds.
 
 ### Parameters
 
 | Name | Default | |
 |---|---|---|
 | `robot_name` | required | `name` in heartbeat and sensor_info; the node refuses to start without it |
-| `agent_type` | `air` | `agent-type` in the heartbeat (`underwater`, `surface`, `air`, ...) |
+| `agent_type` | `air` | `agent-type` in the heartbeat. It should be the same word as the base topic's `<domain>` (`subsurface`, `surface`, `air`, ...) |
 | `pulse_rate` | `1.0` | Hz; one heartbeat, sensor sweep and sensor_info per pulse |
 | `agent_uuid` | `""` → random uuid4 | fixed id if the WARA-PS side needs one |
 | `stale_after_s` | `10.0` | a reading older than this, counted from when it arrived, is not published, and an officer health older than this takes the execution levels out of the heartbeat |
@@ -69,56 +71,34 @@ The node lives in the robot namespace, next to `waraps_vehicle`. It reads `agent
 | `WARA_PS_HEARTBEAT_TOPIC` | `std_msgs/String` | one `agent-uuid`, then unsubscribed |
 | `VEHICLE_HEALTH_TOPIC` | `std_msgs/Int8` | last value and its stamp |
 
-`start-task` and `start-tst` are refused with `vehicle health status is not ok` unless the last health is `VEHICLE_HEALTH_READY` and younger than `health_timeout_s`. They are refused with `task not available` when that server is not heartbeating, and with `task already executing on <name>` while that server is running. A `custom-task` uses `params.action-name` as the task name.
+What the officer does with each command, and every reply, is in the [WARA-PS API page](../../../documentation/WARA-PS%20API.md): refusals in [4.6](../../../documentation/WARA-PS%20API.md#46-a-task-that-is-refused), vehicle health in [4.7](../../../documentation/WARA-PS%20API.md#47-vehicle-health-smarc-extension), signals in [5](../../../documentation/WARA-PS%20API.md#5-signals), `signal-unit` in [5.4](../../../documentation/WARA-PS%20API.md#54-signal-unit-smarc-extension), TSTs in [6](../../../documentation/WARA-PS%20API.md#6-level-3-tsts-smarc-extension). The ROS side:
 
-While health is `WAITING`, `ERROR`, or silent past `health_timeout_s`, every running task is asked to cancel. The task stays in `tasks-executing` until the server accepts (`cancelled: vehicle health <STATE>`), refuses (`cancel refused: action still running`, and the task keeps running), or the client errors (that task is reported as `failed`). This does not publish `smarc/abort`.
-
-`OFFICER_HEALTH_TOPIC` is an `Int8` with the same values as vehicle health: `VEHICLE_HEALTH_READY` when no cancel is waiting for an answer, `VEHICLE_HEALTH_WAITING` while one is, and `VEHICLE_HEALTH_ERROR` when a server refused a cancel and its action is still running. It does not say which server.
-
-A `conc` starts its children together. With `params.stop-on-first`, the first child to finish cancels the others, and the `conc` ends once every cancelled child's server has answered the cancel. A child that fails cancels the others, and the `conc` fails. A `seq` inside a `conc` still runs its children one at a time.
-
-`signal-unit` `$abort` and `WARA_PS_ABORT_TOPIC` cancel every task and also publish `smarc/abort` (`Empty`); the captain decides what that does to the actuators. `signal-unit` `$pause` leaves alone a task that is already being cancelled. `signal-unit` `$enough` cancels every task without publishing `smarc/abort`. A running TST ends `finished`; one that is already failing stays `failed`. A task that is already being aborted stays aborted and ends `failed`. `$cancel_abort` is refused: the officer has no emergency state to clear.
-
-A ROS action cannot pause, so `$pause` cancels the task's goal and `$continue` sends it again with the same params.
-
-`signal-task` `$abort` and `$enough` do not publish `smarc/abort`. On a single task they cancel only that task. The task stays in `tasks-executing` until its server answers the cancel, then ends `failed` after `$abort` and `finished` after `$enough`, as in the WARA-PS spec. On a TST leaf, `$enough` is treated like the leaf finishing, so its `seq` goes on to the next child. `$abort` is treated like the leaf failing, so the TST fails and its other running leaves are aborted too. While the cancel waits for its answer, `$pause`, `$continue`, and `$enough` after `$abort` are refused with `task is stopping`. `$abort` after `$enough` is accepted, and the task ends `failed`.
-
-A task is in `tasks-executing` from its `running` response until its server has finished the goal or answered the cancel, so a new start on that server is refused in between.
+- Bad vehicle health (`VEHICLE_HEALTH_TOPIC` not `VEHICLE_HEALTH_READY`, or older than `health_timeout_s`) cancels every executing task. It does not publish `ABORT_TOPIC`.
+- `signal-unit` `$abort` and `WARA_PS_ABORT_TOPIC` also publish `ABORT_TOPIC` (`smarc/abort`, `Empty`). The captain decides what that does to the actuators. `signal-task` `$abort`, `$enough` and `signal-unit` `$enough` do not publish it.
+- `$cancel_abort` is refused: the officer has no emergency state to clear.
+- A ROS action cannot pause, so `$pause` cancels the task's goal and `$continue` sends it again with the same params.
+- `OFFICER_HEALTH_TOPIC` is an `Int8` with the same values as vehicle health: `VEHICLE_HEALTH_READY` when no cancel is waiting for an answer, `VEHICLE_HEALTH_WAITING` while one is, and `VEHICLE_HEALTH_ERROR` when a server refused a cancel and its action is still running. It does not say which server.
 
 ### Publishes
 
 | Constant | When |
 |---|---|
-| `WARA_PS_DIRECT_EXECUTION_INFO_TOPIC` | every pulse, and within a tick when a task starts, changes status or ends. `tasks-available`, `tasks-executing` |
+| `WARA_PS_DIRECT_EXECUTION_INFO_TOPIC` | every pulse, and within a tick when the `tasks-executing` rows or the TST's row differ from the last ones sent. `tasks-available`, `tasks-executing` |
 | `WARA_PS_TST_EXEC_INFO_TOPIC` | with the direct one, and within a tick when the TST's row changes. `tsts-executing`, `type: TSTExecutionInfo`, no task lists |
-| `WARA_PS_EXEC_RESPONSE_TOPIC`, `WARA_PS_TST_RESPONSE_TOPIC` | one per command, and one when a task ends. See below. |
-| `WARA_PS_EXEC_FEEDBACK_TOPIC`, `WARA_PS_TST_FEEDBACK_TOPIC` | every pulse, per running task, carrying the action server's feedback. Also right away: `starting` after a start, `failed` after a refused start, the new status after `$pause` or `$continue`, `cancelling: ...` after a stop |
+| `WARA_PS_EXEC_RESPONSE_TOPIC`, `WARA_PS_TST_RESPONSE_TOPIC` | one per command, and one when a task ends ([4.2](../../../documentation/WARA-PS%20API.md#42-responses)) |
+| `WARA_PS_EXEC_FEEDBACK_TOPIC`, `WARA_PS_TST_FEEDBACK_TOPIC` | every pulse per executing task, and right away on changes ([4.3](../../../documentation/WARA-PS%20API.md#43-feedback)) |
 | `WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC` | with the execution info. The `tasks-executing` rows as a bare list |
 | `ABORT_TOPIC` | unit abort only |
 | `OFFICER_HEALTH_TOPIC` | every tick and every pulse. `VEHICLE_HEALTH_READY`, `WAITING`, or `ERROR` |
 
-A `tasks-executing` row is the WARA-PS 1.1.2 `ExecutingTask`, `{task-uuid, task-name, task-status, task-ttf}`, plus `description`. `task-status` is `planning` until the goal is sent, then `running` or `paused`. `task-ttf` is `-1` (no estimate), and is left out while `planning`. A task whose cancel waits for its server's answer keeps its row with `task-status` `aborted` or `enough`: those two words are our own addition to the spec, so a GUI can tell the task is stopping.
+A TST's leaves are tasks like any other, so they are in `tasks-executing` too, with a `tst-uuid` key naming their TST; a direct task's row has none (the swarm spec tags a Sub-Task with `parent-task-uuid` the same way). A `tsts-executing` row is `{tst-uuid, tst-status}`, for the TST whose final response has not gone out yet. The list holds at most one row, since a second start-tst is refused while a TST runs. `tst-status` is `running`, then `aborted` or `enough` while its leaves answer their cancels, by whether it will end failed or finished ([6.4](../../../documentation/WARA-PS%20API.md#64-tst_execution_info): a leaf failing in a `conc` does not by itself turn it `aborted`). WARA-PS 1.1.2 defines neither the `tst-uuid` row key nor `tsts-executing`.
 
-A TST's leaves are tasks like any other, so they are in `tasks-executing` too, with a `tst-uuid` key naming their TST; a direct task's row has none (the swarm spec tags a Sub-Task with `parent-task-uuid` the same way). A `tsts-executing` row is `{tst-uuid, tst-status}`, for the TST whose final response has not gone out yet. The list holds at most one row, since a second start-tst is refused while a TST runs. `tst-status` is `running`, then `aborted` or `enough` while its leaves answer their cancels, by whether it will end failed or finished. WARA-PS 1.1.2 defines neither the `tst-uuid` row key nor `tsts-executing`.
+The messages themselves are defined on the page: responses in [4.2](../../../documentation/WARA-PS%20API.md#42-responses), feedback in [4.3](../../../documentation/WARA-PS%20API.md#43-feedback), `tasks-executing` rows in [4.4](../../../documentation/WARA-PS%20API.md#44-direct_execution_info), TST replies in [6.2](../../../documentation/WARA-PS%20API.md#62-responses-and-feedback), `tsts-executing` rows in [6.4](../../../documentation/WARA-PS%20API.md#64-tst_execution_info), `ping` and `query-task` in [8](../../../documentation/WARA-PS%20API.md#8-ping-and-query-task-smarc-extension).
 
-A task response is the WARA-PS 1.1.2 `TaskResponsePayload`: `{agent-uuid, com-uuid, task-uuid, response}`, where `response` is `running`, `failed` or `finished`. A `failed` one also has `fail-reason` and `response-to` (the command's `com-uuid`). `task-uuid` is the task's, or the TST's `tst-uuid` for a `start-tst`.
-
-A started task or TST gets `running`. A refused command gets `failed` with the reason, and so does a command that does not parse. When a task ends it gets a second response, on the TST response topic if it is a TST leaf: `finished` if its action succeeded or it was stopped with `$enough` or stop-on-first, else `failed`.
-
-The `fail-reason` is the action server's `failure_reason`. A `GentlerActionServer` that gives none sends `missing reason`, and the officer passes that on as it is. The officer writes its own `Execution error: action <STATE>` only when the client has no reason at all (a plain ROS rejection, or a server that went away), and its own words when it cancelled the task itself, e.g. `cancelled: vehicle health ERROR`.
-
-Each TST leaf gets `running` when it starts. When the whole TST ends, the TST gets one more response on its `tst-uuid`: `finished`, or `failed`. The `fail-reason` is the first failed leaf as `<name>: <reason>`, or what stopped the TST: `$abort on <name>`, `$abort`, `aborted` (from `WARA_PS_ABORT_TOPIC`), `vehicle health <STATE>`, or `mission timeout exceeded`.
-
-Feedback is the WARA-PS 1.1.2 `TaskFeedbackPayload`: `{agent-uuid, com-uuid, task-uuid, status}`, plus `feedback` (the action server's text, or the officer's own words such as `cancelling: $abort`) and, for a TST leaf, `tst-uuid`. `com-uuid` is the command that started the task, or the `start-tst`'s. `status` is `starting` until the goal is sent, then `running`, `paused`, and at the end `finished`, `failed` or `aborted`. A task stopped with `$enough` or stop-on-first says `finished` while its cancel waits, and a task or leaf that is refused before it runs says `failed`. A start-task whose task-uuid is already running gets only a failed reply, `task-uuid already running`: that task has not failed.
-
-An accepted `signal-task` gets `running` with the signal's `com-uuid` and the signalled task's `task-uuid`, as in the spec's state table. After `$abort` or `$enough` the task's own `failed` or `finished` follows when its server has answered the cancel. A refused signal gets `failed`, with `response-to` the signal's `com-uuid`.
-
-`ping`, `query-task` and an accepted `signal-unit` are not in the spec. They get `{agent-uuid, com-uuid, response}` with `pong`, the task's state in the words its feedback uses (plus its `task-uuid`), or `ok`.
-
-A goal sent to an action server is `json.dumps` of the task's `params`, untouched. The officer sets no time limit on a task: a task's `params.timeout` goes to its server inside the goal like any other param, and that server decides what to do with it. A TST does have one: `params.timeout` on the TST root (1800 s if missing) cancels the TST's leaves, timed by the officer. A direct task running beside the TST keeps running.
+A goal sent to an action server is the task's `params` re-encoded with `json.dumps`: duplicate keys keep the last value, decimals beyond double precision are rounded, `1e400` becomes `Infinity`, and `NaN` and `Infinity` pass on as bare words. The officer sets no time limit on a task: a task's `params.timeout` goes to its server inside the goal like any other param, and that server decides what to do with it. A TST does have one: `params.timeout` on the TST root (1800 s if missing), timed by the officer, aborts the TST's leaves. A direct task running beside the TST keeps running, unless the TST was sent with a `null` `tst-uuid` ([6.1](../../../documentation/WARA-PS%20API.md#61-start-tst)).
 
 ```json
-{"command": "start-task", "com-uuid": "c1", "task-uuid": "t1", "task": {"name": "move-to", "params": {"waypoint": {"latitude": 58.85, "longitude": 17.67}}}}
+{"command": "start-task", "com-uuid": "c1", "task-uuid": "t1", "task": {"name": "move-to", "params": {"waypoint": {"latitude": 58.85, "longitude": 17.67, "altitude": 0.0}}}}
 ```
 
 ### Parameters
@@ -135,7 +115,7 @@ A goal sent to an action server is `json.dumps` of the task's `params`, untouche
 
 ### Services
 
-A service is a `GentlerServiceServer` (`smarc_action_base`). WARA-PS has no services, so they have their own topics and are not listed in `tasks-available`. A service that publishes its name on `WARA_PS_SERVICE_HB_TOPIC` is listed in `services-available`, and dropped after `task_liveliness_timeout` without one. Its WARA-PS name is the last part of its ROS name, with `_` written as `-`: `/sam/smarc/srv/geofence` is `geofence`.
+A service is a `GentlerServiceServer` (`smarc_action_base`, or `smarc_action_base_cpp` in C++). WARA-PS has no services, so they have their own topics and are not listed in `tasks-available`. A service that publishes its name on `WARA_PS_SERVICE_HB_TOPIC` is listed in `services-available`, and dropped after `task_liveliness_timeout` without one. Its WARA-PS name is the last part of its ROS name, with `_` written as `-`: `/sam/smarc/srv/geofence` is `geofence`.
 
 A service command on `WARA_PS_SRV_COMMAND_TOPIC` has a `start-task`'s shape, without the `command` word:
 
@@ -169,6 +149,8 @@ ros2 launch waraps_officer waraps_agents_to_ros.launch broker_addr:=20.240.40.23
 ```
 
 `mqtt_agent_name` is the agent the bridge mirrors. The node picks up every mirrored agent on the graph.
+
+This launch starts a second bridge that also carries the vehicle's own topics, so the vehicle can show up twice or answer every command twice: see [WARA-PS API 2.8](../../../documentation/WARA-PS%20API.md#28-bridges).
 
 | Name | Default | |
 |---|---|---|
