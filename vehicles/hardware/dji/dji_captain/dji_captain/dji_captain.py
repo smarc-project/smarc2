@@ -31,7 +31,7 @@ from dji_msgs.msg import Topics as DjiTopics
 from dji_msgs.msg import PsdkTopics as PSDKTopics
 
 
-from smarc_georef_cpp import GeorefUtils, TransformException, convert_enu_pose_to_heading
+from smarc_georef_cpp import GeorefUtils, TransformException, convert_enu_pose_to_heading, compute_course_from_two_poses
 from transforms3d.euler import euler2quat, quat2euler, quat2mat
 from tf2_geometry_msgs import do_transform_pose_stamped
 
@@ -118,7 +118,6 @@ class DjiCaptain():
         self._angular_rate_ground : Vector3Stamped | None = None
         self._esc_data : EscData | None = None
         self._attitude : QuaternionStamped | None = None
-        self._course_deg : float | None = None
         self._battery_percent : float | None = None
         self._control_mode_nums : tuple[int,int,int] | None = None
         self._rc_nums : tuple[float,float,float,float,int] | None = None
@@ -306,6 +305,18 @@ class DjiCaptain():
         return convert_enu_pose_to_heading(Pose(orientation=self._attitude.quaternion)).data
 
     @property
+    def course_deg(self) -> float|None:
+        # ground velocity is ENU, so one second of it is a displacement east, north;
+        # the georef helper gives its compass course, 0 north 90 east
+        if self._velocity_ground is None: return None
+        vx, vy = self._velocity_ground.vector.x, self._velocity_ground.vector.y
+        if np.abs(vx) < 0.01 and np.abs(vy) < 0.01: return None
+        displacement = PoseStamped()
+        displacement.pose.position.x = vx
+        displacement.pose.position.y = vy
+        return compute_course_from_two_poses(PoseStamped(), displacement).data
+
+    @property
     def depth_of_hook(self) -> float | None:
         alt = self.altitude_above_water
         if alt is None: return None
@@ -368,7 +379,8 @@ class DjiCaptain():
         if heading_deg is not None: s += f"  Heading: {heading_deg:.2f}\n"
         else: s += f"  Heading: N/A\n"
 
-        if self._course_deg is not None: s += f"  Course: {self._course_deg:+.2f}\n"
+        course_deg = self.course_deg
+        if course_deg is not None: s += f"  Course: {course_deg:.2f}\n"
         else: s += f"  Course: N/A\n"
 
         s += f"  Velocity Ground: {format_vector3_stamped(self._velocity_ground)}\n"
@@ -701,15 +713,6 @@ class DjiCaptain():
         
         self._velocity_ground.vector = msg.vector
         self._velocity_ground.header.stamp = self.now_stamp
-
-        # also set the course
-        vx, vy = self._velocity_ground.vector.x, self._velocity_ground.vector.y
-        if np.abs(vx) < 0.01 and np.abs(vy) < 0.01:
-            self._course_deg = None
-        else:
-            self._course_deg = math.degrees(math.atan2(vy,vx))
-            if self._course_deg < 0:
-                self._course_deg += 360.0
 
     def _angular_rate_ground_callback(self, msg: Vector3Stamped):
         if self._angular_rate_ground is None:
@@ -1091,8 +1094,9 @@ class DjiCaptain():
         if heading_deg is not None:
             self._heading_pub.publish(Float32(data=heading_deg))
 
-        if self._course_deg is not None:
-            self._course_pub.publish(Float32(data=self._course_deg))
+        course_deg = self.course_deg
+        if course_deg is not None:
+            self._course_pub.publish(Float32(data=course_deg))
 
         if self._velocity_ground is not None:
             speed = math.sqrt(
