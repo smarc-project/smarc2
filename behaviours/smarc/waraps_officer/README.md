@@ -90,7 +90,7 @@ A task is in `tasks-executing` from its `running` response until its server has 
 | Constant | When |
 |---|---|
 | `WARA_PS_DIRECT_EXECUTION_INFO_TOPIC` | every pulse, and within a tick when a task starts, changes status or ends. `tasks-available`, `tasks-executing` |
-| `WARA_PS_TST_EXEC_INFO_TOPIC` | with the direct one, same body, `type: TSTExecutionInfo` |
+| `WARA_PS_TST_EXEC_INFO_TOPIC` | with the direct one, and within a tick when the TST's row changes. `tsts-executing`, `type: TSTExecutionInfo`, no task lists |
 | `WARA_PS_EXEC_RESPONSE_TOPIC`, `WARA_PS_TST_RESPONSE_TOPIC` | one per command, and one when a task ends. See below. |
 | `WARA_PS_EXEC_FEEDBACK_TOPIC`, `WARA_PS_TST_FEEDBACK_TOPIC` | every pulse, per running task, carrying the action server's feedback. Also right away: `starting` after a start, `failed` after a refused start, the new status after `$pause` or `$continue`, `cancelling: ...` after a stop |
 | `WARA_PS_SENSOR_EXECUTING_TASKS_TOPIC` | with the execution info. The `tasks-executing` rows as a bare list |
@@ -98,6 +98,8 @@ A task is in `tasks-executing` from its `running` response until its server has 
 | `OFFICER_HEALTH_TOPIC` | every tick and every pulse. `VEHICLE_HEALTH_READY`, `WAITING`, or `ERROR` |
 
 A `tasks-executing` row is the WARA-PS 1.1.2 `ExecutingTask`, `{task-uuid, task-name, task-status, task-ttf}`, plus `description`. `task-status` is `planning` until the goal is sent, then `running` or `paused`. `task-ttf` is `-1` (no estimate), and is left out while `planning`. A task whose cancel waits for its server's answer keeps its row with `task-status` `aborted` or `enough`: those two words are our own addition to the spec, so a GUI can tell the task is stopping.
+
+A TST's leaves are tasks like any other, so they are in `tasks-executing` too, with a `tst-uuid` key naming their TST; a direct task's row has none (the swarm spec tags a Sub-Task with `parent-task-uuid` the same way). A `tsts-executing` row is `{tst-uuid, tst-status}`, for the TST whose final response has not gone out yet. The list holds at most one row, since a second start-tst is refused while a TST runs. `tst-status` is `running`, then `aborted` or `enough` while its leaves answer their cancels, by whether it will end failed or finished. WARA-PS 1.1.2 defines neither the `tst-uuid` row key nor `tsts-executing`.
 
 A task response is the WARA-PS 1.1.2 `TaskResponsePayload`: `{agent-uuid, com-uuid, task-uuid, response}`, where `response` is `running`, `failed` or `finished`. A `failed` one also has `fail-reason` and `response-to` (the command's `com-uuid`). `task-uuid` is the task's, or the TST's `tst-uuid` for a `start-tst`.
 
