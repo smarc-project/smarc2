@@ -7,7 +7,6 @@ starts all its children together.
 
 import json
 from collections.abc import Callable
-from dataclasses import replace
 
 from smarc_action_base.gentler_action_client import ClientReport, GentlerActionClient
 from smarc_action_base.smarc_action_base import SMARCActionClient
@@ -31,14 +30,15 @@ from waraps_officer.mission_run import (
     ActiveMission, MissionRun, NextSteps, Phase, next_after_leaf, start_run,
 )
 from waraps_officer.replies import (
+    DirectExecutionInfo,
     ExecReply,
     ExecutingRow,
-    ExecutionInfo,
-    ExecutionInfoKind,
     Feedback,
     TaskReply,
     TaskResponse,
-    execution_info,
+    TstExecutionInfo,
+    TstRow,
+    direct_execution_info,
     executing_tasks,
     to_feedback_status,
 )
@@ -78,8 +78,8 @@ class WarapsOfficer:
         publish_tst_response: Callable[[ExecReply | TaskReply], None],
         publish_exec_feedback: Callable[[Feedback], None],
         publish_tst_feedback: Callable[[Feedback], None],
-        publish_direct_execution_info: Callable[[ExecutionInfo], None],
-        publish_tst_execution_info: Callable[[ExecutionInfo], None],
+        publish_direct_execution_info: Callable[[DirectExecutionInfo], None],
+        publish_tst_execution_info: Callable[[TstExecutionInfo], None],
         publish_executing_tasks: Callable[[list[ExecutingRow]], None],
     ) -> None:
         self._client_factory = client_factory
@@ -103,8 +103,9 @@ class WarapsOfficer:
         self._mission: ActiveMission | None = None
         self._health_value: int | None = None
         self._health_stamp_s: float | None = None
-        # The executing rows last sent, so a change goes out before the next pulse.
+        # The executing and TST rows last sent, so a change goes out before the next pulse.
         self._published_rows: list[ExecutingRow] | None = None
+        self._published_tsts: tuple[TstRow, ...] | None = None
 
     # ---- inputs --------------------------------------------------------------
 
@@ -157,12 +158,14 @@ class WarapsOfficer:
         self._publish_health(self.health())
 
     def publish_changed_execution_info(self, stamp_s: float) -> None:
-        """Publish the execution infos and executing rows, stamped stamp_s, if the rows differ
-        from the last ones published.
+        """Publish the execution infos and executing rows, stamped stamp_s, if the task or TST
+        rows differ from the last ones published.
 
         The pulse publishes them every time.
         """
-        if executing_tasks(self.executing) != self._published_rows:
+        # A TST's row can change without any task row changing (a unit $enough while its leaves already cancel).
+        if (executing_tasks(self.executing) != self._published_rows or
+                self._tst_rows() != self._published_tsts):
             self._send_execution_info(stamp_s)
 
     def health(self) -> int:
@@ -174,7 +177,7 @@ class WarapsOfficer:
             word = health_label(self._health_value, fresh(self._health_stamp_s, now_s, self._health_timeout_s))
             self._stop_all(WaraPSTaskStates.ABORTED, unit=False, text=f'vehicle health {word}')
         if self._mission is not None and self._mission.expired(now_s):
-            self._stop_all(WaraPSTaskStates.ABORTED, unit=False, text='mission timeout exceeded')
+            self._abort_mission('mission timeout exceeded')
         for task in list(self.executing):
             self._advance_task(task, now_s)
         self._publish_health(self.health())
@@ -321,16 +324,7 @@ class WarapsOfficer:
                 and task.tst_uuid == self._mission.tst.tst_uuid
             ):
                 # $abort on a leaf of the running TST fails the whole TST.
-                reason = f'{signal.signal} on {task.name}'
-                # Mark the TST failed, so none of its leaves start from here on.
-                self._stop_mission(TaskResponse.FAILED, reason)
-                # Abort its other leaves that are still running.
-                for sibling in self.executing:
-                    if sibling is task or sibling.tst_uuid != task.tst_uuid:
-                        continue
-                    if sibling.status == WaraPSTaskStates.ABORTED:
-                        continue
-                    self._mark_stopping(sibling, status, reason)
+                self._abort_mission(f'{signal.signal} on {task.name}', signalled=task)
             # Cancel the signalled task. When it ends, _end_task moves its TST on:
             # after $enough its seq starts the next child, after $abort it counts as failed.
             self._mark_stopping(task, status, reason=signal.signal)
@@ -518,6 +512,24 @@ class WarapsOfficer:
         if self._mission is not None and self._mission.stop(response, fail_reason):
             self._finish_mission()
 
+    def _abort_mission(self, reason: str, signalled: ExecutingTask | None = None) -> None:
+        """Fail the running TST with reason, and abort its leaves that are still running.
+
+        Only this TST's leaves are aborted; a direct task is not part of it. signalled is a
+        leaf the caller aborts itself, with its own reason, after the others.
+        """
+        tst_uuid = self._mission.tst.tst_uuid
+        # Mark the TST failed first, so none of its leaves start from here on.
+        self._stop_mission(TaskResponse.FAILED, reason)
+        for task in list(self.executing):
+            if task is signalled or task.tst_uuid != tst_uuid:
+                continue
+            # A leaf already being aborted keeps its first reason.
+            # One stopping after $enough is turned into an abort.
+            if task.status == WaraPSTaskStates.ABORTED:
+                continue
+            self._mark_stopping(task, WaraPSTaskStates.ABORTED, reason)
+
     def _finish_mission(self) -> None:
         """Send the TST's final response once it has stopped and none of its leaves is executing."""
         mission = self._mission
@@ -646,14 +658,20 @@ class WarapsOfficer:
 
     def _send_execution_info(self, stamp_s: float) -> None:
         available = list(self.available.values())
-        direct = execution_info(
-            ExecutionInfoKind.DIRECT, self._name, self._rate_hz, stamp_s, available, self.executing)
-        tst = replace(direct, kind=ExecutionInfoKind.TST)
+        direct = direct_execution_info(self._name, self._rate_hz, stamp_s, available, self.executing)
+        tsts = self._tst_rows()
+        tst = TstExecutionInfo(self._name, self._rate_hz, stamp_s, tsts)
         rows = executing_tasks(self.executing)
         self._publish_direct_execution_info(direct)
         self._publish_tst_execution_info(tst)
         self._publish_executing_tasks(rows)
         self._published_rows = rows
+        self._published_tsts = tsts
+
+    def _tst_rows(self) -> tuple[TstRow, ...]:
+        if self._mission is None:
+            return ()
+        return (TstRow(self._mission.tst.tst_uuid, self._mission.end_response),)
 
     def _send_response(self, task: ExecutingTask, response: TaskResponse, fail_reason: str) -> None:
         message = TaskReply(self.agent_uuid, task.com_uuid, task.uuid, response, fail_reason)

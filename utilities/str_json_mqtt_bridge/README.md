@@ -46,7 +46,7 @@ import json
 json_obj = json.loads(msg.data)
 ```
 
-Going the other way, put `json.dumps(obj)` in the String. The bridge forwards JSON as is; a `str(dict)` (single quotes, `None`, `True`) or a JSON document wrapped in one extra pair of quotes is still accepted and converted. Anything else is dropped with an error in the log.
+Going the other way, put `json.dumps(obj)` in the String. The bridge reads the JSON and writes it out again; a `str(dict)` (single quotes, `None`, `True`) or a JSON document wrapped in one extra pair of unescaped quotes is still accepted and converted (JSON encoded twice, with escaped quotes, is valid JSON and goes out as a JSON string). See [WARA-PS API 3.3](../../documentation/WARA-PS%20API.md#33-sensors) for what that changes and what it drops, and [2.7](../../documentation/WARA-PS%20API.md#27-inputs-that-crash-the-officer-or-the-bridge) for sensor texts that end the bridge.
 
 > **Eval?!?!** Relax. The `str(dict)` fallback uses `ast.literal_eval`, which only evaluates primitive objects, lists and dicts. It won't _run_ anything.
 
@@ -54,7 +54,9 @@ Going the other way, put `json.dumps(obj)` in the String. The bridge forwards JS
 
 Sensors are not listed in the yaml. Every `std_msgs/String` topic under `/<robot_name>/waraps/sensor/` (`Topics.WARA_PS_SENSOR_PREFIX`) is found on the graph once a second and bridged as it appears. `/sam0/waraps/sensor/acoustic` lands on the broker as `<context>/unit/<domain>/<real-sim>/<user>_sam0/sensor/acoustic`. Names may contain slashes. The launch file passes `robot_name` for this; without it nothing is discovered. Heartbeat, `sensor_info`, exec, tst and the services' `srv` topics stay on `mqtt.to_mqtt`.
 
-The other direction is `mqtt.to_ros_agents`: a list of broker agent ids (the last segment of their mqtt namespace, e.g. `kkalem_sam`), or `"#"` for every agent in this unit. Their `sensor/<name>` strings are republished on `/<agent>/waraps/sensor/<name>`. Our own agent is never mirrored back, and mirrored topics are never forwarded out again.
+The other direction is `mqtt.to_ros_agents`: a list of broker agent ids (the last segment of their mqtt namespace, e.g. `kkalem_sam`), or `"#"` for every agent in this unit. Their `sensor/<name>` strings are republished on `/<agent>/waraps/sensor/<name>`. Our own agent is never mirrored back, and mirrored topics are not forwarded out again, except those of an agent whose broker id equals our `robot_name`: they land under our namespace and go out as our own.
+
+Inputs that stop a bridge's receive loop are in [WARA-PS API 2.8](../../documentation/WARA-PS%20API.md#28-bridges): a payload that is not UTF-8, on any bridge (the Warning there), and, on a bridge reading other agents, an agent id or sensor name that is not a valid ROS name.
 
 ## Heartbeat
 
