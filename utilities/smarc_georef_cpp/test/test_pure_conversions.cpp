@@ -114,10 +114,10 @@ TEST(PureConversions, EnuYawToCompassHeading)
 TEST(PureConversions, CourseAndSpeedFromTwoPoses)
 {
   const auto origin = pose_at(0.0, 0.0, 10, 0);
-  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(10.0, 0.0, 11, 0)), 0.0, 1e-9);
-  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(0.0, 10.0, 11, 0)), 90.0, 1e-9);
-  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(-10.0, 0.0, 11, 0)), 180.0, 1e-9);
-  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(0.0, -10.0, 11, 0)), 270.0, 1e-9);
+  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(10.0, 0.0, 11, 0)), 90.0, 1e-9);
+  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(0.0, 10.0, 11, 0)), 0.0, 1e-9);
+  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(-10.0, 0.0, 11, 0)), 270.0, 1e-9);
+  EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(0.0, -10.0, 11, 0)), 180.0, 1e-9);
   EXPECT_NEAR(compute_speed_from_two_poses(origin, pose_at(3.0, 4.0, 11, 0)), 5.0, 1e-9);
   EXPECT_DOUBLE_EQ(compute_speed_from_two_poses(origin, pose_at(3.0, 4.0, 10, 0)), 0.0);
 }

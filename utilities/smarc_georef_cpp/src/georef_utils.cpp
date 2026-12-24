@@ -224,7 +224,7 @@ double compute_course_from_two_poses(
 {
   const double dx = current_pose.pose.position.x - prev_pose.pose.position.x;
   const double dy = current_pose.pose.position.y - prev_pose.pose.position.y;
-  return wrap_degrees(std::atan2(dy, dx) * (180.0 / std::acos(-1.0)));
+  return wrap_degrees(std::atan2(dx, dy) * (180.0 / std::acos(-1.0)));
 }
 
 double compute_speed_from_two_poses(

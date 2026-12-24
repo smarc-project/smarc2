@@ -82,8 +82,9 @@ These do not use the tf tree. In C++ they are in namespace `smarc_georef`. The P
 
 - `convert_enu_pose_to_heading(enu_pose)`: compass heading in degrees, 0 north and 90 east,
   from the ENU yaw of the pose. Returns a `Float32`.
-- `compute_course_from_two_poses(prev, current)`: course in degrees from the two positions.
-  0 is +x and 90 is +y. Returns a `Float32`.
+- `compute_course_from_two_poses(prev, current)`: compass course in degrees in [0, 360) from
+  the two positions, 0 north (+y) and 90 east (+x). On utm poses that north is grid north.
+  Returns a `Float32`.
 - `compute_speed_from_two_poses(prev, current)`: speed in metres per second from the two
   positions and their header stamps. A stamp that does not move forward gives 0. Returns a
   `Float32`.
