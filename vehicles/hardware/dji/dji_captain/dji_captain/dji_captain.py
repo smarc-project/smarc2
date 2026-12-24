@@ -31,7 +31,7 @@ from dji_msgs.msg import Topics as DjiTopics
 from dji_msgs.msg import PsdkTopics as PSDKTopics
 
 
-from smarc_georef_cpp import GeorefUtils, TransformException
+from smarc_georef_cpp import GeorefUtils, TransformException, convert_enu_pose_to_heading
 from transforms3d.euler import euler2quat, quat2euler, quat2mat
 from tf2_geometry_msgs import do_transform_pose_stamped
 
@@ -117,7 +117,7 @@ class DjiCaptain():
         self._velocity_ground : Vector3Stamped | None = None
         self._angular_rate_ground : Vector3Stamped | None = None
         self._esc_data : EscData | None = None
-        self._heading_deg : float | None = None
+        self._attitude : QuaternionStamped | None = None
         self._course_deg : float | None = None
         self._battery_percent : float | None = None
         self._control_mode_nums : tuple[int,int,int] | None = None
@@ -300,6 +300,12 @@ class DjiCaptain():
         return self._base_pose_in_home.pose.position.z + self._HOME_ALT_ABOVE_WATER
 
     @property
+    def heading_deg(self) -> float|None:
+        # the georef helper turns the ENU attitude into a compass heading, 0 north 90 east
+        if self._attitude is None: return None
+        return convert_enu_pose_to_heading(Pose(orientation=self._attitude.quaternion)).data
+
+    @property
     def depth_of_hook(self) -> float | None:
         alt = self.altitude_above_water
         if alt is None: return None
@@ -358,7 +364,8 @@ class DjiCaptain():
         s += f"  Home in UTM: {format_point_stamped(self._home_point_in_utm)} ({self._utm_zb_label})\n"
         s += f"  Position in Home: {format_pose_stamped(self._base_pose_in_home)}\n"
         
-        if self._heading_deg is not None: s += f"  Heading: {self._heading_deg:+.2f}\n"
+        heading_deg = self.heading_deg
+        if heading_deg is not None: s += f"  Heading: {heading_deg:.2f}\n"
         else: s += f"  Heading: N/A\n"
 
         if self._course_deg is not None: s += f"  Course: {self._course_deg:+.2f}\n"
@@ -777,21 +784,18 @@ class DjiCaptain():
         
 
     def _attitude_callback(self, msg: QuaternionStamped):
-        # the attitude is in ENU by psdk definition, so we need to convert it to NED (compasses use this...)
-        # and the use the z component as heading
+        # PSDK attitude: the FLU body in ENU, yaw from true north
+        self._attitude = msg
         if self._base_pose_in_home is None or self._base_pose_flat_in_home is None:
             self._base_pose_in_home = PoseStamped()
             self._base_pose_in_home.header.frame_id = self.ODOM_FRAME
             self._base_pose_flat_in_home = PoseStamped()
             self._base_pose_flat_in_home.header.frame_id = self.ODOM_FRAME
 
-        # rpy_enu = euler_from_quaternion([msg.quaternion.x, msg.quaternion.y, msg.quaternion.z, msg.quaternion.w])
         rpy_enu = quat2euler([msg.quaternion.w, msg.quaternion.x, msg.quaternion.y, msg.quaternion.z])
-        self._heading_deg = 90 - math.degrees(rpy_enu[2])
         self._base_pose_in_home.pose.orientation = msg.quaternion
 
         flat_quat = Quaternion()
-        # flat_quat.x, flat_quat.y, flat_quat.z, flat_quat.w = quaternion_from_euler(0, 0, rpy_enu[2])
         flat_quat.w, flat_quat.x, flat_quat.y, flat_quat.z = euler2quat(0, 0, rpy_enu[2])
         self._base_pose_flat_in_home.pose.orientation = flat_quat
 
@@ -859,8 +863,8 @@ class DjiCaptain():
             self._vehicle_health_pub.publish(self._vehicle_health)
             return
         
-        if self._heading_deg is None:
-            self.logwarn(f"Heading not received yet, waiting for attitude topic...")
+        if self._attitude is None:
+            self.logwarn(f"Attitude not received yet, waiting.")
             self._vehicle_health_pub.publish(self._vehicle_health)
             return
         
@@ -1083,8 +1087,9 @@ class DjiCaptain():
 
         self._altitude_pub.publish(Float32(data = alt_above_water))
 
-        if self._heading_deg is not None:
-            self._heading_pub.publish(Float32(data=self._heading_deg))
+        heading_deg = self.heading_deg
+        if heading_deg is not None:
+            self._heading_pub.publish(Float32(data=heading_deg))
 
         if self._course_deg is not None:
             self._course_pub.publish(Float32(data=self._course_deg))
