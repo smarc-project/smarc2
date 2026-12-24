@@ -109,6 +109,11 @@ TEST(PureConversions, EnuYawToCompassHeading)
   EXPECT_NEAR(
     convert_enu_pose_to_heading(pose_with_quat(0.923879532511287, 0, 0, 0.382683432365090)),
     45.0, 1e-6);
+  // ENU yaw 1e-9 rad past north is a hair short of 360, and comes out as 0.
+  const double yaw = std::acos(-1.0) / 2.0 + 1e-9;
+  EXPECT_DOUBLE_EQ(
+    convert_enu_pose_to_heading(pose_with_quat(std::cos(yaw / 2.0), 0, 0, std::sin(yaw / 2.0))),
+    0.0);
 }
 
 TEST(PureConversions, CourseAndSpeedFromTwoPoses)
@@ -118,6 +123,7 @@ TEST(PureConversions, CourseAndSpeedFromTwoPoses)
   EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(0.0, 10.0, 11, 0)), 0.0, 1e-9);
   EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(-10.0, 0.0, 11, 0)), 270.0, 1e-9);
   EXPECT_NEAR(compute_course_from_two_poses(origin, pose_at(0.0, -10.0, 11, 0)), 180.0, 1e-9);
+  EXPECT_DOUBLE_EQ(compute_course_from_two_poses(origin, pose_at(-1e-9, 1.0, 11, 0)), 0.0);
   EXPECT_NEAR(compute_speed_from_two_poses(origin, pose_at(3.0, 4.0, 11, 0)), 5.0, 1e-9);
   EXPECT_DOUBLE_EQ(compute_speed_from_two_poses(origin, pose_at(3.0, 4.0, 10, 0)), 0.0);
 }

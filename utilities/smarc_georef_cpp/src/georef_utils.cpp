@@ -183,6 +183,30 @@ bool GeorefUtils::can_transform(
 namespace smarc_georef
 {
 
+namespace
+{
+
+double stamp_seconds(const builtin_interfaces::msg::Time & stamp)
+{
+  return static_cast<double>(stamp.sec) + static_cast<double>(stamp.nanosec) * 1e-9;
+}
+
+// Degrees in [0, 360). Heading and course go out as std_msgs Float32, so an angle so close to
+// 360 that a float32 would round it up to 360 gives 0.
+double wrap_degrees(double degrees)
+{
+  double wrapped = std::fmod(degrees, 360.0);
+  if (wrapped < 0.0) {
+    wrapped += 360.0;
+  }
+  if (static_cast<float>(wrapped) >= 360.0f) {
+    wrapped = 0.0;
+  }
+  return wrapped;
+}
+
+}  // namespace
+
 double convert_enu_pose_to_heading(const geometry_msgs::msg::Pose & enu_pose)
 {
   const auto & q = enu_pose.orientation;
@@ -192,31 +216,8 @@ double convert_enu_pose_to_heading(const geometry_msgs::msg::Pose & enu_pose)
   double yaw;
   tf2::Matrix3x3(quat).getRPY(roll, pitch, yaw);
   const double yaw_deg = yaw * (180.0 / std::acos(-1.0));
-  double heading = std::fmod(90.0 - yaw_deg, 360.0);
-  if (heading < 0.0) {
-    heading += 360.0;
-  }
-  return heading;
+  return wrap_degrees(90.0 - yaw_deg);
 }
-
-namespace
-{
-
-double stamp_seconds(const builtin_interfaces::msg::Time & stamp)
-{
-  return static_cast<double>(stamp.sec) + static_cast<double>(stamp.nanosec) * 1e-9;
-}
-
-double wrap_degrees(double degrees)
-{
-  double wrapped = std::fmod(degrees, 360.0);
-  if (wrapped < 0.0) {
-    wrapped += 360.0;
-  }
-  return wrapped;
-}
-
-}  // namespace
 
 double compute_course_from_two_poses(
   const geometry_msgs::msg::PoseStamped & prev_pose,
