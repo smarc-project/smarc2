@@ -310,7 +310,8 @@ class DjiCaptain():
         # the georef helper gives its compass course, 0 north 90 east
         if self._velocity_ground is None: return None
         vx, vy = self._velocity_ground.vector.x, self._velocity_ground.vector.y
-        if np.abs(vx) < 0.01 and np.abs(vy) < 0.01: return None
+        # below 5 cm/s the velocity's direction is noise, so the course is the heading
+        if math.hypot(vx, vy) < 0.05: return self.heading_deg
         displacement = PoseStamped()
         displacement.pose.position.x = vx
         displacement.pose.position.y = vy
