@@ -2,7 +2,7 @@
 ![](./media/smarchitecture_diagram.png)
 
 **C2:**
-We use the WARA-PS API, which defines a list of JSON objects for tasks, services, missions and signals. 
+Our C2 API is based on WARA-PS 1.1.2: the heartbeat, sensors, tasks and signals, with services, missions (TSTs), signal-unit, ping, query-task, custom-task and the abort topic on top. [Our spec](./WARA-PS%20API.md) defines it. 
 - [Our QGIS plugin](https://github.com/smarc-project/smarc_qgis_mission_control) speaks this API and provides a graphical interface to manipulate missions and monitor your vehicle.
 It is possible to produce other front-ends for this API if different visualizations are needed.
 
@@ -11,7 +11,7 @@ Nodes and libraries shared across all vehicles.
 These are what allow us to share a C2, easy to implement actions and services.
 
 - [SmarcTopics](/messages/smarc_msgs/msg/Topics.msg): List of topics that we expect all vehicles to publish to abstract away anything vehicle-specific. Listed in this manner so there is never a question of what the topic string is, simply import the message and use the constants defined.
-- [WARA-PS Officer](/behaviours/smarc/waraps_officer/README.md): The set of nodes that listen to SmarcTopics and talk to C2. It orchestrates the running of Actions and Services as dictated by the user-given mission.
+- [WARA-PS Officer](/behaviours/smarc/waraps_officer/README.md): The set of nodes that listen to SmarcTopics and talk to C2. It runs Actions as the user-given mission says, and calls Services on request.
 - [GentlerClient and Server](/behaviours/smarc/smarc_action_base/README.md) ([cpp](/behaviours/smarc/smarc_action_base_cpp/README.md)): Libraries that allow easy implementation of new actions and services. 
   - The WARA-PS Officer creates clients for all servers automatically.
   - You can stack these: A "search area" action server could be the client to a "move to" action server. 
@@ -40,11 +40,11 @@ Unity-based simulation packages. [Check its own readme](https://github.com/smarc
   - You can also go the other way and make sim publish what your entire DR stack would instead, for example.
 
 ## Definitions
-- **Course, heading:** Degrees. 0 Deg = North, 90 = East.
+- **Course, heading:** Degrees in [0, 360), clockwise from true north: 0 = North, 90 = East. Below 0.05 m/s speed over ground, course is the heading. A heading worked out from a pose in a UTM frame (90° minus the ENU yaw) is from grid north: add the meridian convergence (positive where grid north is east of true north, i.e. east of the zone's central meridian in the north) before publishing it as heading or course.
 	- If heading and course are not the same, that means the vehicle is "moving sideways" for some reason.
-- **Speed**: m/s. Speed along the course if available, heading if not.
+- **Speed**: m/s over ground (SOG), as WARA-PS defines it. Without a ground fix (GPS, or a DVL locked on the bottom), send your best estimate of it.
 - **Altitude**: m. Distance from vehicle, along gravity, to the first object detected. 
-	- A good default is the water surface if no sensors are available.
+	- A vehicle with no sensor that sees below does not send altitude.
 	- Positive value means "vehicle is above the object".
 	- 10m altitude for a submerged vehicle means that if the vehicle sinks 10m, it will crash. 
 - **Depth**: m. Distance from vehicle, along buoyancy, to water surface.
@@ -54,7 +54,7 @@ Unity-based simulation packages. [Check its own readme](https://github.com/smarc
   - If geodetic altitude is desired outside the vehicle, a sensor topic with a `GeoPointStamped` is recommended. 
 - **Action/Task**: A node that will do something mutually exclusive. Usually a verb like "go to"
   - Usually only one such node should be "running" at any time unless explicitly stated as concurrent in a given mission. For example nodes that move the vehicle. Counter-example: I-SEE with a connected drone-rov system where there are two independent movable robots sharing the same brain. 
-  - The WARA-PS Officer enforces this.
+  - The WARA-PS Officer runs at most one task per action server at a time. It does not stop two tasks on different servers that both move the vehicle.
 - **Service**: A node that can run in parallel to the rest of the system, or finishes instantly. Usually some "set..."
   - "set tracked object" service for a robot with a controlled gimbal
   - "set answer" service for a robot with an onboard LLM or sth.
@@ -65,6 +65,7 @@ Unity-based simulation packages. [Check its own readme](https://github.com/smarc
 - All launch files must accept `use_sim_time` as an argument and pass it to all nodes inside.
 - Always use `node.get_clock()`.
 	- Do not use wall-clock time anywhere. Simulations publish their own clock.
+		- Exception: stamps on messages that leave the vehicle (WARA-PS) are UTC wall clock, so readers off the vehicle can compare them with their own clocks.
 - Do not change node behaviour due to difference between sim and real robot. 
   - Fix the sim instead
   - This includes checking for "use_sim_time" in your node.
