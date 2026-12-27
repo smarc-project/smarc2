@@ -174,7 +174,7 @@ class WarapsOfficer:
             word = health_label(self._health_value, fresh(self._health_stamp_s, now_s, self._health_timeout_s))
             self._stop_all(WaraPSTaskStates.ABORTED, unit=False, text=f'vehicle health {word}')
         if self._mission is not None and self._mission.expired(now_s):
-            self._stop_all(WaraPSTaskStates.ABORTED, unit=False, text='mission timeout exceeded')
+            self._abort_mission('mission timeout exceeded')
         for task in list(self.executing):
             self._advance_task(task, now_s)
         self._publish_health(self.health())
@@ -321,16 +321,7 @@ class WarapsOfficer:
                 and task.tst_uuid == self._mission.tst.tst_uuid
             ):
                 # $abort on a leaf of the running TST fails the whole TST.
-                reason = f'{signal.signal} on {task.name}'
-                # Mark the TST failed, so none of its leaves start from here on.
-                self._stop_mission(TaskResponse.FAILED, reason)
-                # Abort its other leaves that are still running.
-                for sibling in self.executing:
-                    if sibling is task or sibling.tst_uuid != task.tst_uuid:
-                        continue
-                    if sibling.status == WaraPSTaskStates.ABORTED:
-                        continue
-                    self._mark_stopping(sibling, status, reason)
+                self._abort_mission(f'{signal.signal} on {task.name}', signalled=task)
             # Cancel the signalled task. When it ends, _end_task moves its TST on:
             # after $enough its seq starts the next child, after $abort it counts as failed.
             self._mark_stopping(task, status, reason=signal.signal)
@@ -517,6 +508,24 @@ class WarapsOfficer:
         """
         if self._mission is not None and self._mission.stop(response, fail_reason):
             self._finish_mission()
+
+    def _abort_mission(self, reason: str, signalled: ExecutingTask | None = None) -> None:
+        """Fail the running TST with reason, and abort its leaves that are still running.
+
+        Only this TST's leaves are aborted; a direct task is not part of it. signalled is a
+        leaf the caller aborts itself, with its own reason, after the others.
+        """
+        tst_uuid = self._mission.tst.tst_uuid
+        # Mark the TST failed first, so none of its leaves start from here on.
+        self._stop_mission(TaskResponse.FAILED, reason)
+        for task in list(self.executing):
+            if task is signalled or task.tst_uuid != tst_uuid:
+                continue
+            # A leaf already being aborted keeps its first reason.
+            # One stopping after $enough is turned into an abort.
+            if task.status == WaraPSTaskStates.ABORTED:
+                continue
+            self._mark_stopping(task, WaraPSTaskStates.ABORTED, reason)
 
     def _finish_mission(self) -> None:
         """Send the TST's final response once it has stopped and none of its leaves is executing."""
