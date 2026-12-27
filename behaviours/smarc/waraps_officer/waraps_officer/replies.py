@@ -20,11 +20,6 @@ def to_feedback_status(state: str) -> str:
     return _FEEDBACK_STATUS.get(state, state)
 
 
-class ExecutionInfoKind(Enum):
-    DIRECT = 'DirectExecutionInfo'
-    TST = 'TSTExecutionInfo'
-
-
 @dataclass(frozen=True)
 class ExecReply:
     """The reply to a ping, a query-task or an accepted signal-unit: those commands are not in the spec."""
@@ -127,11 +122,16 @@ _NO_TTF = -1
 
 @dataclass(frozen=True)
 class ExecutingRow:
-    """WARA-PS 1.1.2 ExecutingTask, plus description. status is the officer's own state."""
+    """WARA-PS 1.1.2 ExecutingTask, plus description and tst-uuid. status is the officer's own state.
+
+    tst_uuid is the TST a leaf belongs to, None for a direct task. The swarm spec tags a
+    Sub-Task's row with its Parent the same way (parent-task-uuid).
+    """
     task_uuid: str
     task_name: str
     status: str
     description: str
+    tst_uuid: str | None = None
 
     def document(self) -> dict:
         word = _ROW_STATUS.get(self.status, self.status)
@@ -144,14 +144,40 @@ class ExecutingRow:
         # The spec leaves task-ttf out while planning, and needs it otherwise.
         if self.status != WaraPSTaskStates.STARTED:
             body['task-ttf'] = _NO_TTF
+        if self.tst_uuid is not None:
+            body['tst-uuid'] = self.tst_uuid
         return body
 
 
+# A TST row's tst-status while its leaves answer their cancels, by how the TST will end: the
+# same words a stopping task row carries. The spec does not define TST rows.
+_TST_STOPPING_STATUS = {
+    TaskResponse.FINISHED: WaraPSTaskStates.ENOUGH,
+    TaskResponse.FAILED: WaraPSTaskStates.ABORTED,
+}
+
+
 @dataclass(frozen=True)
-class ExecutionInfo:
+class TstRow:
+    """A TST whose final response has not been sent. end_response is None while it can still start leaves."""
+    tst_uuid: str
+    end_response: TaskResponse | None
+
+    def document(self) -> dict:
+        if self.end_response is None:
+            return {'tst-uuid': self.tst_uuid, 'tst-status': WaraPSTaskStates.RUNNING}
+        return {'tst-uuid': self.tst_uuid, 'tst-status': _TST_STOPPING_STATUS[self.end_response]}
+
+
+@dataclass(frozen=True)
+class DirectExecutionInfo:
+    """The document on WARA_PS_DIRECT_EXECUTION_INFO_TOPIC: every task the officer runs.
+
+    A TST's leaves are tasks like any other (same servers, same signals), so they are listed
+    here too, tagged with their tst-uuid.
+    """
     name: str
     rate: float
-    kind: ExecutionInfoKind
     stamp: float
     available: tuple[AvailableRow, ...]
     executing: tuple[ExecutingRow, ...]
@@ -160,10 +186,31 @@ class ExecutionInfo:
         return {
             'name': self.name,
             'rate': self.rate,
-            'type': self.kind.value,
+            'type': 'DirectExecutionInfo',
             'stamp': self.stamp,
             'tasks-available': [row.document() for row in self.available],
             'tasks-executing': [row.document() for row in self.executing],
+        }
+
+
+@dataclass(frozen=True)
+class TstExecutionInfo:
+    """The document on WARA_PS_TST_EXEC_INFO_TOPIC: one row per TST whose final response has not been sent.
+
+    A TST's leaves are rows in the direct info.
+    """
+    name: str
+    rate: float
+    stamp: float
+    executing: tuple[TstRow, ...]
+
+    def document(self) -> dict:
+        return {
+            'name': self.name,
+            'rate': self.rate,
+            'type': 'TSTExecutionInfo',
+            'stamp': self.stamp,
+            'tsts-executing': [row.document() for row in self.executing],
         }
 
 
@@ -184,7 +231,10 @@ class ServiceRow:
 
 @dataclass(frozen=True)
 class ServiceExecutionInfo:
-    """ExecutionInfo for services, on its own topic: WARA-PS has no services, so they stay out of tasks-available."""
+    """The execution info for services, on its own topic.
+
+    WARA-PS has no services, so they stay out of tasks-available.
+    """
     name: str
     rate: float
     stamp: float
@@ -219,18 +269,17 @@ class ServiceFeedback:
         }
 
 
-def execution_info(
-    kind: ExecutionInfoKind,
+def direct_execution_info(
     name: str,
     rate_hz: float,
     stamp_s: float,
     available: list[HeardServer],
     executing: list[ExecutingTask],
-) -> ExecutionInfo:
-    return ExecutionInfo(
+) -> DirectExecutionInfo:
+    """Build the DirectExecutionInfo stamped stamp_s from the heard servers in available and the tasks in executing."""
+    return DirectExecutionInfo(
         name=name,
         rate=rate_hz,
-        kind=kind,
         stamp=stamp_s,
         available=tuple(AvailableRow(task.name, TASK_SIGNALS, task.last_seen, task.ros_name) for task in available),
         executing=tuple(_executing_row(task) for task in executing),
@@ -242,12 +291,12 @@ def executing_tasks(executing: list[ExecutingTask]) -> list[ExecutingRow]:
 
 
 def _executing_row(task: ExecutingTask) -> ExecutingRow:
-    return ExecutingRow(task.uuid, task.name, task.status, task.description)
+    return ExecutingRow(task.uuid, task.name, task.status, task.description, task.tst_uuid)
 
 
 def dumps(
-    payload: ExecReply | TaskReply | Feedback | ExecutionInfo | ServiceExecutionInfo | ServiceFeedback
-    | list[ExecutingRow],
+    payload: ExecReply | TaskReply | Feedback | DirectExecutionInfo | TstExecutionInfo | ServiceExecutionInfo
+    | ServiceFeedback | list[ExecutingRow],
 ) -> str:
     """The JSON document for one published record. The executing-tasks topic carries a bare list of rows."""
     if isinstance(payload, list):

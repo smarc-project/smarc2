@@ -10,6 +10,7 @@ up without editing this file. The heartbeat lists ``direct execution`` and
 ``stale_after_s``. The payloads are built in ``level1``.
 """
 
+import math
 import time
 import uuid
 
@@ -162,8 +163,9 @@ class Ros2WarapsVehicle:
             # heard_s is on the ROS clock, for freshness; stamp_s above stays the UTC stamp.
             q, heard_s = self._orientation
             roll, pitch, _ = quat2euler([q.w, q.x, q.y, q.z])
-            self._readings[Topics.WARA_PS_SENSOR_ROLL_TOPIC] = Reading(roll, heard_s)
-            self._readings[Topics.WARA_PS_SENSOR_PITCH_TOPIC] = Reading(pitch, heard_s)
+            # WARA-PS angles are degrees (the spec's HeadingSensor); quat2euler gives radians.
+            self._readings[Topics.WARA_PS_SENSOR_ROLL_TOPIC] = Reading(math.degrees(roll), heard_s)
+            self._readings[Topics.WARA_PS_SENSOR_PITCH_TOPIC] = Reading(math.degrees(pitch), heard_s)
 
         for topic, reading in self._readings.items():
             if self._is_fresh(reading, now) and all_finite(reading.value):

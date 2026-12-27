@@ -141,8 +141,8 @@ def test_heartbeat_sensors_and_sensor_info(ros_graph, vehicle):
 
     assert wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_DEPTH_TOPIC)) == DEPTH
     assert wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_ALTITUDE_TOPIC)) == pytest.approx(GROUND_ALT)
-    assert wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_ROLL_TOPIC)) == pytest.approx(ROLL)
-    assert wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_PITCH_TOPIC)) == pytest.approx(PITCH)
+    assert wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_ROLL_TOPIC)) == pytest.approx(math.degrees(ROLL))
+    assert wait_for(lambda: heard.last.get(Topics.WARA_PS_SENSOR_PITCH_TOPIC)) == pytest.approx(math.degrees(PITCH))
 
     # sensor_info is what is really on the graph: ours, the stick's, not heading (never published).
     expected = ['acoustic', 'altitude', 'depth', 'pitch', 'position', 'roll']
