@@ -137,7 +137,7 @@ class GeorefUtils:
 
 
 def compute_course_from_two_poses(prev_pose: PoseStamped, current_pose: PoseStamped) -> Float32:
-    """Course in degrees from the two positions. 0 is +x and 90 is +y."""
+    """Compass course in degrees in [0, 360) from the two positions, 0 north (+y), 90 east (+x)."""
     if prev_pose is None or current_pose is None:
         return None
     course = Float32()

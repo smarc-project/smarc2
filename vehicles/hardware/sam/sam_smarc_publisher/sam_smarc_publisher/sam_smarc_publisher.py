@@ -123,6 +123,10 @@ class SAMSMARCPublisher(Node):
             self.altitude_pub.publish(Float32(data=latlon_msg.altitude))
 
             if self.current_pose_utm is not None and self.prev_pose_utm is not None:
+                # Heading and course both follow the SBG's north, so neither gets the meridian
+                # convergence: utm -> map and map -> odom are identity rotations, both sent by
+                # hydrobatic_localization's state_estimator.cpp (gps_callback, and
+                # KeyframeTimerCallback when not initialised from ground truth).
                 course_msg = compute_course_from_two_poses(self.prev_pose_utm, self.current_pose_utm)
                 self.course_pub.publish(course_msg)
                 speed_msg = compute_speed_from_two_poses(self.prev_pose_utm, self.current_pose_utm)

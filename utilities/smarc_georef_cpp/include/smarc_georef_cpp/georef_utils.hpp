@@ -90,7 +90,7 @@ namespace smarc_georef
 // yaw of the orientation.
 double convert_enu_pose_to_heading(const geometry_msgs::msg::Pose & enu_pose);
 
-// Course in degrees from the two positions. 0 is +x, 90 is +y.
+// Compass course in degrees from the two positions, 0 north (+y), 90 east (+x).
 double compute_course_from_two_poses(
   const geometry_msgs::msg::PoseStamped & prev_pose,
   const geometry_msgs::msg::PoseStamped & current_pose);
