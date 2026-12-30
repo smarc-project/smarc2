@@ -44,7 +44,7 @@ class Listener:
             self.count[topic] += 1
         return cb
 
-    def wait_until_quiet(self, *topics: str, timeout_s: float = 5.0) -> int:
+    def wait_until_quiet(self, *topics: str, timeout_s: float = 20.0) -> int:
         """Wait until nothing arrives on any of ``topics`` while the heartbeat goes up by QUIET_PULSES,
         and return how many heartbeats came between the call and the last message. Raises
         TimeoutError if that takes longer than ``timeout_s``.
@@ -52,7 +52,8 @@ class Listener:
         Messages sent before an input stopped can still be queued and come out after it, so a fixed
         sleep cannot say when the output has stopped. Quiet is counted in heartbeats, not seconds,
         because a stalled executor stops the heartbeat too and must not pass for quiet. The listener
-        must hear the heartbeat.
+        must hear the heartbeat. The timeout is long because CI runners have run this graph at 1 to 2
+        heartbeats a second, where QUIET_PULSES alone takes 5 to 10 s.
         """
         deadline = time.monotonic() + timeout_s
         heartbeats_at_call = self.count[Topics.WARA_PS_HEARTBEAT_TOPIC]
